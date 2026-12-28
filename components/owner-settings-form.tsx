@@ -29,7 +29,7 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
   const confirm = useConfirm();
   const [v, setV] = useState<PlatformSettings>(initial);
   const [saved, setSaved] = useState<PlatformSettings>(initial);
-  const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [err, setErr] = useState('');
   const [fieldErr, setFieldErr] = useState<Record<string,string>>({}); const [busy, setBusy] = useState(false);
   const dirty = JSON.stringify(v) !== JSON.stringify(saved);
   // Warn before leaving with unsaved changes (tab close / reload / external nav).
@@ -67,12 +67,12 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
   }, [dirty, confirm, router]);
-  const set = (k: keyof PlatformSettings) => (val: string) => { setMsg(''); setErr(''); setFieldErr(f=>({...f,[k]:''})); setV(prev => ({...prev, [k]: val})); };
-  const fe=(k:string)=>fieldErr[k]?<p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{fieldErr[k]}</p>:null;
+  const set = (k: keyof PlatformSettings) => (val: string) => { setErr(''); setFieldErr(f=>({...f,[k]:''})); setV(prev => ({...prev, [k]: val})); };
+  const fe=(k:string)=>fieldErr[k]?<p id={`os-${k}-err`} role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{fieldErr[k]}</p>:null;
 
   return (
     <form className={styles.form} aria-busy={busy} noValidate onSubmit={async e => {
-      e.preventDefault(); if (busy) return; setMsg(''); setErr('');
+      e.preventDefault(); if (busy) return; setErr('');
       if (!v.siteName.trim()) { setFieldErr({siteName:'Site name cannot be blank — type a name, then save.'}); document.getElementById('os-site')?.focus(); return; }
       if (v.supportEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.supportEmail.trim())) { setFieldErr({supportEmail:'Support email looks incomplete — check it, or leave it blank.'}); document.getElementById('os-support')?.focus(); return; }
       // Glass confirm dialogs (ModalProvider) instead of native window.confirm.
@@ -92,20 +92,20 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) { setErr(humanError({status:r.status,server:d.error,permissionFrom:'an owner account'})); return; }
-        setV(d.settings); setSaved(d.settings); setMsg('Live on the site now.'); router.refresh();
+        setV(d.settings); setSaved(d.settings); router.refresh(); // SaveStatus says Saved, once
       } catch { setErr(NETWORK_ERROR()); }
       finally { setBusy(false); }
     }}>
       <label className={styles.label} htmlFor="os-site">Site name <Count value={v.siteName} max={60} /></label>
       <input id="os-site" className={styles.input} value={v.siteName} maxLength={60}
-        onChange={e => set('siteName')(e.target.value)} required disabled={busy} aria-invalid={!!fieldErr.siteName} />{fe('siteName')}
+        onChange={e => set('siteName')(e.target.value)} required disabled={busy} aria-invalid={!!fieldErr.siteName} aria-describedby={fieldErr.siteName?'os-siteName-err':undefined} />{fe('siteName')}
 
       <label className={styles.label} htmlFor="os-support">Support email</label>
       {!v.supportEmail.trim() && <p className="muted" role="status" style={{margin:'0 0 6px',fontSize:13}}>
         Blank — people who cannot log in see no support email on the Support page.</p>}
       <input id="os-support" className={styles.input} type="email" value={v.supportEmail}
         placeholder="support@example.com" autoComplete="email"
-        onChange={e => set('supportEmail')(e.target.value)} disabled={busy} aria-invalid={!!fieldErr.supportEmail} />{fe('supportEmail')}
+        onChange={e => set('supportEmail')(e.target.value)} disabled={busy} aria-invalid={!!fieldErr.supportEmail} aria-describedby={fieldErr.supportEmail?'os-supportEmail-err':undefined} />{fe('supportEmail')}
 
       <span className={styles.label} id="os-maint-label">Maintenance mode</span>
       <Toggle value={v.maintenance} onChange={set('maintenance')} ariaLabel="Maintenance mode"
@@ -141,7 +141,6 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
           </div>)}
       </div>
 
-      {msg && <div className="success" role="status">{msg}</div>}
       {err && <div className="error" role="alert">{err}</div>}
       <div className={styles.bar}>
         <button className={styles.save} disabled={busy || !dirty}>
@@ -150,7 +149,7 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
         {dirty && !busy && <button type="button" className={styles.discard}
             onClick={async () => { if (await confirm({title:'Discard your unsaved settings?',danger:true,
               description:'What you typed here has not been saved and will be lost.',
-              confirmLabel:'Discard',cancelLabel:'Keep editing'})) { setV(saved); setMsg(''); setErr(''); } }}>Discard changes</button>}
+              confirmLabel:'Discard',cancelLabel:'Keep editing'})) { setV(saved); setErr(''); } }}>Discard changes</button>}
         <SaveStatus busy={busy} dirty={dirty} />
         <span className={styles.dirty}>Save = live on the site</span>
       </div>

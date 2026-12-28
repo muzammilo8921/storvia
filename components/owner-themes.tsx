@@ -117,6 +117,15 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
     try{await actInner(action,payload,label);}finally{actingRef.current=false;}
   }
   async function actInner(action:string,payload:any={},label=action){
+    const sensitive=['delete','setDefault','reset','toggle','update'].includes(action);
+    /* Password BEFORE the discard confirm below: Activate with
+       unsaved edits and no password first threw the edits away,
+       then failed on the missing password — nothing activated,
+       edits gone. */
+    if(sensitive&&!pw){setMsg('');setErr('Enter your password to confirm — we took you to the field.');
+     toast.error('Enter your password to confirm — we took you to the field.');
+     pwRef.current?.scrollIntoView({behavior:'smooth',block:'center'});
+     setTimeout(()=>pwRef.current?.focus({preventScroll:true}),350);return;}
     /* Activate (or Reset/Delete/Disable of the theme being edited)
        while the editor holds unsaved edits: the editor stayed open
        headed "the Active theme" after another theme became Active,
@@ -130,8 +139,6 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
     }
     setBusy(label);setMsg('');setErr('');
     try{
-      const sensitive=['delete','setDefault','reset','toggle','update'].includes(action);
-      if(sensitive&&!pw){pwRef.current?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>pwRef.current?.focus({preventScroll:true}),350);throw new Error('Enter your password to confirm — we took you to the field.');}
       const r=await fetch('/api/owner/themes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...payload,...(sensitive?{password:pw}:{})})});
       const d=await r.json().catch(()=>({}));
       if(!r.ok||!d.ok)throw new Error(d.error||'Request failed.');
@@ -156,6 +163,10 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
     }catch(e:any){setErr(e.message||'Request failed.');toast.error(e.message||'Request failed.')}finally{setBusy('')}
   }
   const startEdit=async(t?:OwnerTheme)=>{
+    /* + New / Customize during an in-flight Save: the save then
+       landed and closeEditor() closed the form just opened
+       (Cancel during Save was already disabled for this). */
+    if(busy)return;
     if(t&&!t.isDefault)return;
     const target=t?t.key:'new';
     /* Re-tapping Customize on the theme already being edited reset
@@ -178,15 +189,22 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
   const setT=(k:string,v:any)=>setForm((f:any)=>({...f,theme:{...f.theme,[k]:v}}));
   /* Active first: Studio sat last below the fold, so Customize was
      hidden until the owner scrolled the sidebar (seller list fixed). */
-  const shown=themes.filter(t=>(t.name+' '+t.key+' '+t.desc).toLowerCase().includes(q.trim().toLowerCase().replace(/\s+/g,' '))&&(filter==='all'||(filter==='enabled'&&t.enabled)||(filter==='custom'&&!t.builtin)||(filter==='default'&&t.isDefault)||(filter==='used'&&t.usage>0)))
+  const shown=themes.filter(t=>(t.name+' '+t.key+' '+t.desc).toLowerCase().replace(/\s+/g,' ').includes(q.trim().toLowerCase().replace(/\s+/g,' '))&&(filter==='all'||(filter==='enabled'&&t.enabled)||(filter==='custom'&&!t.builtin)||(filter==='default'&&t.isDefault)||(filter==='used'&&t.usage>0)))
    .sort((a,b)=>(b.isDefault?1:0)-(a.isDefault?1:0));
 
   /* Two custom themes can share a name: Activate/Duplicate/Delete
      aria-labels were then identical, so a screen reader could not
      tell which one would act. Append the description only then. */
-  const nameTag=(t:any)=>themes.some(x=>x.key!==t.key&&x.name===t.name)
-   ?` (${t.desc||t.key})`:'';
+  /* Duplicate copies the description too, so name+desc still
+     collided; fall through to the key when desc is shared too. */
+  const nameTag=(t:any)=>{const same=themes.filter(x=>x.key!==t.key&&x.name===t.name);
+   if(!same.length)return '';
+   return same.some(x=>(x.desc||'')===(t.desc||''))?` (${t.key})`:` (${t.desc||t.key})`;};
   const badHex=editing?['primary','accent','background','text'].filter(k=>!isHex(form.theme[k])):[];
+  /* Radius "-"/"1e" typed in the number field is NaN: NaN<0 and
+     NaN>40 are both false, so Save stayed enabled and sent
+     radius:null. Finite check, not range alone. */
+  const badRadius=editing&&(form.theme.radius===''||!Number.isFinite(Number(form.theme.radius))||form.theme.radius<0||form.theme.radius>40);
   const ratio=editing?contrast(form.theme.text,form.theme.background):0;
   const color=(k:string,label:string)=><div><label>{label}</label><div className="row" style={{gap:6}}>
     <input type="color" aria-label={`${label} colour picker`} value={form.theme[k]} onChange={e=>setT(k,e.target.value)} style={{width:46,height:44,minHeight:44,border:0,background:'none',padding:0}}/>
@@ -244,9 +262,12 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
             {badHex.length>0&&<p style={{color:'#b91c1c',fontSize:12.5,margin:0}}>Enter #rrggbb for: {badHex.join(', ')}</p>}
           {badHex.length===0&&ratio>0&&ratio<4.5&&<p style={{color:'#b45309',fontSize:12.5,margin:0}}>⚠ Text/background contrast is {ratio.toFixed(1)}:1 — below 4.5:1, hard to read.</p>}
           {badHex.length===0&&ratio>=4.5&&<p style={{color:'#15803d',fontSize:12.5,margin:0}}>✓ Text contrast {ratio.toFixed(1)}:1 — readable.</p>}
-            {(String(form.name||'').trim().length<2||form.theme.radius===''||form.theme.radius<0||form.theme.radius>40)&&<p style={{color:'#b45309',fontSize:12.5,margin:0}}>{String(form.name||'').trim().length<2?'Name needs at least 2 characters.':'Radius must be 0–40.'}</p>}
-            <button className="btn ot-gold" disabled={!!busy||badHex.length>0||String(form.name||'').trim().length<2||form.theme.radius===''||form.theme.radius<0||form.theme.radius>40} onClick={()=>act(editing==='new'?'create':'update',editing==='new'?{input:form}:{key:editing,input:form},'save')}>{busy==='save'?'Saving…':'Save theme'}</button>
-            <button className="ot-btn" onClick={cancelEdit}>Cancel</button>
+            {(String(form.name||'').trim().length<2||badRadius)&&<p style={{color:'#b45309',fontSize:12.5,margin:0}}>{String(form.name||'').trim().length<2?'Name needs at least 2 characters.':'Radius must be 0–40.'}</p>}
+            <button className="btn ot-gold" disabled={!!busy||badHex.length>0||String(form.name||'').trim().length<2||!!badRadius} onClick={()=>act(editing==='new'?'create':'update',editing==='new'?{input:form}:{key:editing,input:form},'save')}>{busy==='save'?'Saving…':'Save theme'}</button>
+            {/* Cancel during Save: discard-confirm closed the editor
+                while the save was in flight, then the save landed
+                anyway — "discarded" edits went live in the catalog. */}
+            <button className="ot-btn" disabled={!!busy} onClick={cancelEdit}>Cancel</button>
           </div>
         </div>
         <div><span style={{display:'block',marginBottom:6,fontWeight:650}}>Preview</span>
@@ -265,7 +286,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
             <span style={{width:34,height:34,flex:'none',borderRadius:9,background:`linear-gradient(135deg,${t.theme.primary},${t.theme.accent})`}}/>
             <span style={{display:'grid',gap:2,minWidth:0}}><b style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{t.name}</b>
             {t.isDefault?<span style={{fontSize:12,fontWeight:800,color:'#3f6212'}}>● Active (default)</span>
-             :<span style={{fontSize:12,opacity:.65}}>{t.enabled?'Enabled':'Disabled'} · {t.usage} store{t.usage===1?'':'s'}</span>}</span>
+             :<span style={{fontSize:12,opacity:.65,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{themes.some(x=>x.key!==t.key&&x.name===t.name)&&t.desc?`${t.desc} · `:''}{t.enabled?'Enabled':'Disabled'} · {t.usage} store{t.usage===1?'':'s'}</span>}</span>
           </button>
           {!t.isDefault&&<button type="button" className="ot-btn" style={{minHeight:44,borderRadius:999,flex:'none'}} disabled={!!busy||!t.enabled} aria-label={t.enabled?`Activate ${t.name}${nameTag(t)}`:`Activate ${t.name}${nameTag(t)} — enable it first`} title={!t.enabled?'Enable this theme first':undefined} onClick={()=>act('setDefault',{key:t.key},'def'+t.key)}>{busy==='def'+t.key?'Activating…':!t.enabled?'Enable first':'Activate'}</button>}
           {t.isDefault&&<button type="button" className="btn" aria-label={`Customize ${t.name}, the Active theme`} style={{minHeight:44,borderRadius:999,background:'#65a30d',color:'#fff',fontWeight:800,padding:'8px 16px'}} onClick={()=>startEdit(t)}>Customize</button>}
@@ -294,7 +315,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
           {sel.builtin&&<button className="ot-btn" disabled={!!busy} aria-label={`Reset ${sel.name}${nameTag(sel)} to built-in defaults`} onClick={async()=>{if(await confirm({title:`Reset “${sel.name}” to its built-in defaults?`,description:'Any edits you made to this built-in theme will be discarded. Stores already using it keep their current look until the theme is applied again.',confirmLabel:'Reset theme',danger:true}))act('reset',{key:sel.key},'res'+sel.key)}}>Reset</button>}
           {!sel.builtin&&<button className="ot-btn ot-danger" disabled={!!busy||sel.isDefault||sel.usage>0} aria-label={`Delete custom theme ${sel.name}${nameTag(sel)}`} title={sel.isDefault?'The Active theme cannot be deleted — activate another first':sel.usage>0?`Used by ${sel.usage} store${sel.usage===1?'':'s'} — cannot delete`:undefined} onClick={async()=>{if(await confirm({title:`Delete custom theme “${sel.name}”?`,description:'This theme disappears from the catalog and pickers. This cannot be undone.',confirmLabel:'Delete theme',danger:true}))act('delete',{key:sel.key},'del'+sel.key)}}>Delete</button>}
         </div>
-        {stores.filter(x=>x.preset===sel.key).length>0&&<p className="muted" style={{fontSize:12.5,marginTop:8}}>
+        {stores.filter(x=>x.preset===sel.key).length>0&&<p className="muted" style={{fontSize:12.5,marginTop:8,overflowWrap:'anywhere'}}>
           Used by: {stores.filter(x=>x.preset===sel.key).slice(0,6).map(x=>x.name).join(', ')}{stores.filter(x=>x.preset===sel.key).length>6?'…':''}</p>}
       </main>
     </div>})()}

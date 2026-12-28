@@ -23,23 +23,41 @@ export function OwnerBilling(){
   askingRef.current=true;
   try{const pw=await promptDialog({title:`Enter your owner password to ${verb} ${what}`,placeholder:'Owner password',inputType:'password',confirmLabel:verb==='verify'?'Verify':'Reject',cancelLabel:'Keep as is',danger:verb!=='verify'});if(!pw)toast.warning('Nothing changed — password not entered.');return pw||''}
   finally{askingRef.current=false}};
- const [d,setD]=useState<any>(null);const [msg,setMsg]=useState('');const [busy,setBusy]=useState('');
- const [loadErr,setLoadErr]=useState(false);const load=()=>{setLoadErr(false);fetch('/api/owner/billing').then(r=>r.ok?r.json():Promise.reject()).then(setD).catch(()=>setLoadErr(true))};
+ const [d,setD]=useState<any>(null);const [msg,setMsg]=useState('');const [msgErr,setMsgErr]=useState(false);const [busy,setBusy]=useState('');
+ const [loadErr,setLoadErr]=useState(false);
+ /* A partial payload (one list missing) crashed the whole page on
+    d.pending.length — default every list instead. */
+ /* Return the promise + report success: act() awaited load() but
+    load returned undefined, so focus moved before the reload, and
+    a failed reload after a Verify left the stale row tappable
+    (loadErr only renders when nothing loaded yet) — a second tap
+    could Verify the same payment again. */
+ const load=():Promise<boolean>=>{setLoadErr(false);return fetch('/api/owner/billing').then(r=>r.ok?r.json():Promise.reject())
+  .then((j:any)=>{setD({pending:[],providers:[],trial:[],invoices:[],payments:[],audit:[],...(j||{})});return true;})
+  .catch(()=>{setLoadErr(true);return false;})};
  useEffect(()=>{load()},[]);
  async function act(body:any,key:string){
-  setBusy(key);setMsg('');
+  setBusy(key);setMsg('');setMsgErr(false);
   try{const r=await fetch('/api/owner/billing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-   const j=await r.json().catch(()=>({}));setMsg(r.ok?(j.message||'Saved.'):humanError({status:r.status,server:j.error,action:'That change',dataSafe:'Nothing was changed.'}));
-   if(r.ok){await load();
+   const j=await r.json().catch(()=>({}));const text=r.ok?(j.message||'Saved.'):humanError({status:r.status,server:j.error,action:'That change',dataSafe:'Nothing was changed.'});
+   /* Error banner was role=status (polite) — a failed Verify/
+      Reject could be missed; errors are alerts (billing-actions
+      already fixed this way). */
+   setMsg(text);setMsgErr(!r.ok);
+   /* The banner sits at the top; Verify/Reject are tapped in a
+      table far below it, so a failure read as nothing happening. */
+   if(r.ok)toast.success(text);else toast.error(text);
+   if(r.ok){const reloaded=await load();
+    if(!reloaded){setMsg(text+' The list could not refresh — it may be out of date. Reload before acting on a row again.');setMsgErr(true);}
     /* The verified/rejected row unmounts under focus: land on the
        Pending heading (with its new count), not <body>. */
     setTimeout(()=>pendingHeadRef.current?.focus(),80);}}
-  catch{setMsg(NETWORK_ERROR('That change'))}
+  catch{setMsg(NETWORK_ERROR('That change'));setMsgErr(true);toast.error(NETWORK_ERROR('That change'))}
   setBusy('');
  }
  if(!d)return loadErr?<div className="error" role="alert">Billing could not load — nothing was changed. <button type="button" className="btn small secondary" style={{minHeight:44}} onClick={load}>Try again</button></div>:<p className="muted">Loading…</p>;
  return <div>
-  {msg&&<p className="card" role="status">{msg}</p>}
+  {msg&&<p className="card" role={msgErr?'alert':'status'}>{msg}</p>}
   <h2 ref={pendingHeadRef} tabIndex={-1}>Pending plan payments ({d.pending.length})</h2>
   {d.pending.length===0?<p className="muted">No plan payment is waiting for checking. New ones appear here.</p>:<div className="card" style={{overflowX:'visible'}}>
    <table className="table"><thead><tr><th>Store</th><th>Plan</th><th>Amount</th><th>Reference</th><th>Since</th><th>Live while pending until</th><th></th></tr></thead>
@@ -47,7 +65,10 @@ export function OwnerBilling(){
     <td style={{overflowWrap:'anywhere'}}><b>{p.store?.name}</b><br/><span className="muted">/s/{p.store?.slug} · {p.store?.owner?.email}</span></td>
     <td style={{textTransform:'capitalize'}}>{p.planId}</td><td>{fmt(p.amountMinor,p.currency)}</td>
     <td style={{overflowWrap:'anywhere'}}>{p.manualReference||p.providerRef||'—'}</td><td>{day(p.createdAt)}</td>
-    <td>{p.store?.paymentPendingSince?day(new Date(new Date(p.store.paymentPendingSince).getTime()+7*86400_000).toISOString()):'—'}</td>
+    <td>{p.store?.paymentPendingSince?(()=>{const until=new Date(p.store.paymentPendingSince).getTime()+7*86400_000;
+     /* A date already past read as if the store were still Live
+        while pending — mark it passed. */
+     return day(new Date(until).toISOString())+(until<Date.now()?' — passed':'');})():'—'}</td>
     <td style={{whiteSpace:'nowrap'}}>
      {p.provider==='stripe'
       ?<button className="btn small" style={{minHeight:44}} disabled={!!busy} aria-label={`Verify ${p.planId} payment of ${fmt(p.amountMinor,p.currency)} from ${p.store?.name||'store'}, reference ${p.manualReference||p.providerRef||'none'}, sent ${dayTime(p.createdAt)}`} onClick={async()=>{const password=await askPw('verify',`the ${p.planId} payment of ${fmt(p.amountMinor,p.currency)} from ${p.store?.name||'this store'} (reference ${p.manualReference||p.providerRef||'none'}, sent ${dayTime(p.createdAt)})`);if(password)act({action:'verify',paymentId:p.id,password},'verify-'+p.id)}}>{busy==='verify-'+p.id?'Verifying…':'Verify'}</button>
@@ -65,8 +86,9 @@ export function OwnerBilling(){
    <thead><tr><th>Store</th><th>Plan</th><th>Status</th><th>Days left</th></tr></thead>
    <tbody>{d.trial.length===0&&<tr><td colSpan={4} className="muted">No stores yet.</td></tr>}{d.trial.map((s:any)=><tr key={s.id}><td style={{overflowWrap:'anywhere'}}><b>{s.name}</b> <span className="muted">/s/{s.slug}</span></td>
     <td style={{textTransform:'capitalize'}}>{s.plan}</td>
-    <td><span className="pill">{s.level==='full'?'Live':s.level==='grace'?'Grace':'Paused'}</span></td>
-    <td>{s.level==='grace'?`${s.graceDaysLeft} grace`:s.daysLeft??'—'}</td></tr>)}</tbody></table></div>
+    <td><span className="pill">{s.level==='full'?'Live':s.level==='grace'?'Grace':s.level==='paused'?'Paused':plain(s.level)}</span></td>
+    {/* Negative days ("-2 grace") read as a bug, not a state. */}
+    <td>{s.level==='grace'?`${Math.max(Number(s.graceDaysLeft)||0,0)} grace`:s.daysLeft==null?'—':Math.max(Number(s.daysLeft)||0,0)}</td></tr>)}</tbody></table></div>
   <h2 style={{marginTop:28}}>Invoices</h2>
   {d.invoices.length===0?<p className="muted">None yet.</p>:<div className="card" style={{overflowX:'visible'}}>
    <table className="table"><thead><tr><th>Number</th><th>Store</th><th>Plan</th><th>Amount</th><th>Period</th></tr></thead>

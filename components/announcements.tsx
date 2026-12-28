@@ -8,7 +8,6 @@ import { useConfirm, usePrompt } from './modal-drawer';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 const AUD_WORD: Record<string,string> = { all:'All signed-in users', sellers:'Store owners / staff only', owner:'Owner only (preview)' };
 const STATUS_WORD: Record<string,string> = { live:'Live now', scheduled:'Scheduled', expired:'Expired', hidden:'Hidden' };
-import { toast } from './toast';
 import { EmptyState } from './empty-state';
 import { PanelPagination } from './panel-pagination';
 import { useUnsavedGuard } from './use-unsaved-guard';
@@ -130,8 +129,9 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
   // actions above the list — not a banner+toast saying the same thing at
   // the form top, off-screen from both.
   const [slot, setSlot] = useState<'form'|'list'>('form');
-  const run = async (fn: () => Promise<any>, ok: string, where: 'form'|'list' = 'form') => {
-    setBusy(true); setMsg(''); setErr(''); setSlot(where);
+  const [rowId, setRowId] = useState('');
+  const run = async (fn: () => Promise<any>, ok: string, where: 'form'|'list' = 'form', id = '') => {
+    setBusy(true); setMsg(''); setErr(''); setSlot(where); setRowId(id);
     try { const d = await fn(); const text = d?.sent !== undefined ? `Emailed to ${d.sent} users.` : ok;
       setMsg(text); router.refresh(); }
     catch (e: any) { setErr(e.message || 'That change didn\'t go through. Nothing was changed.'); }
@@ -260,8 +260,9 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
       </div>
     </form>
 
-    {slot === 'list' && msg && <div className="success" role="status" style={{ marginTop: 18 }}>{msg}</div>}
-    {slot === 'list' && err && <div className="error" role="alert" style={{ marginTop: 18 }}>{err}</div>}
+    {/* List-top only as fallback when the tapped row is gone (deleted/filtered). */}
+    {slot === 'list' && msg && !pageItems.some(a => a.id === rowId) && <div className="success" role="status" style={{ marginTop: 18 }}>{msg}</div>}
+    {slot === 'list' && err && !pageItems.some(a => a.id === rowId) && <div className="error" role="alert" style={{ marginTop: 18 }}>{err}</div>}
     <div className="row" style={{ marginTop: 18, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
       {(['all','live','scheduled','expired','hidden'] as const).map(f => (
         <button key={f} type="button" onClick={() => { setFilter(f); setPage(1); }} aria-pressed={filter === f}
@@ -288,7 +289,7 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
         <div className="row">
           <button className="btn secondary small" disabled={busy} style={{ minHeight: 44 }} onClick={() => edit(a)}>Edit</button>
           <button className="btn secondary small" disabled={busy} style={{ minHeight: 44 }}
-            onClick={() => run(() => ownerPost({ action: 'announcement.toggle', id: a.id }), 'Updated.', 'list')}>{a.active ? 'Hide' : 'Show'}</button>
+            onClick={() => run(() => ownerPost({ action: 'announcement.toggle', id: a.id }), 'Updated.', 'list', a.id)}>{a.active ? 'Hide' : 'Show'}</button>
           <button className="btn secondary small" disabled={busy} style={{ minHeight: 44 }}
             onClick={async () => {
               const pw = await promptDialog({
@@ -296,8 +297,8 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
                 description: `“${a.title}” will be sent to every active user, whatever audience is set above.${statusOf(a) !== 'live' ? ` It is ${STATUS_WORD[statusOf(a)].toLowerCase()} in the panel right now — email still goes out.` : ''} This cannot be unsent. Enter your owner password to confirm.`,
                 placeholder: 'Owner password', inputType: 'password',
                 confirmLabel: 'Email all users', cancelLabel: 'Not yet' });
-              if (!pw) { toast.warning('Nothing sent — password not entered.'); return; }
-              run(() => ownerPost({ action: 'announcement.email', id: a.id, password: pw }), 'Emailed.', 'list'); }}>Email all users</button>
+              if (!pw) return; // cancelling is silent — nothing failed
+              run(() => ownerPost({ action: 'announcement.email', id: a.id, password: pw }), 'Emailed.', 'list', a.id); }}>Email all users</button>
           <button className="btn danger small" disabled={busy} style={{ minHeight: 44 }}
             onClick={async () => { if (await confirmDialog({
                 title: 'Delete this announcement?', danger: true,
@@ -306,8 +307,10 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
               // Deleting the row open in the editor left a stale form whose
               // Save PATCHed a deleted id and only then errored.
               run(async () => { await ownerPost({ action: 'announcement.delete', id: a.id });
-                if (v.id === a.id) { editSnap.current = empty; setV(empty); } }, 'Deleted.', 'list'); }}>Delete</button>
+                if (v.id === a.id) { editSnap.current = empty; setV(empty); } }, 'Deleted.', 'list', a.id); }}>Delete</button>
         </div>
+        {slot === 'list' && rowId === a.id && msg && <div className="success" role="status" style={{ marginTop: 12 }}>{msg}</div>}
+        {slot === 'list' && rowId === a.id && err && <div className="error" role="alert" style={{ marginTop: 12 }}>{err}</div>}
       </div>)}
     </div>
     <PanelPagination page={curPage} perPage={perPage} total={visibleItems.length} label="Announcements pages"

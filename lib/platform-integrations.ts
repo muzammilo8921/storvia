@@ -29,6 +29,10 @@ function publicSiteUrl(raw:string):string{
  return u.origin;
 }
 const bounded=(v:unknown,max:number)=>String(v||'').trim().slice(0,max);
+/** Same shape lib/uploads blobStoreIdOf requires (duplicated: uploads
+ *  imports this module). Prefix-only accepted 'vercel_blob_rw_' with
+ *  an empty store id — uploads then had no trackable object URL. */
+const blobTokenShapeOk=(t:string)=>/^vercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9_-]+$/.test(t);
 
 async function saved(strict=false):Promise<PlatformIntegrations>{
  try{
@@ -67,7 +71,7 @@ export async function platformIntegrationsStatus(){
   vercel:{configured:!!(e.vercelToken&&e.vercelProjectId),
    source:src(s.vercelToken,process.env.VERCEL_API_TOKEN||''),
    projectId:e.vercelProjectId||null,teamId:e.vercelTeamId||null,hasToken:!!e.vercelToken},
-  blob:{configured:e.blobToken.startsWith('vercel_blob_rw_'),
+  blob:{configured:blobTokenShapeOk(e.blobToken),
    source:src(s.blobToken,process.env.BLOB_READ_WRITE_TOKEN||''),hasToken:!!e.blobToken,
    backend:e.blobToken?'blob':'db'},
   site:{siteUrl:e.siteUrl||null,platformDomain:e.platformDomain,
@@ -89,8 +93,8 @@ export async function savePlatformIntegration(group:string,input:any){
    throw new Error('Vercel project/team ID sahi likhein (sirf letters, numbers, - aur _).');
  }else if(group==='blob'){
   next.blobToken=bounded(input?.token,500)||prev.blobToken;
-  if(!next.blobToken.startsWith('vercel_blob_rw_'))
-   throw new Error('Ye Vercel Blob token nahi lagta (vercel_blob_rw_ se start hota hai).');
+  if(!blobTokenShapeOk(next.blobToken))
+   throw new Error('Ye Vercel Blob token nahi lagta (vercel_blob_rw_<store>_<secret> shape hota hai).');
  }else if(group==='site'){
   const rawSiteUrl=bounded(input?.siteUrl,300).replace(/\/$/,'');
   const siteUrl=rawSiteUrl?publicSiteUrl(rawSiteUrl):'';

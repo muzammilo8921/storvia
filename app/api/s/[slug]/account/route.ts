@@ -13,6 +13,8 @@ import {returnSettingsFromStore} from '@/lib/returns';
 import {orderNumberCandidates} from '@/lib/order-tracking';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {trustedClientIp} from '@/lib/auth-edge';
+import {bundleCap} from '@/lib/catalog';
+import {attachBundleAvailability} from '@/lib/product-types-server';
 export const dynamic='force-dynamic';
 const PAGE_SIZE=20;
 
@@ -30,7 +32,8 @@ async function resolvedWishlist(store:any,customer:any){
  const products=await prisma.product.findMany({where:{storeId:store.id,id:{in:entries.map(e=>e.productId)},...liveProductWhere()},
   select:{id:true,title:true,price:true,image:true,stock:true,slug:true,memberOnly:true,kind:true,preorderReleaseAt:true,preorderDepositPercent:true,requiresShipping:true,weightKg:true,
    variants:{where:{active:true},orderBy:{position:'asc'},
-    select:{id:true,title:true,price:true,stock:true,trackStock:true,backorder:true,requiresShipping:true,weightKg:true}}}});
+    select:{id:true,title:true,price:true,stock:true,trackStock:true,backorder:true,requiresShipping:true,weightKg:true,image:true}}}});
+ await attachBundleAvailability(store.id,products as any[]);
  const by=new Map(products.map(p=>[p.id,p]));
  const live=entries.filter(e=>by.has(e.productId));
  if(live.length!==entries.length)
@@ -48,22 +51,27 @@ async function resolvedWishlist(store:any,customer:any){
   // variant-less line that only failed at checkout.
   const virtual=['digital','membership'].includes(p.kind)
    ||(p.preorderReleaseAt&&new Date(p.preorderReleaseAt)>new Date());
-  const vs=(p.variants||[]).filter((v:any)=>virtual||v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow'));
+  const bc=bundleCap(p); // dec28-next34: components, not own stock
+  const vs=(p.variants||[]).filter((v:any)=>virtual||(bc!==undefined?bc>0:v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow')));
   // dec28-next24: cheapest purchasable variant even when it is the only
   // variant — base price lied for single-variant products and the
   // variant-less cart line only corrected itself at cart revalidation.
-  const v=vs.length?[...vs].sort((a:any,b:any)=>a.price-b.price)[0]:undefined;
-  const buyable=p.stock>0||vs.length>0||['digital','membership'].includes(p.kind)
-   ||(p.preorderReleaseAt&&new Date(p.preorderReleaseAt)>new Date());
+  // dec28-next38: a saved chosen variant wins over cheapest — account
+  // rows repriced the picked size to the cheapest other size (and a
+  // sold-out picked size looked buyable). No saved variant = cheapest.
+  const chosen=e.variantId?(p.variants||[]).find((x:any)=>x.id===e.variantId):undefined;
+  const v=chosen||(vs.length?[...vs].sort((a:any,b:any)=>a.price-b.price)[0]:undefined);
+  const buyable=chosen?(virtual||(bc!==undefined?bc>0:chosen.stock>0||chosen.trackStock===false||String(chosen.backorder||'').startsWith('allow')))
+   :(virtual||(bc!==undefined?bc>0:p.stock>0||vs.length>0));
   const cheapest=(p.variants||[]).length?Math.min(...(p.variants||[]).map((x:any)=>x.price)):p.price;
   // dec28-next29: cart-line truth rides along — account wishMove made
   // digital lines delivery items and merged past low stock to 99.
-  const cap=!v?99:(virtual||v.trackStock===false||String(v.backorder||'').startsWith('allow')||v.stock>5)?99:Math.max(0,v.stock);
+  const cap=bc!==undefined?bc:!v?99:(virtual||v.trackStock===false||String(v.backorder||'').startsWith('allow')||v.stock>5)?99:Math.max(0,v.stock);
   return {productId:p.id,title:p.title,slug:p.slug,price:v?v.price:cheapest,kind:p.kind,preorderReleaseAt:p.preorderReleaseAt,preorderDepositPercent:p.preorderDepositPercent,
    requiresShipping:!['digital','membership'].includes(p.kind)&&(v?v.requiresShipping!==false:true)&&p.requiresShipping!==false,
    weightKg:['digital','membership'].includes(p.kind)?0:(v&&v.weightKg>0?v.weightKg:(p.weightKg||0)),maxQuantity:cap,
-   priceRange:vs.length>1&&Math.max(...vs.map((x:any)=>x.price))>Math.min(...vs.map((x:any)=>x.price)),
-   savedPrice:e.savedPrice,image:p.image,
+   priceRange:!chosen&&vs.length>1&&Math.max(...vs.map((x:any)=>x.price))>Math.min(...vs.map((x:any)=>x.price)),
+   savedPrice:e.savedPrice,image:(v&&v.image)||p.image,
    stock:buyable?99:0,variantId:v?.id||'',variantTitle:(p.variants||[]).length>1?(v?.title||''):'',addedAt:e.addedAt};});
 }
 
@@ -150,6 +158,11 @@ async function accountPayload(store:any,customer:any,opts:{page?:number;q?:strin
   orders:orders.map(o=>({id:o.id,number:o.number,status:o.status,paymentMethod:o.paymentMethod,
    paymentStatus:o.paymentStatus,currency:o.currency,
    subtotal:o.subtotal,discount:o.discount,shipping:o.shipping,shippingDiscount:(o as any).shippingDiscount||0,tax:o.tax,total:o.total,
+   // dec28-next35: lines must sum to total (see lib/order-tracking).
+   promoDiscount:(o as any).promoDiscount||0,giftCardAmount:(o as any).giftCardAmount||0,
+   loyaltyDiscount:(o as any).loyaltyDiscount||0,loyaltyPointsRedeemed:(o as any).loyaltyPointsRedeemed||0,
+   codFee:(o as any).codFee||0,tip:(o as any).tip||0,giftWrap:!!(o as any).giftWrap,giftWrapFee:(o as any).giftWrapFee||0,
+   taxLabel:(o as any).taxLabel||'',taxRate:(o as any).taxRate||0,taxInclusive:!!(o as any).taxInclusive,
    discountCode:o.discountCode,createdAt:o.createdAt,deliveredAt:o.deliveredAt,
    preorderBalance:preorderByOrder.get(o.id)?.balance||0,preorderReleaseAt:preorderByOrder.get(o.id)?.releaseAt||null,
    items:o.items.map(i=>({id:i.id,productId:i.productId,title:i.title,variant:i.variant,variantOptions:i.productId?(variantOptionsByProduct[i.productId]||[]):[],price:i.price,quantity:i.quantity}))})),
@@ -192,7 +205,7 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
   q:url.searchParams.get('q')||'',status:url.searchParams.get('status')||'all'}));
 }
 
-const WishItem=z.object({id:z.string().max(64).optional(),productId:z.string().max(64).optional(),
+const WishItem=z.object({id:z.string().max(64).optional(),productId:z.string().max(64).optional(),variantId:z.string().max(64).optional(),
  price:z.number().min(0).max(1e9).optional(),savedPrice:z.number().min(0).max(1e9).optional()});
 const Post=z.discriminatedUnion('action',[
  z.object({action:z.literal('request-otp'),email:z.string().email()}),
@@ -254,6 +267,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    const productIds=[...new Set(order.items.map(i=>i.productId).filter(Boolean) as string[])];
    const products=productIds.length?await prisma.product.findMany({
     where:{storeId:store.id,id:{in:productIds}},include:{variants:true}}):[];
+   await attachBundleAvailability(store.id,products as any[]);
    const by=new Map(products.map(x=>[x.id,x]));
    const member=products.some((x:any)=>x.memberOnly)?await emailIsMember(store.id,session.email):false;
    const lines:any[]=[];const skipped:any[]=[];
@@ -274,7 +288,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     const kind=(product as any).kind||'physical';
     const virtual=['digital','membership'].includes(kind)
      ||((product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date());
+    const bc=bundleCap(product as any); // dec28-next34
     const r=virtual?{qty:Math.min(99,Math.max(1,item.quantity)),reason:undefined}
+     :bc!==undefined?{qty:Math.min(bc,item.quantity),reason:bc>0?undefined:'out_of_stock'}
      :reorderQty(item.quantity,product as any,variant as any,!!item.variant);
     if(!r.qty){skipped.push({title:item.title,variant:item.variant,reason:r.reason||'unavailable'});continue;}
     const basePrice=variant?.price??product!.price;
@@ -284,8 +300,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     // Bucketed cap (<=5 exact) so cart steppers stop at real low stock.
     const track=variant?variant.trackStock!==false:true;
     const backorder=!!variant?.backorder&&variant.backorder!=='deny';
-    const cap=virtual||!track||backorder?99:Math.min(99,variant?variant.stock:product!.stock);
-    lines.push({productId:product!.id,variantId:variants.length>1?variant?.id:undefined,
+    const cap=bc!==undefined?bc:virtual||!track||backorder?99:Math.min(99,variant?variant.stock:product!.stock);
+    lines.push({productId:product!.id,variantId:variant?.id||undefined, // dec28-next38: sole variant id too — variant-less line duplicated the AddToCart line in cart
      title:product!.title,variant:variants.length>1?(variant?.title||''):'',
      price,preorderBalance:virtual&&(product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date()&&basePrice>price?Math.round((basePrice-price)*100)/100:undefined,preorderReleaseAt:virtual?(product as any).preorderReleaseAt||undefined:undefined,image:variant?.image||product!.image,kind,
      quantity:r.qty,maxQuantity:cap<=5?cap:99,

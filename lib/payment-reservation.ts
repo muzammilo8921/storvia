@@ -20,6 +20,7 @@ import {bundleComponents} from './product-types-server';
 import {normalizeKind,isPreorder} from './product-types';
 import {isOnlinePaymentMethod} from './checkout-payment';
 import {siteUrl} from './site-url';
+import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6
 
 export const RESERVATION_TTL_MS = 2 * 60 * 60_000; // 2 hours to pay online
 export const reservationExpiresAt = (order: {createdAt: Date | string}) =>
@@ -103,7 +104,9 @@ export async function releaseOrderReservation(
         where: {storeId: order.storeId, code: order.discountCode, usedCount: {gt: 0}},
         data: {usedCount: {decrement: 1}}});
     }
-    await tx.discountRedemption.deleteMany({where: {orderId}}).catch(() => {});
+    // No .catch(()=>{}): a swallowed redemption delete committed the
+    // release with the per-customer cap still consumed (gift-ledger pattern).
+    await tx.discountRedemption.deleteMany({where: {orderId}});
 
     // Gift-card balance back, ledger-backed.
     const restoreGift = async (card: any, back: number) => {
@@ -185,10 +188,8 @@ export function httpsPaymentUrl(v: unknown): string {
     // providers, posts the signed payment fields to the payer's own
     // machine) — same full set incl. trailing-dot localhost./0/8.
     const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-    const loopback = host === 'localhost' || host.endsWith('.localhost')
-      || /^127\.\d+\.\d+\.\d+$/.test(host) || /^0\.\d+\.\d+\.\d+$/.test(host)
-      || host === '::1' || host === '::';
-    return u.protocol === 'https:' && !!host && !loopback && !u.username && !u.password
+    const loopback = isLoopbackHost(host);
+    return u.protocol === 'https:' && !!host && !loopback && !u.port && !u.username && !u.password // nonstandard port (:8443) = non-canonical payment destination
       ? u.toString() : '';
   } catch { return ''; }
 }
@@ -259,10 +260,7 @@ export async function createPaymentSessionForOrder(args: {
       // Trailing dot (https://localhost.) dodged exact/suffix checks;
       // 0/8 strands the proof/IPN like 0.0.0.0.
       const host = u.hostname.toLowerCase().replace(/\.+$/,'');
-      const loopback = host === 'localhost' || host.endsWith('.localhost')
-        || host === '[::1]' || host === '::1'
-        || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
-        || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+      const loopback = isLoopbackHost(host);
       if (u.protocol === 'https:' && !u.username && !u.password && !u.port && !loopback)
         return u.origin;
     } catch {}

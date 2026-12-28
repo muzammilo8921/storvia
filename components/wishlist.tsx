@@ -18,18 +18,20 @@ export function setWishlist(slug:string,items:WishItem[]){localStorage.setItem(w
  // out elsewhere: drop the flag, guest list keeps working locally.
  if(localStorage.getItem(wishSyncedKey(slug))==='1')
   fetch(`/api/s/${slug}/account`,{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({action:'wishlist-set',items:items.map(i=>({id:i.id,price:i.price}))})})
+   body:JSON.stringify({action:'wishlist-set',items:items.map(i=>({id:i.id,variantId:i.variantId,price:i.price}))})})
    .then(r=>{if(r.status===401)localStorage.removeItem(wishSyncedKey(slug))}).catch(()=>{});}
 /** On account load/sign-in: merge guest list into the account, replace the
  * local list with the server-resolved one, mark synced. Returns server list. */
 export async function mergeWishlistWithAccount(slug:string):Promise<any[]|null>{
  try{
   const r=await fetch(`/api/s/${slug}/account`,{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({action:'wishlist-merge',items:localStorage.getItem(wishSyncedKey(slug))==='1'?[]:getWishlist(slug).map(i=>({id:i.id,price:i.price}))})});
+   body:JSON.stringify({action:'wishlist-merge',items:localStorage.getItem(wishSyncedKey(slug))==='1'?[]:getWishlist(slug).map(i=>({id:i.id,variantId:i.variantId,price:i.price}))})});
   if(!r.ok)return null;
   const d=await r.json();const list=Array.isArray(d.wishlist)?d.wishlist:[];
   localStorage.setItem(wishSyncedKey(slug),'1');
-  localStorage.setItem(wishKey(slug),JSON.stringify(list.map((i:any)=>({id:i.productId,title:i.title,price:i.savedPrice||i.price,image:i.image||''}))));
+  // dec28-next35: keep the chosen variant — dropping it made the
+  // local wishlist forget which size was saved after sign-in.
+  localStorage.setItem(wishKey(slug),JSON.stringify(list.map((i:any)=>({id:i.productId,title:i.title,price:i.savedPrice||i.price,image:i.image||'',variantId:i.variantId||undefined,variantTitle:i.variantTitle||undefined}))));
   window.dispatchEvent(new Event('storvia-wishlist'));
   return list;
  }catch{return null}
@@ -91,10 +93,13 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
  const effVariant=(i:LiveItem)=>{const pickId=variantPick[wishItemKey(i)]||i.variantId||'';
   return (i.variants||[]).find((x:any)=>x.id===pickId)};
  const anyBuyable=(i:LiveItem)=>i.variants.length?i.variants.some((v:any)=>capOf(i,v)>0):i.stock>0;
+ // dec28-next35: a sold-out chosen variant keeps ITS price beside its
+ // name — falling back to the cheapest other variant priced the named
+ // size with a size the shopper did not pick.
  const effPrice=(i:LiveItem)=>{const v=effVariant(i);
-  return v&&capOf(i,v)>0?v.price:(i.minPrice??i.price)};
+  return v?v.price:(i.minPrice??i.price)};
  const effRange=(i:LiveItem)=>{const v=effVariant(i);
-  return !(v&&capOf(i,v)>0)&&!!i.priceRange};
+  return !v&&!!i.priceRange}; // chosen variant = its own fixed price
  // Cart line with kind/shipping/weight truth: a digital wishlist item
  // entered the cart as a delivery item (free-shipping goal + delivery
  // rows) until cart revalidation happened to fix it.
@@ -116,11 +121,17 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
    ?`"${i.title}"${v?` (${v.title})`:''} ka stock khatam hai — upar se doosra variant chunein, phir cart mein daalein.`
    :`"${i.title}"${v?` (${v.title})`:''} sold out hai — wishlist mein hi rakha hai, stock aaye to yahin se cart mein daal lein.`);return}
   const cart=getCart(slug);
-  const f=cart.find(c=>c.productId===i.id&&(c.variantId||'')===(v?.id||''));
+  // dec28-next38: merge only into the ONE-TIME line — finding any line
+  // merged into a subscription line and repriced it to the one-time
+  // price while keeping its plan. Subscription qty also draws the
+  // same stock pool (next37), so it shrinks what can move.
+  const f=cart.find(c=>c.productId===i.id&&(c.variantId||'')===(v?.id||'')&&!c.sellingPlanId);
+  const otherQty=cart.filter(c=>c!==f&&c.productId===i.id&&(c.variantId||'')===(v?.id||'')).reduce((a,c)=>a+c.quantity,0);
+  const limit=Math.max(0,cap-otherQty);
   // Cart already holds every available piece: do not claim a move, and
   // do not drop it from the wishlist for nothing.
-  if(f&&f.quantity>=cap){setMsg(`Cart mein pehle se hi "${i.title}" ke ${cap} hain — stock itna hi hai, aur nahi daala gaya. Wishlist mein rakha hai.`);return}
-  if(f){f.quantity=Math.min(cap,f.quantity+1);Object.assign(f,cartLine(i,v,cap),{quantity:f.quantity})}
+  if(limit<=0||(f&&f.quantity>=limit)){setMsg(`Cart mein pehle se hi "${i.title}" ka sara stock (${cap}) hai${otherQty?' — subscription wali cheez bhi ek hi stock se aati hai':''} — aur nahi daala gaya. Wishlist mein rakha hai.`);return}
+  if(f){f.quantity=Math.min(limit,f.quantity+1);Object.assign(f,cartLine(i,v,cap),{quantity:f.quantity})}
   else cart.push(cartLine(i,v,cap));
   setCart(slug,cart);
   setWishlist(slug,keep(items.filter(x=>wishItemKey(x)!==wishItemKey(i))));
@@ -128,7 +139,15 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
   toast.success(`"${i.title}" cart mein daal diya hai.`,{action:{label:'Cart dekhein',href:`/s/${slug}/cart`}})};
  if(!items.length)return <EmptyState kind="wishlist" headingLevel={2} title="Pasandeeda khaali hai" description="Kisi product par dil (♡) dabayein — woh yahan save ho jayega, baad mein araam se order kar lein." action={{label:'Shopping karein',href:`/s/${slug}/shop`}}>{msg&&<div className="success" role="status" aria-live="polite" style={{overflowWrap:'anywhere'}}>{msg} <Link href={`/s/${slug}/cart`} style={{display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 6px',fontWeight:800}}>Cart dekhein</Link></div>}</EmptyState>;
  const shown=sortWishlist(items,sort).map(i=>({...i,_price:effPrice(i),_range:effRange(i),_buyable:anyBuyable(i),_eff:effVariant(i)}));
- const total=items.filter(i=>anyBuyable(i)).reduce((a,i)=>a+effPrice(i),0);
+ // Kul = only what "Sab cart mein daalein" can actually move now
+ // (chosen variant buyable / no choice needed), at the advance for
+ // deposit preorders — full-price kul beside an advance-only cart
+ // read as money due today.
+ const readyItems=items.filter(i=>{const v=effVariant(i);
+  return anyBuyable(i)&&(i.variants.length<=1||(!!v&&capOf(i,v)>0))});
+ const advOf=(i:LiveItem)=>{const pct=depPct(i);return pct==null?effPrice(i):Math.round(effPrice(i)*pct)/100};
+ const total=readyItems.reduce((a,i)=>a+advOf(i),0);
+ const totalBalance=readyItems.reduce((a,i)=>a+(effPrice(i)-advOf(i)),0);
  const soldOut=items.some(i=>!anyBuyable(i));
  const drops=items.filter(i=>!effVariant(i)&&i.savedPrice>effPrice(i)).length;
  const share=async()=>{const url=`${window.location.origin}/s/${slug}/wishlist?share=${encodeWishShare(saved)}`;
@@ -138,7 +157,7 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
  return <div>{msg&&<div className="success" role="status" aria-live="polite" style={{marginBottom:14,overflowWrap:'anywhere'}}>{msg} <Link href={`/s/${slug}/cart`} style={{display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 6px',fontWeight:800}}>Cart dekhein</Link>
   {shareUrl&&<input readOnly value={shareUrl} aria-label="Wishlist link — long-press karke copy karein" onFocus={e=>e.currentTarget.select()}
    style={{display:'block',width:'100%',minHeight:52,fontSize:16,marginTop:10,padding:'10px 12px',borderRadius:12,border:'1px solid rgba(17,24,39,.18)',background:'rgba(255,255,255,.9)',color:'#111827'}}/>}</div>}
-  <div className="row between" style={{marginBottom:14,flexWrap:'wrap',gap:10}}><span className="muted">{items.length} save ki hui cheez{items.length>1?'ein':''} · {soldOut?'stock wali cheezon ka kul':'kul'} {fmt(total)}{items.some(i=>anyBuyable(i)&&effRange(i))?' se shuru (option ke hisaab se zyada ho sakta hai)':''}{drops?` · ♥ ${drops} ki qeemat kam ho gayi hai`:''}</span>
+  <div className="row between" style={{marginBottom:14,flexWrap:'wrap',gap:10}}><span className="muted">{items.length} save ki hui cheez{items.length>1?'ein':''} · {readyItems.length<items.length?'cart mein ja sakne wali cheezon ka kul':'kul'} {fmt(total)}{totalBalance>0?` (advance hai — baaki ${fmt(totalBalance)} release par)`:''}{readyItems.some(i=>effRange(i))?' se shuru (option ke hisaab se zyada ho sakta hai)':''}{drops?` · ♥ ${drops} ki qeemat kam ho gayi hai`:''}</span>
   <span className="row" style={{gap:8,flexWrap:'wrap'}}>
   <CustomSelect className="input" style={{width:'auto',minHeight:52}} value={sort} aria-label="Pasandeeda ki tarteeb"
    onChange={(e:any)=>setSort(e.target.value)}>
@@ -152,9 +171,11 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
    const needVariant=items.filter(i=>anyBuyable(i)&&!ready.includes(i));
    const moved:LiveItem[]=[];let capped=0;
    ready.forEach(i=>{const v=effVariant(i)||i.variants[0];const cap=capOf(i,v);const cart=getCart(slug);
-    const f=cart.find(c=>c.productId===i.id&&(c.variantId||'')===(v?.id||''));
-    if(cap<=0||(f&&f.quantity>=cap)){capped++;return}
-    if(f){f.quantity=Math.min(cap,f.quantity+1);Object.assign(f,cartLine(i,v,cap),{quantity:f.quantity})}
+    const f=cart.find(c=>c.productId===i.id&&(c.variantId||'')===(v?.id||'')&&!c.sellingPlanId);
+    const otherQty=cart.filter(c=>c!==f&&c.productId===i.id&&(c.variantId||'')===(v?.id||'')).reduce((a,c)=>a+c.quantity,0);
+    const limit=Math.max(0,cap-otherQty);
+    if(limit<=0||(f&&f.quantity>=limit)){capped++;return}
+    if(f){f.quantity=Math.min(limit,f.quantity+1);Object.assign(f,cartLine(i,v,cap),{quantity:f.quantity})}
     else cart.push(cartLine(i,v,cap));
     setCart(slug,cart);moved.push(i)});
    setWishlist(slug,keep(items.filter(i=>!moved.includes(i))));

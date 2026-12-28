@@ -62,7 +62,9 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
     settings: parseJSON<any>(ctx.store.settings, {}),
     apps: parseJSON<any>((ctx.store as any).apps, []),
   };
-  await logActivity(ctx.user.email, 'store.export-all',
+  // Audit AFTER the payload is built (below): logging here recorded a
+  // completed export even when zip/JSON building then threw (next36).
+  const auditExport=()=>logActivity(ctx.user.email, 'store.export-all',
     `${slug} format=${format} products=${products.rows.length} orders=${orders.rows.length}` +
     `${truncatedNames.length ? ` truncated=${truncatedNames.join(',')}` : ''} role=${ctx.role}`, sid);
   const headers: Record<string, string> = {
@@ -82,7 +84,9 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
     });
     const zip = new AdmZip();
     for (const f of files) zip.addFile(f.name, Buffer.from(f.content, 'utf8'));
-    return new NextResponse(new Uint8Array(zip.toBuffer()), {
+    const zipBuf=new Uint8Array(zip.toBuffer());
+    await auditExport();
+    return new NextResponse(zipBuf, {
       headers: {
         ...headers,
         'Content-Type': 'application/zip',
@@ -98,7 +102,9 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
     posts: posts.rows, subscribers: subscribers.rows, reviews: reviews.rows,
     truncated,
   });
-  return new NextResponse(JSON.stringify(data, null, 2), {
+  const jsonBody=JSON.stringify(data, null, 2);
+  await auditExport();
+  return new NextResponse(jsonBody, {
     headers: {
       ...headers,
       'Content-Type': 'application/json',

@@ -21,13 +21,44 @@ export function HomeFx(){
   // Shared section link (/#pricing from WhatsApp): land on the section
   // at once. scroll-behavior:smooth otherwise glides the whole 12k px
   // page past still-hidden reveal sections — a blank cream screen.
-  if(location.hash.length>1){
-   const target=document.getElementById(location.hash.slice(1));
-   if(target&&Math.abs(target.getBoundingClientRect().top-84)>8){
-    const de=document.documentElement;const prev=de.style.scrollBehavior;
-    de.style.scrollBehavior='auto';target.scrollIntoView();de.style.scrollBehavior=prev;
-   }
-  }
+  /* Anchor landing was unstable: one jump at hydration, then lazy
+     theme/step images + fonts expanded sections above the target
+     and pushed it away — /#faq on a phone landed on Features,
+     /#pricing below the fold, /#features mid-section. Re-align a
+     few times while layout settles; any real user scroll cancels.
+     scrollTo with the 88px nav offset (scrollIntoView stacked
+     scroll-padding + scroll-margin). */
+  let hashTimers:number[]=[];
+  const cancelHash=()=>{hashTimers.forEach(t=>clearTimeout(t));hashTimers=[];};
+  /* Same-document hash change (nav FAQ/Pricing tap) never re-ran
+     this effect: the browser smooth-glided 12k px and a screenshot
+     / fast tap landed on the wrong section (/#faq showed
+     Features). Align on hashchange too, instantly. */
+  const alignHash=()=>{
+   cancelHash();
+   if(location.hash.length<=1)return;
+   const align=()=>{
+    const target=document.getElementById(location.hash.slice(1));
+    if(!target)return;
+    const top=target.getBoundingClientRect().top+window.scrollY-88;
+    /* behavior:'auto' follows CSS scroll-behavior:smooth — the
+       12k px glide restarted on every re-align and never landed.
+       Force instant for the jump, then restore. */
+    if(Math.abs(window.scrollY-top)>8){
+     const de=document.documentElement;const prev=de.style.scrollBehavior;
+     de.style.scrollBehavior='auto';window.scrollTo({top,behavior:'auto'});
+     de.style.scrollBehavior=prev;
+    }
+   };
+   align();
+   hashTimers=[120,400,900,1800].map(ms=>window.setTimeout(align,ms));
+   window.addEventListener('wheel',cancelHash,{passive:true,once:true});
+   window.addEventListener('touchmove',cancelHash,{passive:true,once:true});
+   window.addEventListener('keydown',cancelHash,{once:true});
+  };
+  alignHash();
+  window.addEventListener('load',alignHash,{once:true});
+  window.addEventListener('hashchange',alignHash);
   const bar=document.querySelector<HTMLElement>('.sv-progress');
   // Progress bar: coalesce scroll events to one paint per frame and cache
   // the scrollable height, so scrolling never forces a layout read
@@ -66,7 +97,7 @@ export function HomeFx(){
   document.documentElement.addEventListener('mouseleave',reset);
   window.addEventListener('blur',reset);
   window.addEventListener('scroll',reset,{passive:true});
-  return ()=>{root?.classList.remove('sv-anim');io?.disconnect();ro?.disconnect();cancelAnimationFrame(raf);cancelAnimationFrame(barRaf);window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onResize);window.removeEventListener('mousemove',onMove);document.documentElement.removeEventListener('mouseleave',reset);window.removeEventListener('blur',reset);window.removeEventListener('scroll',reset);};
+  return ()=>{cancelHash();window.removeEventListener('hashchange',alignHash);root?.classList.remove('sv-anim');io?.disconnect();ro?.disconnect();cancelAnimationFrame(raf);cancelAnimationFrame(barRaf);window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onResize);window.removeEventListener('mousemove',onMove);document.documentElement.removeEventListener('mouseleave',reset);window.removeEventListener('blur',reset);window.removeEventListener('scroll',reset);};
  },[]);
  return <><div className="sv-progress" aria-hidden="true"/>
   <ScrollSpy/></>;
@@ -171,6 +202,10 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
  const cats=['All',...new Set(apps.map(a=>a.category))];
  const words=q.trim().toLowerCase().split(/\s+/).filter(w=>w&&!['ho','gaya','ki','ka','ke','se','hai','hain','kar','karo','wala','wali','walo','walay','ko','mein','me','par','bhi','karna','lagana','lagani','lagao','order','dena','ek','kya','kaise','mujhe','chahiye','aur','ya','banda','hone','to','nahi','nahin','sirf','abhi','phir'].includes(w));
  const searchRef=useRef<HTMLInputElement>(null);
+ // Typed before hydration (slow phone): keep the query, like support
+ // search — a controlled input otherwise resets it to '' and shows
+ // all 10 apps as if the search matched everything.
+ useEffect(()=>{const v=searchRef.current?.value;if(v)setQ(v);},[]);
  // Roman Urdu words a first-time seller types (bachat, pasand, muft…)
  // expand to the app words that really exist; no match stays honest
  // (tohfa/kapray have no app here, so they still show the empty line).
@@ -211,7 +246,12 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
  // warranty; next33 sort/filter/compare/guest/wholesale) must not
  // partial-match an unrelated app ("excel list"
  // showed Wishlist via the list alias) — honest empty instead.
- const noApp=words.some(w=>['excel','csv','spreadsheet','barcode','warranty','qr','sort','filter','compare','guest','mehman','wholesale','thok'].includes(w));
+ const noApp=words.some(w=>['excel','csv','spreadsheet','barcode','warranty','qr','sort','filter','compare','guest','mehman','wholesale','thok',
+  // next34: no discount app (dashboard feature) — "purana gahak
+  // discount" showed Reviews/Wishlist/Loyalty; khabar bhejna is the
+  // newsletter, no app — showed Announcement + Back in Stock.
+  'discount','video','chart','chhoot','zoom'].includes(w))
+  ||(words.includes('khabar')&&words.some(w=>['bhejne','bhejna','bhejo'].includes(w)));
  const best=scored.reduce((m,x)=>Math.max(m,x.n),0);
  const visible=(!words.length?inCat:!noApp&&best?scored.filter(x=>x.n===best).map(x=>x.a):[]);
  return <>

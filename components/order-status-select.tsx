@@ -59,7 +59,7 @@ export default function OrderStatusSelect({ slug, id, status, number }: { slug: 
       setV(prev);
       const msg = e?.message && !/failed to fetch|networkerror|load failed/i.test(e.message)
         ? e.message : NETWORK_ERROR('Status change');
-      setErr(msg); toast.error(msg);
+      setErr(msg); // once, under the select — no duplicate toast
     } finally { setBusy(false); busyRef.current = false; }
   }
 

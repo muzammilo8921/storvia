@@ -1,7 +1,8 @@
+import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 /** Customer-account parity helpers (C4/C8/C12/C13/C18): pure, unit-testable.
  * Wishlist shape on Customer.wishlist + guest localStorage merge, download
  * entitlement/expiry, reorder availability. No prisma import. */
-export type WishEntry = { productId: string; savedPrice: number; addedAt: string };
+export type WishEntry = { productId: string; variantId?: string; savedPrice: number; addedAt: string };
 export const WISHLIST_MAX = 100;
 
 const idOk = (v: unknown): v is string =>
@@ -15,10 +16,15 @@ export function parseWishlist(raw: unknown): WishEntry[] {
   const seen = new Set<string>(); const out: WishEntry[] = [];
   for (const x of a as any[]) {
     const productId = x?.productId ?? x?.id;
-    if (!idOk(productId) || seen.has(productId)) continue;
-    seen.add(productId);
+    // dec28-next38: chosen variant is part of the entry identity — dedup
+    // by product alone dropped the second saved size and resolved the
+    // account row to the cheapest variant the shopper never picked.
+    const variantId = idOk(x?.variantId) ? x.variantId : undefined;
+    const key = `${productId}:${variantId || ''}`;
+    if (!idOk(productId) || seen.has(key)) continue;
+    seen.add(key);
     const price = Number(x?.savedPrice ?? x?.price);
-    out.push({ productId, savedPrice: Number.isFinite(price) && price >= 0 ? price : 0,
+    out.push({ productId, ...(variantId ? { variantId } : {}), savedPrice: Number.isFinite(price) && price >= 0 ? price : 0,
       addedAt: typeof x?.addedAt === 'string' ? x.addedAt : new Date(0).toISOString() });
     if (out.length >= WISHLIST_MAX) break;
   }
@@ -28,7 +34,7 @@ export function parseWishlist(raw: unknown): WishEntry[] {
  * badge keeps meaning), order = account first then guest-only. */
 export function mergeWishlist(account: WishEntry[], guest: WishEntry[]): WishEntry[] {
   const by = new Map<string, WishEntry>();
-  for (const e of [...account, ...guest]) if (!by.has(e.productId)) by.set(e.productId, e);
+  for (const e of [...account, ...guest]) { const k = `${e.productId}:${e.variantId || ''}`; if (!by.has(k)) by.set(k, e); }
   return [...by.values()].slice(0, WISHLIST_MAX);
 }
 export const serializeWishlist = (l: WishEntry[]) => JSON.stringify(l.slice(0, WISHLIST_MAX));
@@ -55,9 +61,7 @@ export const isHttpsUrl = (v: unknown): v is string => {
   // customer's machine) and userinfo disguise (trusted@evil).
   try { const u = new URL(String(v));
     const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-    const local = host === 'localhost' || host.endsWith('.localhost')
-      || /^127\.\d+\.\d+\.\d+$/.test(host) || /^0\.\d+\.\d+\.\d+$/.test(host)
-      || host === '::1' || host === '::';
+    const local = isLoopbackHost(host);
     return u.protocol === 'https:' && !!host && !local && !u.username && !u.password; }
   catch { return false; }
 };

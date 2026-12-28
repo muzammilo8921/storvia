@@ -4,6 +4,7 @@
 // max 40 sections, settings: Record<string,string>). Per-section options
 // live in `settings` so no schema/API change is needed.
 import type {Section} from './utils';
+import {isPublicHttpUrl} from './url-guard';
 export type {Section};
 
 export const SECTION_TYPES=[
@@ -124,7 +125,9 @@ export const sectionBg=(s:Section)=>{
 /** Only internal paths / https links may be used as a section button. */
 export function safeSectionLink(link:string,fallback:string){
  const l=(typeof link==='string'?link:'').trim();
- if(/^https:\/\/[^\s]+$/i.test(l))return l;
+ // Public https only: loopback/userinfo button links probe/phish shoppers
+ // (next34 sibling doors; this render choke re-filters stored sections).
+ if(isPublicHttpUrl(l,{httpsOnly:true}))return l;
  if(l.startsWith('/')&&!l.startsWith('//')&&!l.startsWith('/\\')&&!/[\u0000-\u0020\u007f\\]/.test(l)){
   // Bare store paths taught by AI prompts (/shop, /cart…) 404 at platform
   // root — rewrite inside this store using the fallback's /s/<slug> base.

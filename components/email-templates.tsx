@@ -4,6 +4,7 @@ import CustomSelect from './custom-select';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
 import {useUnsavedGuard} from './use-unsaved-guard';
+import {SaveStatus} from './save-status';
 
 type T = { key: string; label: string; description: string; subject: string; body: string; enabled: boolean; ctaLabel: string; ctaUrl: string; variables: string[] };
 
@@ -16,6 +17,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
   const [smtp, setSmtp] = useState<boolean | null>(null);
   const [msg, setMsg] = useState(''); const [msgErr,setMsgErr]=useState(false);
+  const [mailMsg,setMailMsg]=useState(''); const [mailMsgErr,setMailMsgErr]=useState(false);
   const [loadErr,setLoadErr]=useState(''); const [reload,setReload]=useState(0);
   const [snap,setSnap]=useState(''); const [mailBusy,setMailBusy]=useState(false);
   const [mailSnap,setMailSnap]=useState('');
@@ -30,8 +32,10 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
   useEffect(()=>{(async()=>{try{const r=await fetch(mailApi);const d=await r.json().catch(()=>null);if(r.ok&&d){setPresets(d.presets||{});if(d.connection){setMail(d.connection);setForm((f:any)=>({...f,...d.connection,appPassword:''}));setMailSnap(JSON.stringify({...form,...d.connection,appPassword:''}));}}}catch{/* mail card stays usable; templates load reports its own error */}})()},[mailApi]);
   const fail=(m:string)=>{setMsg(m);setMsgErr(true)};
   const ok=(m:string)=>{setMsg(m);setMsgErr(false)};
-  const saveMail=async()=>{if(mailBusy)return;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(form)});const d=await r.json().catch(()=>null);if(!r.ok){fail(humanError({status:r.status,server:d?.error,action:'Connect mail',dataSafe:'Your mail was not connected and nothing was saved.'}));return}setMail(d.connection);setForm((f:any)=>({...f,appPassword:''}));setMailSnap(JSON.stringify({...form,...d.connection,appPassword:''}));ok('✅ Store mail verified and connected. Password saved encrypted, never shown.');}catch{fail(NETWORK_ERROR('Connect mail'));}finally{setMailBusy(false);}};
-  const testMail=async()=>{if(mailBusy)return;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test'})});const d=await r.json().catch(()=>null);if(r.ok)ok('✅ Test email sent to your store mail address.');else fail(humanError({status:r.status,server:d?.error,action:'Test email',dataSafe:'No test email was sent.'}));}catch{fail(NETWORK_ERROR('Test email'));}finally{setMailBusy(false);}};
+  const mailFail=(m:string)=>{setMailMsg(m);setMailMsgErr(true)};
+  const mailOk=(m:string)=>{setMailMsg(m);setMailMsgErr(false)};
+  const saveMail=async()=>{if(mailBusy)return;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(form)});const d=await r.json().catch(()=>null);if(!r.ok){mailFail(humanError({status:r.status,server:d?.error,action:'Connect mail',dataSafe:'Your mail was not connected and nothing was saved.'}));return}setMail(d.connection);setForm((f:any)=>({...f,appPassword:''}));setMailSnap(JSON.stringify({...form,...d.connection,appPassword:''}));mailOk('Store mail verified and connected. Password is encrypted and never shown.');}catch{mailFail(NETWORK_ERROR('Connect mail'));}finally{setMailBusy(false);}};
+  const testMail=async()=>{if(mailBusy)return;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test'})});const d=await r.json().catch(()=>null);if(r.ok)mailOk('Test email sent to your store mail address.');else mailFail(humanError({status:r.status,server:d?.error,action:'Test email',dataSafe:'No test email was sent.'}));}catch{mailFail(NETWORK_ERROR('Test email'));}finally{setMailBusy(false);}};
 
   const cur = templates.find(t => t.key === active);
 
@@ -131,15 +135,15 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       @media(max-width:760px){.et-grid{grid-template-columns:minmax(0,1fr)}}`}</style>
     <div className="card" style={{padding:18,marginBottom:18,display:'grid',gap:12}}>
       <div><b>Connect your store mail</b><div className="muted">Order, newsletter and alert emails send from your own mail. Use an app password — encrypted, never shown again. We verify it before saving, and if your mail ever fails, Storvia platform mail sends instead so orders are not lost.</div></div>
-      {mail&&<p>{mail.lastVerifiedAt?'✅ Connected':'○ Set · Not verified yet — send a test'}: <b>{mail.fromEmail}</b> via {presets[mail.provider]?.label||mail.provider}{mail.lastVerifiedAt?` · last verified ${new Date(mail.lastVerifiedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}, ${new Date(mail.lastVerifiedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`:''}</p>}
+      {mail&&<p>{mail.lastVerifiedAt?'Connected':'○ Set · Not verified yet — send a test'}: <b>{mail.fromEmail}</b> via {presets[mail.provider]?.label||mail.provider}{mail.lastVerifiedAt?` · last verified ${new Date(mail.lastVerifiedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}, ${new Date(mail.lastVerifiedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`:''}</p>}
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
         <label>Provider<CustomSelect className="input" aria-label="Provider" value={form.provider} onChange={e=>{const v=e.target.value;setForm({...form,provider:v,host:presets[v]?.host||form.host,port:presets[v]?.port||587})}} style={{width:'100%'}}>{Object.entries(presets).map(([k,v]:any)=><option key={k} value={k}>{v.label}</option>)}</CustomSelect></label>
-        <label>Email<input className="input" type="email" autoComplete="email" value={form.username} onChange={e=>setForm({...form,username:e.target.value,fromEmail:e.target.value})} style={{width:'100%'}} placeholder="you@gmail.com"/></label>
-        <label>App password<input className="input" type="password" autoComplete="new-password" value={form.appPassword} onChange={e=>setForm({...form,appPassword:e.target.value})} style={{width:'100%'}} placeholder={mail?'Leave blank to keep saved':'16-character app password'}/></label>
+        <label>Email<input className="input" type="email" autoComplete="email" value={form.username} aria-invalid={!!form.username&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username)} aria-describedby={!!form.username&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username)?'et-mail-err':undefined} onChange={e=>setForm({...form,username:e.target.value,fromEmail:e.target.value})} style={{width:'100%'}} placeholder="you@gmail.com"/>{!!form.username&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username)&&<span id="et-mail-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>That is not a valid email address.</span>}</label>
+        <label>App password<input className="input" type="password" autoComplete="new-password" value={form.appPassword} aria-describedby={!form.appPassword&&!mail&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username||'')?'et-pass-err':undefined} onChange={e=>setForm({...form,appPassword:e.target.value})} style={{width:'100%'}} placeholder={mail?'Leave blank to keep it':'16-character app password'}/>{!form.appPassword&&!mail&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username||'')&&<span id="et-pass-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Enter the app password to connect.</span>}</label>
         <label>From name<input className="input" value={form.fromName||''} onChange={e=>setForm({...form,fromName:e.target.value})} style={{width:'100%'}}/></label>
-        <label>Reply-to<input className="input" type="email" value={form.replyTo||''} onChange={e=>setForm({...form,replyTo:e.target.value})} style={{width:'100%'}}/></label>
-        {form.provider==='custom'&&<><label>Mail server host<input className="input" value={form.host} onChange={e=>setForm({...form,host:e.target.value})} style={{width:'100%'}}/></label>
-        <label>Port<input className="input" type="number" value={form.port} onChange={e=>setForm({...form,port:Number(e.target.value)})} style={{width:'100%'}}/></label></>}
+        <label>Reply-to<input className="input" type="email" value={form.replyTo||''} aria-invalid={replyBad} aria-describedby={replyBad?'et-reply-err':undefined} onChange={e=>setForm({...form,replyTo:e.target.value})} style={{width:'100%'}}/>{replyBad&&<span id="et-reply-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Reply-to is not a valid email address.</span>}</label>
+        {form.provider==='custom'&&<><label>Mail server host<input className="input" value={form.host} aria-invalid={hostBad} aria-describedby={hostBad?'et-host-err':undefined} onChange={e=>setForm({...form,host:e.target.value})} style={{width:'100%'}}/>{hostBad&&<span id="et-host-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Enter the mail server host.</span>}</label>
+        <label>Port<input className="input" type="number" value={form.port} aria-invalid={portBad} aria-describedby={portBad?'et-port-err':undefined} onChange={e=>setForm({...form,port:Number(e.target.value)})} style={{width:'100%'}}/>{portBad&&<span id="et-port-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Port must be a number from 1 to 65535.</span>}</label></>}
       </div>
       <small className="muted">{presets[form.provider]?.help}</small>
       <label style={{display:'flex',gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} checked={!!form.alerts?.newSubscriber} onChange={e=>setForm({...form,alerts:{...form.alerts,newSubscriber:e.target.checked}})}/> Newsletter subscriber alerts</label>
@@ -150,9 +154,9 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
         if(!await confirm({title:'Disconnect your store mail?',danger:true,
           description:smtp?'Order and alert emails will send from Storvia platform mail instead, until you reconnect.':'No mail will be connected, so order and alert emails cannot be delivered until you reconnect.',
           confirmLabel:'Disconnect mail',cancelLabel:'Keep connected'}))return;
-        setMailBusy(true);try{const r=await fetch(mailApi,{method:'DELETE'});const d=await r.json().catch(()=>null);if(!r.ok){fail(humanError({status:r.status,server:d?.error,action:'Disconnect mail',dataSafe:'Your store mail is still connected.'}));return;}setMail(null);setForm((f:any)=>({...f,appPassword:''}));setMailSnap(JSON.stringify({...form,appPassword:''}));ok('Store mail disconnected.');}catch{fail(NETWORK_ERROR('Disconnect mail'));}finally{setMailBusy(false);}}}>Disconnect</button>}
-      {!mailReady&&<span className="muted" role="status">{replyBad?'Reply-to is not a valid email address.':hostBad?'Enter the mail server host.':portBad?'Port must be a number from 1 to 65535.':!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username||'')?'Enter your mail address to connect.':'Enter the app password to connect.'}</span>}
-      {mail&&mailDirty&&<span className="muted" role="status">Unsaved mail edits — test still uses the saved mail until you connect/update.</span>}</div>
+        setMailBusy(true);try{const r=await fetch(mailApi,{method:'DELETE'});const d=await r.json().catch(()=>null);if(!r.ok){mailFail(humanError({status:r.status,server:d?.error,action:'Disconnect mail',dataSafe:'Your store mail is still connected.'}));return;}setMail(null);setForm((f:any)=>({...f,appPassword:''}));setMailSnap(JSON.stringify({...form,appPassword:''}));mailOk('Store mail disconnected.');}catch{mailFail(NETWORK_ERROR('Disconnect mail'));}finally{setMailBusy(false);}}}>Disconnect</button>}
+      {mail&&mailDirty&&<span className="muted" role="status">Unsaved mail edits — test still uses the connected mail until you connect/update.</span>}</div>
+      {mailMsg&&<p className={mailMsgErr?'error':'success'} role={mailMsgErr?'alert':'status'} style={{margin:0}}>{mailMsg}</p>}
     </div>
     {smtp === false && !mail && <p className="card" role="status" style={{ padding: 14 }}>⚠️ No mail is connected yet, so test and order emails can't be delivered. Connect your store mail above — templates still save and preview normally.</p>}
     <div className="et-grid">
@@ -192,20 +196,18 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
           <button className="btn primary" style={{minHeight:44}} disabled={busy||!dirty} onClick={async () => {
             const all: any = {}; templates.forEach(t => { all[t.key] = draft(t); });
             const d = await call({ accent, fromName, templates: all }, 'PUT');
-            if (d) { setSnap(JSON.stringify({accent,fromName,templates:all})); ok('✅ Templates saved.'); doPreview(); }
-          }}>{busy?'Saving…':dirty?'Save templates':'Saved ✓'}</button>
+            if (d) { setSnap(JSON.stringify({accent,fromName,templates:all})); ok('New emails will use these templates.'); doPreview(); }
+          }}>{busy?'Saving…':'Save templates'}</button>
           <button className="btn" style={{minHeight:44}} disabled={busy} onClick={() => doPreview()}>Refresh preview</button>
           <button className="btn" style={{minHeight:44}} disabled={busy||!dirty} onClick={async()=>{
             if(!await confirm({title:'Discard unsaved template changes?',danger:true,
               description:'Every unsaved edit on this page goes back to the last saved version.',
               confirmLabel:'Discard changes',cancelLabel:'Keep editing'}))return;
-            setBusy(true);try{const r=await fetch(api);const d=await r.json().catch(()=>null);if(!r.ok||!d||!Array.isArray(d.templates)){fail(humanError({status:r.status,server:d?.error,action:'Reset templates',dataSafe:'Your edits are unchanged.'}));return;}setTemplates(d.templates);setAccent(d.accent);setFromName(d.fromName||'');setSmtp(!!d.smtpConfigured);setSnap(JSON.stringify({accent:d.accent,fromName:d.fromName||'',templates:Object.fromEntries(d.templates.map((t:T)=>[t.key,draft(t)]))}));if(!d.templates.some((x:T)=>x.key===active))setActive(d.templates[0]?.key||'');ok('Back to the saved templates.');}catch{fail(NETWORK_ERROR('Reset templates'));}finally{setBusy(false);}}}>Reset to saved</button>
-          <span role="status" style={{display:'inline-flex',alignItems:'center',gap:7,fontWeight:650,fontSize:13.5}}>
-            <span aria-hidden="true" style={{width:10,height:10,borderRadius:'50%',background:dirty?'#f59e0b':'#22c55e'}}/>
-            {dirty?'Unsaved changes':'Saved'}</span>
+            setBusy(true);try{const r=await fetch(api);const d=await r.json().catch(()=>null);if(!r.ok||!d||!Array.isArray(d.templates)){fail(humanError({status:r.status,server:d?.error,action:'Reset templates',dataSafe:'Your edits are unchanged.'}));return;}setTemplates(d.templates);setAccent(d.accent);setFromName(d.fromName||'');setSmtp(!!d.smtpConfigured);setSnap(JSON.stringify({accent:d.accent,fromName:d.fromName||'',templates:Object.fromEntries(d.templates.map((t:T)=>[t.key,draft(t)]))}));if(!d.templates.some((x:T)=>x.key===active))setActive(d.templates[0]?.key||'');ok('Back to the last version.');}catch{fail(NETWORK_ERROR('Reset templates'));}finally{setBusy(false);}}}>Reset to last version</button>
+          <SaveStatus dirty={dirty} busy={busy}/>
           <button className="btn" style={{minHeight:44}} disabled={busy} onClick={async () => {
             const d = await call({ action: 'test', key: cur.key, draft: draft(cur), accent, fromName });
-            if (d) ok(d.dev ? 'Test rendered, but no mail is connected so it was not delivered.' : `✅ Test email sent to you${d.via === 'store' ? ' from your store mail' : d.via === 'platform-fallback' ? ' via Storvia platform mail — your store mail failed, reconnect it above' : ' via Storvia platform mail'}. See Settings → Notifications for the send log.`);
+            if (d) ok(d.dev ? 'Test rendered, but no mail is connected so it was not delivered.' : `Test email sent to you${d.via === 'store' ? ' from your store mail' : d.via === 'platform-fallback' ? ' via Storvia platform mail — your store mail failed, reconnect it above' : ' via Storvia platform mail'}. See Settings → Notifications for the send log.`);
           }}>Send test to me</button>
         </div>
         {msg && <p className={msgErr?'error':'success'} role={msgErr?'alert':'status'}>{msg}</p>}

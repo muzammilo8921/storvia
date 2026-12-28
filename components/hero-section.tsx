@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import {SafeImage} from './safe-image';
+import {isPublicHttpUrl,isSafeInternalPath} from '@/lib/url-guard';
 
 /**
  * Storefront hero section (also used for banner/slideshow sections).
@@ -24,8 +25,10 @@ const HEIGHTS: Record<string, string> = { small: '300px', medium: '420px', large
 function safeHref(href: string | undefined, fallback: string): string {
   const h = String(href || '').trim();
   if (!h) return fallback;
-  if (h.startsWith('/') && !h.startsWith('//')) return h;
-  if (/^https:\/\//i.test(h)) return h;
+  // dec28-next36 (security residual): legacy stored loopback/userinfo
+  // https passed the prefix test — public https only, else fallback.
+  if (isSafeInternalPath(h)) return h;
+  if (isPublicHttpUrl(h,{httpsOnly:true})) return h;
   return fallback;
 }
 

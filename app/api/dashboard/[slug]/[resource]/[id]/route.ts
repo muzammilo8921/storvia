@@ -241,7 +241,9 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      const dueOnCancel=data.status==='cancelled'?Math.max(0,collectedMinorOf(existing)-(existing.refundedMinor||0)):0;
      if(dueOnCancel>0&&!admin)return err('Owner/admin only to cancel a paid order (refund due).',403);
      if(existing.status==='cancelled'){
-       const liveRefund=await (prisma as any).refund.findFirst({where:{orderId:id,status:{in:['pending','processing','paid']}}}).catch(()=>null);
+       // No .catch(()=>null): a failed refund lookup read as "no refund"
+       // and reactivated a cancelled order whose refund was already paid.
+       const liveRefund=await (prisma as any).refund.findFirst({where:{orderId:id,status:{in:['pending','processing','paid']}}});
        if(liveRefund||['refunded','partially_refunded'].includes(existing.paymentStatus))return err('This cancelled order has a refund — it cannot be reactivated.',409);
      }
      // Drafts hold no stock: convert/delete via orders-actions only, never

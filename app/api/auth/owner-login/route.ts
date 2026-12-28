@@ -122,7 +122,11 @@ async function POSTHandler(req:Request){
   if(!pinned){console.error('[owner-login] bootstrap setup not applied:',setupReason||'unknown');
    return NextResponse.json({error:'Owner setup is not available.'},{status:403});}
   console.log('[owner-login] bootstrap setup:',setupReason);
-  await logActivity(owner,'owner.setup','Owner bootstrap started, awaiting email verification');
+  // Post-commit: the pin already landed. A log write failure must not
+  // 500 as if setup failed (retry would re-pin/re-issue confusingly);
+  // log exact server-side and still send the code.
+  await logActivity(owner,'owner.setup','Owner bootstrap started, awaiting email verification')
+   .catch((e:any)=>console.error('[owner-login] bootstrap setup log failed:',e?.code||'',e instanceof Error?e.message:e));
   return sendCode(owner);
  }
 
@@ -181,11 +185,22 @@ async function POSTHandler(req:Request){
    console.error('[owner-login] bootstrap promotion not applied:',promoteReason||'unknown');
    return NextResponse.json({error:'Invalid or expired code.'},{status:400});}
   console.log('[owner-login] bootstrap complete:',promoteReason);
-  const verified=await prisma.user.findUnique({where:{id:user.id}}).catch(()=>null);
-  if(!verified||verified.role!=='OWNER')
+  const verified=await prisma.user.findUnique({where:{id:user.id}}).catch((e:any)=>{
+   console.error('[owner-login] bootstrap post-commit read failed:',e?.code||'',e instanceof Error?e.message:e);return null});
+  if(!verified||verified.role!=='OWNER'||!verified.emailVerifiedAt||(verified as any).status!=='active')
    return NextResponse.json({error:'Owner setup finished. Sign in with your password.'},{status:409});
-  await logActivity(owner,'owner.verify','Owner email verified; bootstrap complete, remove OWNER_BOOTSTRAP_TOKEN from env');
-  await createSession(verified);
+  // Post-commit (batch63): promotion + code consumption already
+  // committed, so a log/session failure here is NOT a failed verify —
+  // the old uncaught throw answered a generic 500, the code was dead,
+  // and retry read as "invalid code" with no path forward named.
+  // Log exact server-side; session failure answers the honest 409
+  // sign-in path (password login works), never ok without a session.
+  await logActivity(owner,'owner.verify','Owner email verified; bootstrap complete, remove OWNER_BOOTSTRAP_TOKEN from env')
+   .catch((e:any)=>console.error('[owner-login] bootstrap verify log failed:',e?.code||'',e instanceof Error?e.message:e));
+  try{await createSession(verified)}
+  catch(e:any){console.error('[owner-login] bootstrap post-commit createSession failed:',
+    e?.name||'Error',e?.code||'',e instanceof Error?e.message:e);
+   return NextResponse.json({error:'Owner setup finished. Sign in with your password.'},{status:409});}
   return NextResponse.json({ok:true,redirect:'/owner'});
  }
 

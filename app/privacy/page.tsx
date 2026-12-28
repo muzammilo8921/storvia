@@ -6,7 +6,7 @@ import {buildMetadata} from '@/lib/seo';
 export const dynamic='force-static';
 export const metadata=buildMetadata({
  title:'Privacy',
- description:'How Storvia handles your data: account and store data, customer orders processed for sellers, payments, cookies, sharing, retention and your rights.',
+ description:'Effective 26 December 2026. How Storvia handles your data: account and store data, customer orders processed for sellers, payments, cookies, sharing, retention and your rights.',
  path:'/privacy',
 });
 
@@ -33,8 +33,7 @@ export default function Page(){
   <main className="inner-container inner-main">
    <section className="inner-panel">
     <h1 className="inner-title">Privacy</h1>
-    <p className="inner-sub">How Storvia handles data for sellers and visitors.</p>
-    <p className="legal-meta">Effective 26 December 2026</p>
+    <p className="inner-sub">How Storvia handles data for sellers and visitors. Effective <time dateTime="2026-12-26">26 December 2026</time>.</p>
     <div className="legal-layout">
      <nav className="legal-nav" aria-label="On this page">
      <a href="#what-we-collect">What we collect</a>

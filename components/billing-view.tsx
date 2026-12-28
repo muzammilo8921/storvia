@@ -59,7 +59,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   {!banner&&paused&&<p className="card" role="status">{deletionLabel?`Data kept until ${deletionLabel}.`:'Data kept 90 days after pause.'}</p>}
   {pendingError&&<p className="card" role="alert">Payment status could not be loaded — this does not mean nothing is pending.<br/><a href="" aria-label="Retry loading payment status" style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44,fontWeight:700}}>Retry</a></p>}
   {/* Long payment refs must wrap, not push the card sideways on phones. */}
-  {pending&&<p className="card" role="status" style={{overflowWrap:'anywhere'}}>Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':pending.planId} plan
+  {pending&&<p className="card" role="status" style={{overflowWrap:'anywhere'}}>Payment confirming: {pending.planId==='growth'?'Growth':pending.planId==='pro'?'Pro':String(pending.planId||'').replace(/_/g,' ')||'Plan'} plan
    {pending.manualReference?` · Ref ${pending.manualReference}`:''} · sent {pending.sentLabel}.
    Your store stays live while we verify. Do not pay again — this payment is already being checked.</p>}
   {paid==='confirming'&&!pending&&!banner?.startsWith('Payment received')&&<p className="card" role="status">Payment received. Confirming… your store stays live.</p>}
@@ -106,7 +106,7 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
   {invoicesError?<p className="card" role="alert">Invoices could not be loaded — they are not deleted.<br/><a href="" aria-label="Retry loading invoices" style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44,fontWeight:700}}>Retry</a></p>
    :invoices.length===0?<p className="muted">No invoices yet — your first invoice appears here after your first payment.</p>:
    <div className="card" style={{padding:8}}>{shownInvoices.map((i:any,ix:number)=>
-    <a key={i.id} href={`/dashboard/${storeSlug}/settings/billing/invoice/${i.id}`}
+    <a key={i.id} href={`/dashboard/${encodeURIComponent(storeSlug)}/settings/billing/invoice/${encodeURIComponent(i.id)}`}
      aria-label={`View invoice ${i.number}, ${i.planId} plan, ${i.periodLabel}, ${invoiceStatusLabel(i.status)}, ${i.amountLabel}${(i.refundedMinor||0)>0?`, ${fmt(i.refundedMinor,i.currency||'PKR')} refunded`:''}`} title="View invoice"
      style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',padding:'12px 10px',minHeight:44,textDecoration:'none',color:'inherit',borderBottom:ix<shownInvoices.length-1?'1px solid rgba(0,0,0,.07)':'none'}}>
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{i.number} ›</b>
@@ -136,11 +136,11 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
       backup a seller wants and which is the developer file. */}
   <p className="muted" style={{margin:'0 0 10px'}}>Tap one — the file downloads to this device. CSV files open in Excel; the zip is your full backup; JSON is for developers.</p>
   <p style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-   <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-products`} onClick={()=>toast.success('Downloading Products CSV — check your downloads.')} title="Download products as CSV (opens in Excel)">Products CSV</a>
-   <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-orders`} onClick={()=>toast.success('Downloading Orders CSV — check your downloads.')} title="Download orders as CSV (opens in Excel)">Orders CSV</a>
-   <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-customers`} onClick={()=>toast.success('Downloading Customers CSV — check your downloads.')} title="Download customers as CSV (opens in Excel)">Customers CSV</a>
-   <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-all?format=zip`} onClick={()=>toast.success('Downloading All data (.zip) — check your downloads.')} title="Download everything in one zip file">All data (.zip)</a>
-   <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${storeSlug}/export-all`} onClick={()=>toast.success('Downloading Developer export (.json) — check your downloads.')} title="Download everything as JSON (for developers)">Developer export (.json)</a>
+   <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${encodeURIComponent(storeSlug)}/export-products`} onClick={()=>toast.success('Preparing download: Products CSV — check your downloads; if nothing arrives, tap again.')} title="Download products as CSV (opens in Excel)">Products CSV</a>
+   <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${encodeURIComponent(storeSlug)}/export-orders`} onClick={()=>toast.success('Preparing download: Orders CSV — check your downloads; if nothing arrives, tap again.')} title="Download orders as CSV (opens in Excel)">Orders CSV</a>
+   <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${encodeURIComponent(storeSlug)}/export-customers`} onClick={()=>toast.success('Preparing download: Customers CSV — check your downloads; if nothing arrives, tap again.')} title="Download customers as CSV (opens in Excel)">Customers CSV</a>
+   <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${encodeURIComponent(storeSlug)}/export-all?format=zip`} onClick={()=>toast.success('Preparing download: All data (.zip) — check your downloads; if nothing arrives, tap again.')} title="Download everything in one zip file">All data (.zip)</a>
+   <a className="btn secondary small" download style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${encodeURIComponent(storeSlug)}/export-all`} onClick={()=>toast.success('Preparing download: Developer export (.json) — check your downloads; if nothing arrives, tap again.')} title="Download everything as JSON (for developers)">Developer export (.json)</a>
   </p>
 </div>;
 }

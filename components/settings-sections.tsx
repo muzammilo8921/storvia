@@ -35,7 +35,7 @@ export function TaxesSettings({slug,initial}:{slug:string;initial:TaxSettings}){
   const [snap,setSnap]=useState(()=>JSON.stringify({...initial,regionText:regionRatesToText(initial.taxRegionRates)}));
   const dirty=JSON.stringify(t)!==snap;
   useUnsavedGuard(dirty,'tax settings');
-  const {msg,err,busy,save}=useSave(slug);
+  const {err,busy,save}=useSave(slug);
   const set=(k:string,v:any)=>{setT((p:any)=>({...p,[k]:v}));
     setFieldErr(f=>({...f,[k]:''}))};
   const [fieldErr,setFieldErr]=useState<Record<string,string>>({});
@@ -69,8 +69,6 @@ export function TaxesSettings({slug,initial}:{slug:string;initial:TaxSettings}){
   const fe=(k:string)=>fieldErr[k]
     ?<p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{fieldErr[k]}</p>:null;
   return <div>
-    {msg&&<div className="success" style={{}}>{msg}</div>}
-    {err&&<div className="error" role="alert">{err}</div>}
     <section className="card" style={card}>
       {toggle('Charge tax',!!t.taxEnabled,v=>set('taxEnabled',v))}
       {!!t.taxEnabled&&<>
@@ -92,6 +90,7 @@ export function TaxesSettings({slug,initial}:{slug:string;initial:TaxSettings}){
           value={t.regionText} onChange={e=>set('regionText',e.target.value)}/>{fe('regionText')}
         <p className="muted">Region = city, province or country. Per-market rate and included/added tax can override this in Markets.</p>
       </>}
+      {err&&<div className="error" role="alert" style={{marginTop:18}}>{err}</div>}
       <button type="button" className="btn" style={{marginTop:18,minHeight:44}} disabled={busy||!dirty}
         onClick={async()=>{const v=validate();setFieldErr(v);
           if(Object.keys(v).length)return;
@@ -107,11 +106,9 @@ export function NotificationsSettings({slug,initial}:{
   const [n,setN]=useState(initial);const [snap,setSnap]=useState(()=>JSON.stringify(initial));
   const dirty=JSON.stringify(n)!==snap;
   useUnsavedGuard(dirty,'notification settings');
-  const {msg,err,busy,save}=useSave(slug);
+  const {err,busy,save}=useSave(slug);
   const [emailErr,setEmailErr]=useState('');
   return <div>
-    {msg&&<div className="success">{msg}</div>}
-    {err&&<div className="error" role="alert">{err}</div>}
     <section className="card" style={card}>
       {toggle('Order confirmation email to customer',n.orderConfirmation,
         v=>setN(p=>({...p,orderConfirmation:v})))}
@@ -121,6 +118,7 @@ export function NotificationsSettings({slug,initial}:{
         <input id="notify-email" className="input" type="email" inputMode="email" autoComplete="email" value={n.sellerEmail}
           onChange={e=>{setN(p=>({...p,sellerEmail:e.target.value}));setEmailErr('')}}/>
         {emailErr&&<p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{emailErr}</p>}</div>}
+      {err&&<div className="error" role="alert" style={{marginTop:12}}>{err}</div>}
       <button type="button" className="btn" style={{marginTop:8,minHeight:44}} disabled={busy||!dirty}
         onClick={async()=>{
           if(n.newOrderSeller&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(n.sellerEmail.trim())){

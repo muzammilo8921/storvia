@@ -24,12 +24,14 @@ import {FreeShippingBar} from './free-shipping-bar';
 import {TrustBadges} from './trust-badges';
 import styles from './cart-drawer.module.css';
 
-export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTransferEnabled,open:openProp,onOpenChange,hideTrigger,label='Cart',markets,showCartNote=true}:{
+export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTransferEnabled,open:openProp,onOpenChange,hideTrigger,label='Cart',markets,showCartNote=true,minOrderAmount=0}:{
   slug:string;currency?:string;freeOver?:number;accent?:string;
   /** Selected-market currency sync + cart-note field (same note the cart
       page/checkout carry to the order). */
   markets?:{country:string;currency:string;exchangeRate?:number;isDefault?:boolean}[];
   showCartNote?:boolean;
+  /** dec28-next37: store minimum (pre-discount subtotal, server basis) — drawer was the last surface promising checkout below it. */
+  minOrderAmount?:number;
   /** Real store payment settings (r4-095): payment trust pills render only
       when the store enabled that method; omitted = no payment claim. */
   codEnabled?:boolean;bankTransferEnabled?:boolean;
@@ -115,9 +117,12 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
   const fmtRef=useRef(fmt);fmtRef.current=fmt;
 
   function update(next:CartItem[]){setItems(next);setCart(slug,next);}
+  // dec28-next38: shared stock pool across plan lines (see CartView).
+  const effMaxOf=(i:CartItem)=>{const other=items.filter(n=>n!==i&&n.productId===i.productId&&(n.variantId||'')===(i.variantId||'')).reduce((a,n)=>a+n.quantity,0);
+    return Math.max(i.quantity,Math.min(i.maxQuantity||99,(i.maxQuantity||99)-other));};
   function setQty(idx:number,qty:number){
     if(qty<1)return remove(idx);
-    update(items.map((i,k)=>k===idx?{...i,quantity:Math.min(i.maxQuantity||99,qty)}:i));
+    update(items.map((i,k)=>k===idx?{...i,quantity:Math.min(effMaxOf(i),qty)}:i));
   }
   // Undo slots stack (max 3): removing a second item must not erase the
   // first item's Undo. Restore merges into the live cart, so items added
@@ -133,7 +138,8 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
     const entry=removedList.find(r=>r.id===id);if(!entry)return;
     const next=[...getCart(slug)];
     const k=next.findIndex(i=>i.productId===entry.item.productId&&(i.variantId||'')===(entry.item.variantId||'')&&(i.sellingPlanId||'')===(entry.item.sellingPlanId||''));
-    if(k>=0)next[k]={...next[k],quantity:Math.min(next[k].maxQuantity||entry.item.maxQuantity||99,next[k].quantity+entry.item.quantity)};
+    if(k>=0){const other=next.filter((n,j)=>j!==k&&n.productId===entry.item.productId&&(n.variantId||'')===(entry.item.variantId||'')).reduce((a,n)=>a+n.quantity,0);
+      next[k]={...next[k],quantity:Math.max(next[k].quantity,Math.min((next[k].maxQuantity||entry.item.maxQuantity||99)-other,next[k].quantity+entry.item.quantity))};}
     else next.splice(Math.min(entry.index,next.length),0,entry.item);
     update(next);setRemovedList(list=>list.filter(r=>r.id!==id));
   }
@@ -158,7 +164,8 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         const merged=[...getCart(slug)];
         for(const s of snapshot){
           const k=merged.findIndex(i=>i.productId===s.productId&&(i.variantId||'')===(s.variantId||'')&&(i.sellingPlanId||'')===(s.sellingPlanId||''));
-          if(k>=0)merged[k]={...merged[k],quantity:Math.min(merged[k].maxQuantity||s.maxQuantity||99,merged[k].quantity+s.quantity)};
+          if(k>=0){const other=merged.filter((n,j)=>j!==k&&n.productId===s.productId&&(n.variantId||'')===(s.variantId||'')).reduce((a,n)=>a+n.quantity,0);
+            merged[k]={...merged[k],quantity:Math.max(merged[k].quantity,Math.min((merged[k].maxQuantity||s.maxQuantity||99)-other,merged[k].quantity+s.quantity))};}
           else merged.push(s);
         }
         update(merged);
@@ -184,7 +191,8 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         {items.some(i=>i.requiresShipping!==false)
           ?<p className={styles.note}>Delivery charges checkout par add honge — kul rakam wahan saaf dikhegi.</p>
           :<p className={styles.note}>Delivery charges nahi hain — checkout par yehi kul rakam hogi.</p>}
-        <Link className={styles.checkout} href={`/s/${slug}/checkout`} onClick={()=>setOpen(false)}>{t('checkout')} · {fmt(total)}</Link>
+        {minOrderAmount>0&&total<minOrderAmount&&<p className={styles.note} role="alert" style={{color:'#b91c1c',fontWeight:700}}>Is store par kam se kam {fmt(minOrderAmount)} ka order hota hai — abhi {fmt(total)} hai, {fmt(minOrderAmount-total)} ki aur cheezein add karein, phir checkout hoga. (Discount se pehle wali rakam ginni jati hai.)</p>}
+        <Link className={styles.checkout} href={minOrderAmount>0&&total<minOrderAmount?`/s/${slug}/shop`:`/s/${slug}/checkout`} onClick={()=>setOpen(false)}>{minOrderAmount>0&&total<minOrderAmount?`Aur cheezein add karein — ${fmt(minOrderAmount-total)} baaki hai`:`${t('checkout')} · ${fmt(total)}`}</Link>
         {/* Trust pills at the pay decision (r4-095, compact reuse of r3-095).
             No trackHref here: a link badge would navigate without closing
             the drawer; checkout page already carries the track badge. */}
@@ -195,7 +203,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         </div>
       </div>:undefined}>
       {freeOver!==undefined&&items.length>0&&(items.some(i=>i.requiresShipping!==false)
-        ?<FreeShippingBar total={conv(total)} over={conv(freeOver)} currency={displayCurrency} accent={accent}/>
+        ?<FreeShippingBar total={conv(total)} over={conv(freeOver)} currency={displayCurrency} accent={accent} preDiscount/>
         :<p role="status" style={{fontWeight:600,margin:'0 0 12px'}}>Is cart mein delivery wali cheez nahi hai — delivery charges nahi lagenge.</p>)}
       {notice&&<div className={styles.notice} role="status">
         <span>{notice}</span>
@@ -224,14 +232,14 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
                 {i.variant&&<span className={styles.variant}>{i.variant}</span>}
                 {i.planLabel&&<span className={styles.variant}>{i.planLabel}</span>}
                 {i.preorderBalance?<span role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>Pre-order advance — baaki {fmt(i.preorderBalance*i.quantity)} release par dene honge</span>:null}
-                {i.maxQuantity&&i.maxQuantity<99&&i.quantity>=i.maxQuantity
+                {effMaxOf(i)<99&&i.quantity>=effMaxOf(i)
                       ?<span role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>Sirf {i.maxQuantity} available hain — is se zyada nahi</span>
                       :<span className={styles.unit}>{fmt(i.price)} fi cheez</span>}
                 <div className={styles.controls}>
                   <div className={styles.stepper} role="group" aria-label={`${i.title} ki quantity`}>
                     <button type="button" aria-label={i.quantity<=1?`${i.title} cart se hatayein`:`${i.title} ki quantity kam karein`} onClick={()=>setQty(idx,i.quantity-1)}>−</button>
                     <span aria-live="polite" aria-label={`${i.title} ki quantity: ${i.quantity}`}>{i.quantity}</span>
-                    <button type="button" aria-label={`${i.title} ki quantity barhayein`} disabled={i.quantity>=(i.maxQuantity||99)} onClick={()=>setQty(idx,i.quantity+1)}>+</button>
+                    <button type="button" aria-label={`${i.title} ki quantity barhayein`} disabled={i.quantity>=effMaxOf(i)} onClick={()=>setQty(idx,i.quantity+1)}>+</button>
                   </div>
                   <button type="button" className={styles.remove} onClick={()=>remove(idx)}>{t('remove')}</button>
                 </div>

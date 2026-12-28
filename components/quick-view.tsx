@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {AddToCart} from './storefront';
 import {SafeImage} from './safe-image';
 import {isPurchasable} from '@/lib/product-options';
+import {bundleCap,headlineCompareAt} from '@/lib/catalog';
 const money=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 import styles from './quick-view.module.css';
 export type QuickViewProduct={id:string;slug?:string;title:string;price:number;
@@ -29,6 +30,7 @@ export function QuickView({slug,product,currency,accent}:
   options:(product as any).options||'[]',media:(product as any).media||'[]',
   kind:(product as any).kind||'physical',preorderReleaseAt:(product as any).preorderReleaseAt??null,
   preorderDepositPercent:(product as any).preorderDepositPercent??null,
+  bundleAvailable:(product as any).bundleAvailable,
   requiresShipping:(product as any).requiresShipping!==false,weightKg:(product as any).weightKg||0,
   variants:(product.variants||[]).map((v:any)=>({id:v.id,title:v.title||'',price:v.price,
    compareAt:v.compareAt??null,stock:v.stock??0,image:v.image||'',optionValues:v.optionValues||'{}',
@@ -70,17 +72,17 @@ export function QuickView({slug,product,currency,accent}:
        // dec28-next26: virtual variants all sell at stock 0 (range truth).
        const virt=['digital','membership'].includes((product as any).kind||'')
          ||(!!(product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date());
-       const ps=vs.filter((v:any)=>virt||isPurchasable(v)).map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
+       const bc=bundleCap(product as any); // dec28-next34
+       const ps=vs.filter((v:any)=>virt||(bc!==undefined?bc>0:isPurchasable(v))).map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
        const all=vs.map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
        const lo=ps.length?Math.min(...ps):all.length?Math.min(...all):product.price,hi=ps.length?Math.max(...ps):lo;
        // dec28-next25: preorder too (digital/membership already) — a
        // live preorder at stock 0 is buyable, not "Stock khatam".
        const virtual=['digital','membership'].includes((product as any).kind||'')
          ||(!!(product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date());
-       const buyable=virtual||(vs.length?vs.some((v:any)=>isPurchasable(v)):product.stock>0);
+       const buyable=virtual||(bc!==undefined?bc>0:vs.length?vs.some((v:any)=>isPurchasable(v)):product.stock>0);
        return <>{hi>lo?`${money(lo,currency)} se shuru`:money(lo,currency)}{' '}
-        {hi<=lo&&(ps.length>0||!vs.length)&&Number(product.compareAt)>lo&&
-         <s className="muted"> {money(Number(product.compareAt),currency)}</s>}
+        {(()=>{const ca=headlineCompareAt(product as any);return ca?<s className="muted"> {money(ca,currency)}</s>:null})()}
         {!buyable&&<span className="pill"> Stock khatam hai</span>}
         {(()=>{/* dec28-next33: headline is the FULL price — name the
            advance due now + balance at release beside it. */

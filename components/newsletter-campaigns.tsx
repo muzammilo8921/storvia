@@ -70,13 +70,17 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
       confirmLabel: 'Discard edits', cancelLabel: 'Keep editing' });
   }
   async function edit(c: Campaign) {
-    if (editing?.id !== c.id && !(await discardOk())) return;
+    // Tapping Edit on the campaign already open used to reset the form
+    // silently, losing unsaved edits with no discard check.
+    if (!(await discardOk())) return;
+    setMsg(''); setErr('');
     const f = { name: c.name || '', subject: c.subject || '', preheader: c.preheader || '', body: c.body || '', html: c.html || '', ctaLabel: c.ctaLabel || '', ctaUrl: c.ctaUrl || '', audience: c.audience, scheduledAt: '' };
     setEditing(c); setForm(f); setSnap(JSON.stringify(f));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   async function reset() {
     if (!(await discardOk())) return;
+    setMsg(''); setErr('');
     const f = { name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' };
     setEditing(null); setForm(f); setSnap(JSON.stringify(f));
   }
@@ -147,7 +151,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 18, alignItems: 'center' }}>
           <button className="btn secondary" style={{minHeight:44}} disabled={!!busy} onClick={async () => {
             const d = await call(editing ? 'update' : 'create');
-            if (d) { setMsg('Draft saved.'); setSnap(JSON.stringify(form)); if (!editing && d.campaign) setEditing(d.campaign); }
+            if (d) { setSnap(JSON.stringify(form)); if (!editing && d.campaign) setEditing(d.campaign); } // SaveStatus says "Draft saved" once
           }}>{busy ? '…' : 'Save draft'}</button>
           <button className="btn secondary" style={{minHeight:44}} disabled={!!busy || !!sendProblem} onClick={async () => {
             const d = await call('test'); if (d) setMsg('Test email sent to your owner email — check inbox and spam.');
@@ -190,7 +194,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
               <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { if (await confirmDialog({
                 title: `Delete campaign "${c.name}"?`, danger: true,
                 description: 'The draft and its send history will be removed. This cannot be undone.',
-                confirmLabel: 'Delete campaign', cancelLabel: 'Keep it' })) { await call('delete', { id: c.id }, 'list'); if (editing?.id === c.id) { const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' }; setEditing(null); setForm(f0); setSnap(JSON.stringify(f0)); } } }}>Delete</button>
+                confirmLabel: 'Delete campaign', cancelLabel: 'Keep it' })) { await call('delete', { id: c.id }, 'list');                 if (editing?.id === c.id) { const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' }; setEditing(null); setForm(f0); setSnap(JSON.stringify(f0)); } setMsg(`Deleted campaign “${c.name}”.`); } }}>Delete</button>
             </div></td>
           </tr>)}</tbody></table><p className="muted" role="status">Showing {shownList.length} of {list.length} campaigns.</p></>}
     </div>

@@ -27,7 +27,7 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
  const [cat,setCat]=useState(category||'General');
  const [desc,setDesc]=useState(description||'');
  const [s,setS]=useState<any>(initial);
- const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [warn,setWarn]=useState('');
+ const [err,setErr]=useState('');const [warn,setWarn]=useState('');const [delErr,setDelErr]=useState('');
  const [busy,setBusy]=useState(false);const [confirmSlug,setConfirmSlug]=useState('');
  const [query,setQuery]=useState('');
  const set=(k:string,v:any)=>setS((p:any)=>({...p,[k]:v}));
@@ -68,7 +68,7 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
 
  async function save(e:React.FormEvent){
   e.preventDefault();if(busy||problems.length)return;
-  setBusy(true);setMsg('');setErr('');setWarn('');
+  setBusy(true);setErr('');setWarn('');
   // Shipping / Taxes / Payments (COD + bank) have ONE home each in their
   // own Settings tab — never send those keys from General, or a stale
   // copy here would overwrite edits made there (server merges by presence).
@@ -86,21 +86,21 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
    const d=await r.json().catch(()=>({}));
    if(r.ok){const saved=d.settings||settings;setS(saved);
     setSnapshot(JSON.stringify({name:storeName,category:cat,description:desc,initial:stripMeta(saved)}));
-    setMsg('Settings saved. Your storefront now uses these values.');setWarn(d.warning||'');router.refresh();}
+    setWarn(d.warning||'');router.refresh();} // SaveStatus says Saved, once
    else setErr(humanError({status:r.status,server:d.error,permissionFrom:'the store owner/admin'}));
   }catch{setErr(NETWORK_ERROR());}
   setBusy(false);
  }
  async function deleteStore(){
   if(busy||confirmSlug!==slug)return;
-  setBusy(true);setErr('');
+  setBusy(true);setDelErr('');
   try{
    const r=await fetch(`/api/dashboard/${slug}/store-settings`,{method:'DELETE',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmSlug})});
    const d=await r.json().catch(()=>({}));
    if(r.ok){router.push('/dashboard');router.refresh();return;}
-   setErr(humanError({status:r.status,server:d.error,action:'Delete',permissionFrom:'the store owner (only the owner can delete)',dataSafe:'Your store was NOT deleted — everything is still there.'}));
-  }catch{setErr('Delete didn\'t go through — connection problem. Your store was NOT deleted.');}
+   setDelErr(humanError({status:r.status,server:d.error,action:'Delete',permissionFrom:'the store owner (only the owner can delete)',dataSafe:'Your store was NOT deleted — everything is still there.'}));
+  }catch{setDelErr('Delete didn\'t go through — connection problem. Your store was NOT deleted.');}
   setBusy(false);
  }
  const q=query.trim().toLowerCase();
@@ -118,9 +118,6 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
  const visibleSections=SECTIONS.filter(([t,k])=>matchesSettingsQuery(t+' '+k,q));
 
  return <form onSubmit={save}>
-  {msg&&<div className="success" role="status">{msg}</div>}
-  {warn&&<div role="alert" style={{margin:'10px 0',padding:'10px 12px',borderRadius:10,background:'#fef3c7',color:'#92400e',fontWeight:600}}>{warn}</div>}
-  {err&&<div className="error" role="alert">{err}</div>}
   {status==='suspended'&&<div className="error" role="alert" style={{}}>
    <b>Store suspended by the Storvia owner.</b> Customers cannot open your storefront or order.
    Your products, orders and settings are safe and you can still edit here.
@@ -258,12 +255,15 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
    </div>
    <PixelStatus tiktokPixelId={s.tiktokPixelId} gaId={s.gaId} gtmId={s.gtmId}/></>,'meta facebook tiktok pixel ga4 google analytics gtm tag manager')}
 
+  {/* Result by the Save bar tapped — was at the form top, screens away. */}
+  {warn&&<div role="alert" style={{margin:'20px 0 0',padding:'10px 12px',borderRadius:10,background:'#fef3c7',color:'#92400e',fontWeight:600}}>{warn}</div>}
+  {err&&<div className="error" role="alert" style={{marginTop:20}}>{err}</div>}
   <div className={`row${dirty||busy?' set-savebar':''}`} role="status" style={{marginTop:20,gap:12,alignItems:'center',
    flexWrap:'wrap',padding:'10px 14px',borderRadius:16,background:'rgba(255,255,255,.92)',
    border:'1px solid rgba(132,204,22,.45)',boxShadow:'0 12px 30px rgba(80,110,40,.16)',backdropFilter:'blur(10px)'}}>
    <button className="btn" style={{minHeight:48}} disabled={busy||!dirty||problems.length>0}>{busy?'Saving…':'Save settings'}</button>
    <SaveStatus dirty={dirty} busy={busy}/>
-   {problems.length>0&&<span role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{problems.join(' ')}</span>}
+   {problems.filter(p=>!/^WhatsApp number/.test(p)||(q&&!matchesSettingsQuery('name category email phone whatsapp address city country currency timezone',q))).length>0&&<span role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{problems.filter(p=>!/^WhatsApp number/.test(p)||(q&&!matchesSettingsQuery('name category email phone whatsapp address city country currency timezone',q))).join(' ')}</span>}
    <span className="muted" style={{fontSize:12.5}}>Save = live straight away.</span>
   </div>
 
@@ -275,6 +275,7 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
     <input id="gen-delete-confirm" className="input" style={{maxWidth:320,flex:'1 1 200px',minWidth:0}} autoComplete="off" placeholder={slug} value={confirmSlug} onChange={e=>setConfirmSlug(e.target.value)}/>
     <button type="button" className="btn danger" style={{minHeight:44}} disabled={busy||confirmSlug!==slug} onClick={deleteStore}>Delete store</button>
    </div>
+   {delErr&&<div className="error" role="alert" style={{marginTop:12}}>{delErr}</div>}
   </section>}
  </form>;
 }

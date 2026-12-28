@@ -127,7 +127,7 @@ export async function slugAvailability(raw:string,exceptStoreId?:string,exceptOw
   // normalises to a DIFFERENT address: report invalid with the rewrite
   // as a suggestion the seller must consent to, never available:true
   // for an address they did not type (create/check-slug already 400).
-  const typed=String(raw||'').trim().toLowerCase();
+  const typed=String(raw||'').trim(); // case-exact consent, as create/check-slug/rename
   const rewritten=normalizeSlug(raw);
   if(typed&&typed!==rewritten){
     const v0=validateSlug(rewritten);
@@ -246,6 +246,15 @@ export function claimExpired(d:DomainSettings,now=Date.now()):boolean{
  *  Detach callers hold the lock across check+detach (rare, bounded). */
 export async function withDomainClaimLock<T>(fn:(tx:any)=>Promise<T>,timeoutMs=20_000):Promise<T>{
  return prisma.$transaction(async(tx:any)=>{
+  // Bounded lock wait + per-statement cap (batch63 total-lock): the
+  // advisory lock waited until the Prisma tx timeout (30s on detach)
+  // holding a pool connection, and the claim scan inside the lock was
+  // unbounded pages with no statement cap — lock-hold time was
+  // whatever the slowest scan felt like. lock_timeout makes contention
+  // fail fast as a retryable 55P03; statement_timeout caps each scan
+  // query (the detach HTTP itself runs no DB statement).
+  await tx.$executeRaw`SET LOCAL lock_timeout='10s'`;
+  await tx.$executeRaw`SET LOCAL statement_timeout='15s'`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:domain-claim'}))`;
   return fn(tx);
  },{maxWait:15_000,timeout:timeoutMs});

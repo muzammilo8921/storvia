@@ -28,7 +28,6 @@ export const revalidate=3600;
 // hand-typed, incl. Jewellery/Gifts/Handmade which are not categories).
 const cats=STORE_CATEGORY_OPTIONS.map(c=>c.key);
 const sprite=(i:number,cols:number)=>({backgroundPosition:`${(i%cols)*(100/(cols-1))}% ${Math.floor(i/cols)*100}%`});
-const d=(ms:number)=>({'--d':`${ms}ms`} as React.CSSProperties);
 
 // Six features, one line each. No chip lists restating the same words.
 const FEATURES:[string,string][]=[
@@ -125,11 +124,11 @@ export default function Home(){
        reveal gate (opacity:0 + 1.05s) left a blank gap on fast scroll /
        screenshot, so the FEATURES eyebrow below read as stray text
        after counts only a text extraction could see. */}
-   <div className="sv-stats">
+   <ul className="sv-stats">
     {[[THEME_PRESETS.length,'Themes'],[SECTION_TYPES.length,'Theme sections'],[APP_CATALOG.length,'Apps'],[STORE_CATEGORY_OPTIONS.length,'Store categories']]
-     .map(([n,label])=><div className="sv-stat" key={label as string}>
-      <b>{n as number}</b><span>{label}</span></div>)}
-   </div>
+     .map(([n,label])=><li className="sv-stat" key={label as string}>
+      <b>{n as number}</b> <span>{label}</span></li>)}
+   </ul>
   </div></section>
 
   {/* 3 FEATURES (6) — no data-reveal here: reveal starts opacity:0
@@ -138,8 +137,7 @@ export default function Home(){
       Heading + cards are always visible; tilt hover stays. */}
   <section id="features" aria-labelledby="features-title"><div className="sv-wrap">
    <div className="sv-center">
-    <span className="sv-eyebrow"><i aria-hidden="true"/>Features</span>
-    <h2 id="features-title">Everything, <em>built in</em></h2>
+    <h2 id="features-title"><span className="sv-eyebrow"><i aria-hidden="true"/>Features</span><span className="sv-h">Everything, <em>built in</em></span></h2>
     {/* Count truth in SSR/first paint (jan gate: fetched text had the
         6 cards but no count). Index entries, not verified controls:
         25 categories x 40 = 1,000 (800 seller + 200 owner). */}
@@ -155,8 +153,7 @@ export default function Home(){
   {/* 4 THEMES — cards/preview owned by slice 7 (theme-store.css) */}
   <section id="themes"><div className="sv-wrap">
    <div className="sv-center">
-    <span className="sv-eyebrow"><i aria-hidden="true"/>Themes</span>
-    <h2>A look for <em>every brand</em></h2>
+    <h2><span className="sv-eyebrow"><i aria-hidden="true"/>Themes</span><span className="sv-h">A look for <em>every brand</em></span></h2>
     <p className="sv-sub">Preview one, then make it yours.</p>
    </div>
    <ThemeStore themes={themes} categories={THEME_CATEGORIES} user={false}/>
@@ -164,9 +161,10 @@ export default function Home(){
 
   {/* 5 APPS — real catalog, search/filter, one-line cards */}
   <section id="apps" aria-labelledby="apps-title"><div className="sv-wrap">
-   <div className="sv-center" data-reveal>
-    <span className="sv-eyebrow"><i aria-hidden="true"/>Apps</span>
-    <h2 id="apps-title">Apps, <em>included</em></h2>
+   {/* No data-reveal (same as Features/Pricing): the reveal gate
+       left Apps/How/Final blank on anchor jumps + fast scroll. */}
+   <div className="sv-center">
+    <h2 id="apps-title"><span className="sv-eyebrow"><i aria-hidden="true"/>Apps</span><span className="sv-h">Apps, <em>included</em></span></h2>
     <p className="sv-sub">Included in every plan. Turn on in your panel.</p>
    </div>
    <HomeApps apps={APP_CATALOG.map(a=>({key:a.key,name:a.name,icon:a.icon,
@@ -187,12 +185,11 @@ export default function Home(){
 
   {/* 6 HOW (3 steps, no repeat CTA) */}
   <section id="how" aria-labelledby="how-title"><div className="sv-wrap">
-   <div className="sv-center" data-reveal>
-    <span className="sv-eyebrow"><i aria-hidden="true"/>How</span>
-    <h2 id="how-title">Live in <em>three steps</em></h2>
+   <div className="sv-center">
+    <h2 id="how-title"><span className="sv-eyebrow"><i aria-hidden="true"/>How</span><span className="sv-h">Live in <em>three steps</em></span></h2>
    </div>
    <ol className="sv-steps">
-    {STEPS.map(([img,w,h,title,text],i)=><li className="sv-card sv-step" key={title} data-reveal data-tilt style={d(i*130)}>
+    {STEPS.map(([img,w,h,title,text],i)=><li className="sv-card sv-step" key={title} data-tilt>
      <img src={img} width={w} height={h} alt="" loading="lazy" decoding="async"/>
      <div className="in2"><span className="sv-num" aria-hidden="true">{i+1}</span>
       <h3>{title}</h3><p>{text}</p></div></li>)}
@@ -206,8 +203,7 @@ export default function Home(){
       blank pricing section (recheck FAIL). Prices are always visible. */}
   <section id="pricing"><div className="sv-wrap">
    <div className="sv-center">
-    <span className="sv-eyebrow"><i aria-hidden="true"/>Pricing</span>
-    <h2>Simple <em>pricing</em></h2>
+    <h2><span className="sv-eyebrow"><i aria-hidden="true"/>Pricing</span><span className="sv-h">Simple <em>pricing</em></span></h2>
     {/* Prices in the sub too: text extraction dropped the plan cards
         (jan gate), so the fetched/SSR text must carry both prices +
         identical-features truth outside the cards as well. */}
@@ -232,7 +228,7 @@ export default function Home(){
 
   {/* 9 FINAL */}
   <section aria-labelledby="sv-final-title"><div className="sv-wrap">
-   <div className="sv-final" data-reveal>
+   <div className="sv-final">
     <h2 id="sv-final-title">Your store is <em>waiting</em></h2>
     <p className="sv-sub">Free for 1 month. No card needed.</p>
     <div className="sv-ctas">

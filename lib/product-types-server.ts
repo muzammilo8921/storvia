@@ -8,6 +8,7 @@ import {sendMail} from './mailer';
 import {escapeHtml} from './utils';
 import {addInterval, bundleAvailability, intervalLabel, isHttpsUrl, isPreorder, normalizeKind, round2} from './product-types';
 import {siteUrl} from './site-url';
+import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 
 /** Origin for emailed token links (download/subscription/track). Callers
  *  pass raw NEXT_PUBLIC_SITE_URL, the request origin, or a webhook
@@ -26,11 +27,11 @@ export function safeEmailOrigin(raw?: string): string {
     // Trailing dot (https://localhost.) dodged exact/suffix checks;
     // 0/8 strands token links like 0.0.0.0.
     const host = u.hostname.toLowerCase().replace(/\.+$/,'');
-    const loopback = host === 'localhost' || host.endsWith('.localhost')
-      || host === '[::1]' || host === '::1'
-      || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
-      || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+    const loopback = isLoopbackHost(host);
     if (process.env.NODE_ENV === 'production' && loopback) return fallback;
+    // Nonstandard prod port = non-canonical token-link origin (siteUrl
+    // canonicalises the same shape); dev localhost ports untouched.
+    if (process.env.NODE_ENV === 'production' && u.port) return fallback;
     if (process.env.NODE_ENV === 'production' && u.protocol === 'http:') u.protocol = 'https:';
     return u.origin;
   } catch { return fallback; }
@@ -44,7 +45,10 @@ const mail = (to: string, subject: string, body: string, storeId?: string) =>
 
 /** Bundle components enriched with live stock/title for availability + UI. */
 export async function bundleComponents(storeId: string, bundleProductId: string) {
-  const items = await db.bundleItem.findMany({where: {storeId, bundleProductId}, orderBy: {position: 'asc'}}).catch(() => []);
+  // No .catch(() => []): checkout/POS/reservation stock checks read []
+  // as 'no components', selling the bundle with no component stock
+  // check/decrement on a DB error. Throw; callers surface/retry.
+  const items = await db.bundleItem.findMany({where: {storeId, bundleProductId}, orderBy: {position: 'asc'}});
   const out: any[] = [];
   for (const it of items) {
     const prod = await prisma.product.findFirst({where: {id: it.componentProductId, storeId}, include: {variants: true}});
@@ -64,6 +68,37 @@ export async function bundleComponents(storeId: string, bundleProductId: string)
 export async function bundleStock(storeId: string, bundleProductId: string) {
   const comps = await bundleComponents(storeId, bundleProductId);
   return {components: comps, available: bundleAvailability(comps)};
+}
+/** dec28-next34: batch-attach derived bundle availability to product
+ *  rows (bundleAvailable) for discovery surfaces — two queries total,
+ *  mirroring bundleComponents' variant/stock/backorder resolution.
+ *  Non-bundle rows untouched; failures leave rows as-is (legacy stock). */
+export async function attachBundleAvailability(storeId: string, rows: any[]) {
+  const bundles = (rows || []).filter(r => r && normalizeKind(r.kind) === 'bundle');
+  if (!bundles.length) return rows;
+  try {
+    const items = await db.bundleItem.findMany({
+      where: {storeId, bundleProductId: {in: Array.from(new Set<string>(bundles.map(b => String(b.id))))}},
+      orderBy: {position: 'asc'}});
+    const compIds: string[] = Array.from(new Set<string>(items.map((i: any) => String(i.componentProductId))));
+    const prods = compIds.length ? await prisma.product.findMany({
+      where: {id: {in: compIds}, storeId},
+      select: {id: true, stock: true, variants: {select: {id: true, stock: true, trackStock: true, backorder: true}}}}) : [];
+    const byId = new Map(prods.map(p => [p.id, p]));
+    for (const b of bundles) {
+      const comps = items.filter((i: any) => i.bundleProductId === b.id).flatMap((i: any) => {
+        const prod: any = byId.get(i.componentProductId); if (!prod) return [];
+        const variant = i.componentVariantId
+          ? prod.variants.find((v: any) => v.id === i.componentVariantId)
+          : (prod.variants.length === 1 ? prod.variants[0] : null);
+        return [{qty: i.qty, stock: variant ? variant.stock : prod.stock,
+          trackStock: variant ? variant.trackStock !== false : true,
+          backorder: variant ? String(variant.backorder || 'deny') : 'deny'}];
+      });
+      b.bundleAvailable = bundleAvailability(comps);
+    }
+  } catch { /* discovery must not 500 on bundle lookup */ }
+  return rows;
 }
 
 /** Best active membership (highest member discount) for an email. */
@@ -145,8 +180,12 @@ export async function activatePurchases(orderId: string, opts: {paid: boolean; o
     const deliverNow = opts.paid || prod.digitalDelivery === 'immediate' || order.total <= 0;
     if (kind === 'digital' && deliverNow) {
       const variant = prod.variants.find((v: any) => v.title === item.variant) || null;
-      const assets = await db.digitalAsset.findMany({where: {storeId: store.id, productId: prod.id, active: true}, orderBy: {position: 'asc'}}).catch(() => []);
-      const single = await db.digitalFile.findFirst({where: {storeId: store.id, productId: prod.id}}).catch(() => null);
+      // No silent catches: []/null on DB error meant a paid order got
+      // no grants while webhook/seller-confirm reported success (and
+      // the webhook never retried). Throw — callers warn/retry, grant
+      // creation is idempotent via the unique order+asset key.
+      const assets = await db.digitalAsset.findMany({where: {storeId: store.id, productId: prod.id, active: true}, orderBy: {position: 'asc'}});
+      const single = await db.digitalFile.findFirst({where: {storeId: store.id, productId: prod.id}});
       if (single && !assets.some((a: any) => a.url === single.url))
         assets.push({id: single.id, variantId: '', name: single.name || prod.title,
           downloadLimit: single.downloadLimit > 0 ? single.downloadLimit : null,
@@ -167,14 +206,23 @@ export async function activatePurchases(orderId: string, opts: {paid: boolean; o
             `Thanks for order ${order.number}.\nDownload ${asset.name}: ${origin}/api/s/${store.slug}/download/${token}\n` +
             `${asset.downloadLimit ? `Downloads allowed: ${asset.downloadLimit}. ` : ''}${asset.expiryDays ? `Link expires in ${asset.expiryDays} days.` : ''}`,
             store.id);
-        } catch { /* already granted for this order+asset */ }
+        } catch (e: any) {
+          // Only the unique order+asset race is 'already granted'; any
+          // other DB failure must throw so the webhook retries / the
+          // seller sees the activation warning instead of a paid
+          // customer silently receiving nothing.
+          if (e?.code !== 'P2002') throw e;
+        }
       }
     }
     if (kind === 'membership' && prod.membershipPlanId && deliverNow) {
       const plan = await db.membershipPlan.findFirst({where: {id: prod.membershipPlanId, storeId: store.id}});
       if (plan) {
+        // No catch-to-null: a failed read read as 'no membership', so
+        // the upsert below recomputed endsAt from now — cutting a
+        // longer paid membership short (or re-extending on retry).
         const existing = await db.membership.findUnique({
-          where: {storeId_email_planId: {storeId: store.id, email, planId: plan.id}}}).catch(() => null);
+          where: {storeId_email_planId: {storeId: store.id, email, planId: plan.id}}});
         if (!existing || existing.orderId !== order.id) {
           const base = existing && existing.status === 'active' && existing.endsAt > new Date()
             ? existing.endsAt : new Date();
@@ -194,7 +242,7 @@ export async function activatePurchases(orderId: string, opts: {paid: boolean; o
   }
   if (opts.paid) {
     const pending = await db.customerSubscription.findMany({
-      where: {storeId: store.id, lastOrderId: order.id, status: 'pending_payment'}}).catch(() => []);
+      where: {storeId: store.id, lastOrderId: order.id, status: 'pending_payment'}}); // throw, not []: paid subs must not stay pending_payment silently
     for (const sub of pending) {
       const plan = await db.sellingPlan.findFirst({where: {id: sub.planId, storeId: store.id}});
       const trialDays = Math.max(0, Math.floor(plan?.trialDays || 0));
@@ -259,15 +307,18 @@ export async function claimDownload(storeId: string, token: string) {
   // https only, no loopback/userinfo (legacy rows predate the create
   // gate), checked before the claim consumes a download.
   if (!isHttpsUrl(asset.url)) return null;
+  // Expiry pinned in the claim itself: the read-check above races a
+  // grant expiring (or being shortened) before the decrement lands.
+  const notExpired = {OR: [{expiresAt: null}, {expiresAt: {gt: new Date()}}]};
   if (grant.downloadsLeft != null) {
     const r = await db.downloadGrant.updateMany({
-      where: {id: grant.id, revokedAt: null, downloadsLeft: {gt: 0}},
+      where: {id: grant.id, revokedAt: null, downloadsLeft: {gt: 0}, ...notExpired},
       data: {downloadsLeft: {decrement: 1}, downloadsUsed: {increment: 1}, lastDownloadAt: new Date()}});
     if (r.count === 0) return null;
   } else {
     // Conditional: a revoke landing after the read must win.
     const r = await db.downloadGrant.updateMany({
-      where: {id: grant.id, revokedAt: null},
+      where: {id: grant.id, revokedAt: null, ...notExpired},
       data: {downloadsUsed: {increment: 1}, lastDownloadAt: new Date()}});
     if (r.count === 0) return null;
   }

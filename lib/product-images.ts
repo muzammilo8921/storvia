@@ -1,3 +1,4 @@
+import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 // Product image upload + URL rules (complete100 #031). Pure helpers shared by
 // the client field, the upload route and server-side product validation.
 // SVG is deliberately rejected for uploads: it can carry script (stored XSS
@@ -37,8 +38,7 @@ export function isValidProductImageUrl(raw: unknown): boolean {
   try {
     const u = new URL(v);
     const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-    const local = h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '::'
-      || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+    const local = isLoopbackHost(h);
     // Loopback image URLs make every shopper's browser probe their own
     // machine from the store domain; public http(s) images unchanged.
     return (u.protocol === 'https:' || u.protocol === 'http:') && !!h && !local && !u.username && !u.password;

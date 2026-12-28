@@ -30,7 +30,7 @@
 .op-status[data-status="active"] .op-dot{background:#65a30d}
 .op-status[data-status="draft"] .op-dot{background:#d97706}
 .op-status[data-status="archived"] .op-dot{background:#9ca3af}
-.dash select.op-select{min-width:112px;padding:6px 26px 6px 10px;border-radius:999px;
+.dash select.op-select{min-width:112px;min-height:44px;padding:6px 26px 6px 10px;border-radius:999px;
   background:linear-gradient(165deg,rgba(255,255,255,.94),rgba(255,255,255,.7));
   border:1px solid rgba(190,242,100,.95);font-weight:600;cursor:pointer;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 4px 14px rgba(101,163,13,.10);
@@ -57,14 +57,13 @@
   box-shadow:inset 0 1px 0 rgba(255,255,255,.95)}
 .op-featured{color:#65a30d}
 
-/* Saved / error feedback */
+/* Error feedback (success = toast with Undo, said once) */
 @keyframes op-pop{from{opacity:0;transform:translateY(3px) scale(.94)}to{opacity:1;transform:none}}
 @keyframes op-shake{0%,100%{transform:none}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
-.op-saved{color:#4d7c0f;font-size:12px;font-weight:700;animation:op-pop .3s ease both}
 .op-error{color:#dc2626;font-size:12px;font-weight:600;animation:op-shake .3s ease both}
 
 @media(prefers-reduced-motion:reduce){
-  .dash .kpis .kpi,.op-saved,.op-error{animation:none}
+  .dash .kpis .kpi,.op-error{animation:none}
   .dash .kpis .kpi,.dash table tbody tr,.dash table tbody td img,
   .dash select.op-select,.op-dot,.op-link{transition:none}
   .dash .kpis .kpi:hover,.dash select.op-select:hover:not(:disabled),

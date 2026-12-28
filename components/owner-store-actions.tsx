@@ -1,9 +1,10 @@
 'use client';
 /**
  * Owner → Stores actions (suspend / activate / delete).
- * First real call sites for the mounted ModalProvider + ToastProvider:
- * glass confirm dialog via useConfirm() instead of window.confirm, and
- * toast.success/error instead of window.alert / silent refresh.
+ * Glass confirm dialog via useConfirm() instead of window.confirm.
+ * Results sit under the button tapped, once — except a delete, whose
+ * row/page goes away, so its success toast is the only confirmation.
+ * Cancelling the password prompt is silent (nothing was attempted).
  * Deleting from the detail page navigates back to the list — a plain
  * router.refresh() there re-renders a deleted store and 404s.
  */
@@ -46,12 +47,13 @@ export function OwnerStoreAction({action,storeId,storeName,label,redirectTo}:{
  const confirm=useConfirm();
  const promptDialog=usePrompt();
  const [busy,setBusy]=useState(false);
+ const [result,setResult]=useState<{text:string;error?:boolean}|null>(null);
  const [curAction,setCurAction]=useState<StoreAction>(action);
  const [curLabel,setCurLabel]=useState(label);
  useEffect(()=>{setCurAction(action);setCurLabel(label)},[action,label]);
  const busyRef=useRef(false); // guard double-clicks before state lands
  const copy=COPY[curAction];
- return <button type="button" style={{minHeight:44}} className={copy.danger?'btn danger small':'btn secondary small'}
+ return <span style={{display:'inline-flex',flexDirection:'column',gap:4,alignItems:'flex-start',maxWidth:'100%'}}><button type="button" style={{minHeight:44}} className={copy.danger?'btn danger small':'btn secondary small'}
   disabled={busy} aria-busy={busy||undefined}
   aria-label={`${curLabel} — ${storeName}`}
   onClick={async()=>{
@@ -62,25 +64,30 @@ export function OwnerStoreAction({action,storeId,storeName,label,redirectTo}:{
      confirmLabel:copy.confirmLabel,cancelLabel:'Keep as is',danger:copy.danger});
     if(!ok)return;
    }
-   busyRef.current=true;setBusy(true);
+   busyRef.current=true;setBusy(true);setResult(null);
    try{
-    const pw=curAction!=='store.activate'?((await promptDialog({title:copy.confirmTitle(storeName),description:copy.confirmBody+' Enter your owner password to confirm.',placeholder:'Owner password',inputType:'password',confirmLabel:copy.confirmLabel,cancelLabel:'Keep as is',danger:copy.danger}))||''):'';
+    const pw=curAction!=='store.activate'?(await promptDialog({title:copy.confirmTitle(storeName),description:copy.confirmBody+' Enter your owner password to confirm.',placeholder:'Owner password',inputType:'password',confirmLabel:copy.confirmLabel,cancelLabel:'Keep as is',danger:copy.danger})):'';
     const password=pw;
-    if(curAction!=='store.activate'&&!password){toast.warning('Nothing changed — password not entered, so '+(curAction==='store.delete'?'the store was NOT deleted.':'the store was not suspended.'));return;}
+    if(password===null)return; // cancelled the prompt — silent, nothing attempted
+    if(curAction!=='store.activate'&&!password){setResult({error:true,text:'Password not entered — '+(curAction==='store.delete'?'the store was not deleted.':'the store was not suspended.')});return;}
     const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
      body:JSON.stringify({action:curAction,id:storeId,password})});
     const d=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(humanError({status:r.status,server:d.error,action:'Store update',dataSafe:'Nothing was changed.'}));
-    toast.success(copy.done(storeName));
+    if(curAction==='store.delete')toast.success(copy.done(storeName));
+    else setResult({text:copy.done(storeName)});
     // Flip Suspend <-> Unsuspend immediately, without waiting for refresh.
     if(curAction==='store.suspend'){setCurAction('store.activate');setCurLabel(label.includes('store')?'Unsuspend store':'Unsuspend');}
     if(curAction==='store.activate'){setCurAction('store.suspend');setCurLabel(label.includes('store')?'Suspend store':'Suspend');}
     if(redirectTo){router.push(redirectTo);router.refresh();}
     else router.refresh();
    }catch(e){
-    toast.error(e instanceof Error?e.message:'Network error — nothing was changed.');
+    setResult({error:true,text:e instanceof Error?e.message:'Network error — nothing was changed.'});
    }finally{
     busyRef.current=false;setBusy(false);
    }
-  }}>{busy?'Working…':curLabel}</button>;
+  }}>{busy?'Working…':curLabel}</button>
+  {result&&<span className={result.error?'error':'muted'} role={result.error?'alert':'status'}
+   style={{fontSize:12.5,overflowWrap:'anywhere'}}>{result.text}</span>}
+ </span>;
 }

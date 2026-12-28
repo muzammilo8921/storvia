@@ -24,13 +24,16 @@ export function freeShippingProgress(total:unknown,threshold:unknown):FreeShippi
 }
 export const money=(currency:string,n:number)=>`${currency} ${Math.round(n).toLocaleString()}`;
 /** Customer-facing copy for each state. Empty cart still advertises the goal. */
-export function freeShippingMessage(p:FreeShippingProgress,currency:string):string{
+/** dec28-next37: cart/drawer totals are PRE-discount; the server measures
+ *  the threshold on the discounted subtotal, so an automatic/code discount
+ *  can revoke "muft" at checkout. Pre-discount surfaces must say so. */
+export function freeShippingMessage(p:FreeShippingProgress,currency:string,preDiscount=false):string{
  switch(p.state){
   case 'disabled':return '';
-  case 'unlocked':return 'Delivery muft ho gayi hai — checkout par delivery charges nahi lagenge.';
+  case 'unlocked':return preDiscount?'Delivery muft wali had tak pohanch gaye hain — ye discount se pehle ki rakam hai; checkout par discount ke baad wali rakam had se kam hui to delivery charges lag sakte hain.':'Delivery muft ho gayi hai — checkout par delivery charges nahi lagenge.';
   case 'empty':return `${money(currency,p.threshold)} ya zyada ke order par delivery muft hai.`;
-  case 'almost':return `Bas ${money(currency,p.remaining)} aur add karein — delivery muft ho jayegi.`;
-  default:return `Delivery muft karne ke liye ${money(currency,p.remaining)} aur add karein.`;
+  case 'almost':return `Bas ${money(currency,p.remaining)} aur add karein — delivery muft ho jayegi.${preDiscount?' (Had discount ke baad wali rakam par ginni jati hai.)':''}`;
+  default:return `Delivery muft karne ke liye ${money(currency,p.remaining)} aur add karein.${preDiscount?' (Had discount ke baad wali rakam par ginni jati hai.)':''}`;
  }
 }
 /** True when the app is installed but can never show (threshold off). */

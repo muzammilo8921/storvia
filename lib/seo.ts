@@ -12,6 +12,7 @@
 //  - Private/transactional pages get noindex via `noindex:true`.
 import type { Metadata } from 'next';
 import { siteUrl as canonicalSiteUrl } from './site-url';
+import { isPublicHttpUrl } from './url-guard';
 
 export const SITE_NAME = 'Storvia';
 export const SITE_DESCRIPTION =
@@ -205,7 +206,7 @@ export function safeJsonLd(data: unknown): string {
 
 const sameAs = (settings: any): string[] =>
   [settings?.instagramUrl, settings?.facebookUrl, settings?.tiktokUrl]
-    .filter((u: unknown): u is string => typeof u === 'string' && /^https:\/\//.test(u));
+    .filter((u: unknown): u is string => typeof u === 'string' && isPublicHttpUrl(u,{httpsOnly:true})); // stored loopback/userinfo socials never emit
 
 /** Platform graph for the homepage: Organization + WebSite + SoftwareApplication.
  *  `plans` = real Plan rows ({name, price}); offers are omitted without them. */

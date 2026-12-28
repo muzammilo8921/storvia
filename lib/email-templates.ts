@@ -2,6 +2,7 @@ import { prisma } from './prisma';
 import { sendMail } from './mailer';
 import { escapeHtml, parseJSON } from './utils';
 import { isImpersonatingSenderName } from './slug-guard';
+import { isPublicHttpUrl, isSafeInternalPath } from './url-guard';
 
 /**
  * Email templates (Agent 83). Per-store editable transactional templates,
@@ -121,9 +122,10 @@ export function renderTemplate(t: EmailTemplate, vars: Record<string, string>, o
     .map(p => p.trim()).filter(Boolean)
     .map(p => `<p style="margin:0 0 14px;line-height:1.6">${p.replace(/\n/g, '<br>')}</p>`).join('');
   const ctaUrlRaw = fill(t.ctaUrl || '', vars, false).trim();
-  // https or same-site path only: '//evil.example' is protocol-relative
-  // (off-site) and http downgrades the order-email tap.
-  const ctaUrl = /^(https:\/\/|\/(?!\/))/i.test(ctaUrlRaw) ? ctaUrlRaw : '';
+  // Public https or same-site path only: '//evil.example' and '/\\evil'
+  // are protocol-relative (off-site), http downgrades the order-email
+  // tap, and loopback/userinfo https probes/phishes the recipient.
+  const ctaUrl = isPublicHttpUrl(ctaUrlRaw, { httpsOnly: true }) || isSafeInternalPath(ctaUrlRaw) ? ctaUrlRaw : '';
   // Fill the label once and reuse it: the plain-text part previously printed the
   // raw label, so a label like "Track {{order_number}}" shipped with the token
   // (and an empty label shipped as ": <url>").

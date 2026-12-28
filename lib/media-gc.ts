@@ -80,13 +80,20 @@ export type MediaGcResult={scanned:number;deletedPending:number;deletedQuarantin
  skippedStores:number;bytesFreed:number;dryRun:boolean;
  /** Candidate-list failure / per-row delete throw: cron honesty —
   *  these read as scanned=0 / silently-kept and recorded ok. */
- listFailed:boolean;deleteFailed:number};
+ listFailed:boolean;deleteFailed:number;
+ /** Deadline honesty (batch63): candidates not reached before the
+  *  budget ran out. Sequential blob deletes (15s each) over up to
+  *  3×limit rows had NO bound — the cron function was killed mid-run,
+  *  no result recorded, and the same head rows retried forever. */
+ deadlineExceeded:boolean;remaining:number};
 
-export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;now?:Date}):Promise<MediaGcResult>{
+export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;now?:Date;deadlineMs?:number}):Promise<MediaGcResult>{
  const dryRun=!!opts?.dryRun,limit=Math.min(1000,Math.max(1,opts?.limit||200));
  const now=(opts?.now||new Date()).getTime();
+ const deadline=Date.now()+Math.min(300_000,Math.max(1_000,opts?.deadlineMs??50_000));
  const out:MediaGcResult={scanned:0,deletedPending:0,deletedQuarantined:0,deletedOrphaned:0,
-  keptReferenced:0,keptBlobDeleteFailed:0,skippedStores:0,bytesFreed:0,dryRun,listFailed:false,deleteFailed:0};
+  keptReferenced:0,keptBlobDeleteFailed:0,skippedStores:0,bytesFreed:0,dryRun,listFailed:false,deleteFailed:0,
+  deadlineExceeded:false,remaining:0};
  // Per-class windows: one shared oldest-first take let >limit old
  // REFERENCED ready rows (kept every run, still oldest next run)
  // starve pending/quarantined cleanup and every younger orphan
@@ -98,11 +105,24 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
   .catch((e:any)=>{out.listFailed=true;
    console.error('[media-gc] ready count failed:',e?.code||'',e instanceof Error?e.message:e);return 0});
  const readySkip=readyCount>limit?Math.floor(now/86400_000)*limit%readyCount:0;
+ // Same day-rotation for pending/quarantined (batch63 stalled GC):
+ // blob-delete-failed rows stay oldest, so a head of >limit failures
+ // (e.g. legacy pending rows with no URL) starved every younger row
+ // forever. Rotation lets younger rows through on later days; the
+ // failed head is revisited when the window wraps.
+ const rotateSkip=async(where:any)=>{
+  const n=await (prisma as any).uploadedImage.count({where})
+   .catch((e:any)=>{out.listFailed=true;
+    console.error('[media-gc] candidate count failed:',e?.code||'',e instanceof Error?e.message:e);return 0});
+  return n>limit?Math.floor(now/86400_000)*limit%n:0;};
+ const pendingWhere={status:'pending',createdAt:{lt:new Date(now-MEDIA_GC_PENDING_MAX_MS)}};
+ const quarantineWhere={status:'quarantined',createdAt:{lt:new Date(now-MEDIA_GC_QUARANTINE_RETENTION_MS)}};
+ const [pendingSkip,quarantineSkip]=await Promise.all([rotateSkip(pendingWhere),rotateSkip(quarantineWhere)]);
  const [pending,quarantined,ready]=await Promise.all([
-  (prisma as any).uploadedImage.findMany({where:{status:'pending',createdAt:{lt:new Date(now-MEDIA_GC_PENDING_MAX_MS)}},
-   orderBy:{createdAt:'asc'},take:limit,select:sel}),
-  (prisma as any).uploadedImage.findMany({where:{status:'quarantined',createdAt:{lt:new Date(now-MEDIA_GC_QUARANTINE_RETENTION_MS)}},
-   orderBy:{createdAt:'asc'},take:limit,select:sel}),
+  (prisma as any).uploadedImage.findMany({where:pendingWhere,
+   orderBy:{createdAt:'asc'},skip:pendingSkip,take:limit,select:sel}),
+  (prisma as any).uploadedImage.findMany({where:quarantineWhere,
+   orderBy:{createdAt:'asc'},skip:quarantineSkip,take:limit,select:sel}),
   (prisma as any).uploadedImage.findMany({where:readyWhere,
    orderBy:{createdAt:'asc'},skip:readySkip,take:limit,select:sel}),
  ]).catch((e:any)=>{out.listFailed=true;
@@ -119,7 +139,10 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
   ...[...readyByStore.values()].flat()];
  out.scanned=candidates.length;
  const refText=new Map<string,string|null>();
- for(const row of candidates){
+ for(let i=0;i<candidates.length;i++){
+  const row=candidates[i];
+  if(Date.now()>deadline){out.deadlineExceeded=true;out.remaining=candidates.length-i;
+   console.error('[media-gc] deadline exceeded:',out.remaining,'candidate(s) not reached');break}
   if(row.status==='ready'){
    if(!refText.has(row.storeId)){
     try{refText.set(row.storeId,await storeReferenceText(row.storeId))}

@@ -1,3 +1,4 @@
+import {isBuyable,minPurchasablePrice} from '@/lib/catalog';
 // Featured-collection section: shared settings parsing + product selection.
 // Settings live in section.settings (Record<string,string>) so the existing
 // theme-save API schema accepts them with no migration.
@@ -30,14 +31,18 @@ export function parseFeaturedSettings(raw:any):FeaturedCollectionSettings{
 export function selectFeaturedProducts<T extends{price:number;stock:number;title:string;featured?:boolean;createdAt?:any}>(
  products:T[],settings:FeaturedCollectionSettings):T[]{
  let list=[...products];
- // Backorder/untracked products are still orderable at stock 0 (same rule
- // as product card) — hideSoldOut must not hide what checkout would sell.
- if(settings.hideSoldOut)list=list.filter(p=>p.stock>0||(p as any).trackStock===false||String((p as any).backorder||'').startsWith('allow'));
+ // dec28-next34: hideSoldOut/price-sort used product.stock + base price,
+ // so variant-only items (stock 0, variants in stock), digital/membership
+ // and live preorders vanished from the home section while shop/search
+ // sold them, and "Qeemat kam se zyada" ordered by a base price nobody
+ // pays (card shows cheapest purchasable variant). Same truth as catalog:
+ // isBuyable + minPurchasablePrice (backorder/untracked included).
+ if(settings.hideSoldOut)list=list.filter(p=>isBuyable(p));
  const time=(p:T)=>p.createdAt?new Date(p.createdAt).getTime():0;
  switch(settings.sort){
   case 'oldest':list.sort((a,b)=>time(a)-time(b));break;
-  case 'price-asc':list.sort((a,b)=>a.price-b.price);break;
-  case 'price-desc':list.sort((a,b)=>b.price-a.price);break;
+  case 'price-asc':list.sort((a,b)=>minPurchasablePrice(a)-minPurchasablePrice(b));break;
+  case 'price-desc':list.sort((a,b)=>minPurchasablePrice(b)-minPurchasablePrice(a));break;
   case 'title':list.sort((a,b)=>a.title.localeCompare(b.title));break;
   case 'featured-first':list.sort((a,b)=>Number(!!b.featured)-Number(!!a.featured)||time(b)-time(a));break;
   default:list.sort((a,b)=>time(b)-time(a));

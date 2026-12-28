@@ -8,7 +8,6 @@ import {humanError} from '@/lib/human-status';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useConfirm } from './modal-drawer';
-import { toast } from './toast';
 import { money } from '@/lib/utils';
 
 export type AbandonedRow = {
@@ -23,6 +22,8 @@ export default function AbandonedActions({ slug, carts, currency, installed, wai
   const router = useRouter();
   const confirm = useConfirm();
   const [busy, setBusy] = useState('');
+  // Result sits in the row tapped (or by Send-all), never toast-only far away.
+  const [result, setResult] = useState<{key:string;text:string;error?:boolean}|null>(null);
   if (!carts.length) return null;
 
   async function act(body: Record<string, unknown>, label: string) {
@@ -42,19 +43,19 @@ export default function AbandonedActions({ slug, carts, currency, installed, wai
       description: 'It leaves the waiting list and no recovery email will be sent for it.',
       confirmLabel: 'Dismiss', cancelLabel: 'Keep it',
     }))) return;
-    setBusy(label);
+    setBusy(label); setResult(null);
     try {
       const r = await fetch(`/api/dashboard/${slug}/abandoned-cart`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { toast.error(humanError({status:r.status,server:d.error,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})); return; }
+      if (!r.ok) { setResult({key:label,error:true,text:humanError({status:r.status,server:d.error,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})}); return; }
       const m = d.dev ? 'No mail is connected yet — nothing was actually sent. Connect mail in Settings → Integrations first.'
         : body.action === 'sendAll' ? `Recovery emails sent: ${d.sent}${d.failed ? `, failed: ${d.failed}` : ''}`
         : body.action === 'dismiss' ? 'Cart dismissed.' : 'Recovery email sent.';
-      (d.dev ? toast.warning : toast.success)(m);
+      setResult({key:label,text:m,error:!!d.dev});
       router.refresh();
-    } catch { toast.error('Network error — nothing was sent or changed.'); }
+    } catch { setResult({key:label,error:true,text:'Network error — nothing was sent or changed.'}); }
     finally { setBusy(''); }
   }
 
@@ -70,6 +71,8 @@ export default function AbandonedActions({ slug, carts, currency, installed, wai
             <Link className="btn secondary small" style={{ minHeight: 44 }} href={`/dashboard/${slug}/apps`}>Open Apps</Link>{' '}to send recovery emails.</p>
         : <>
           <p className="muted" style={{ fontSize: 12.5, margin: '10px 0 0' }}>Showing the latest {carts.length} here — the full list is in Apps.</p>
+          {result && result.key!=='all' && !carts.some((c)=>result.key===c.id||result.key===`d-${c.id}`) &&
+            <p className={result.error?'error':'muted'} role={result.error?'alert':'status'} style={{margin:'10px 0 0',overflowWrap:'anywhere'}}>{result.text}</p>}
           <table style={{ marginTop: 6, tableLayout: 'fixed', width: '100%' }}><tbody>
             {carts.map((c) => (
               <tr key={c.id}>
@@ -83,8 +86,11 @@ export default function AbandonedActions({ slug, carts, currency, installed, wai
                     onClick={() => act({ action: 'send', id: c.id, force: !!c.emailedAt }, c.id)}>
                     {busy === c.id ? 'Sending…' : c.emailedAt ? 'Resend recovery' : 'Send recovery'}</button>
                   <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy}
-                    onClick={() => act({ action: 'dismiss', id: c.id }, `d-${c.id}`)}>Dismiss</button>
-                </div></td>
+                    onClick={() => act({ action: 'dismiss', id: c.id }, `d-${c.id}`)}>{busy === `d-${c.id}` ? 'Dismissing…' : 'Dismiss'}</button>
+                </div>
+                {result && (result.key===c.id||result.key===`d-${c.id}`) &&
+                  <p className={result.error?'error':'muted'} role={result.error?'alert':'status'} style={{margin:'8px 0 0',overflowWrap:'anywhere'}}>{result.text}</p>}
+                </td>
               </tr>
             ))}
           </tbody></table>
@@ -94,6 +100,8 @@ export default function AbandonedActions({ slug, carts, currency, installed, wai
               {busy === 'all' ? 'Sending…' : `Send recovery to all ${waiting} waiting`}</button>}
             <Link className="btn secondary small" style={{ minHeight: 44 }} href={`/dashboard/${slug}/apps`}>All abandoned carts</Link>
           </div>
+          {result?.key==='all' &&
+            <p className={result.error?'error':'muted'} role={result.error?'alert':'status'} style={{margin:'10px 0 0',overflowWrap:'anywhere'}}>{result.text}</p>}
         </>}
     </div>
   );

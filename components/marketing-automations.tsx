@@ -50,8 +50,6 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
   return <section className="card" style={{ marginTop: 20 }} aria-label="Automations">
     <h3 style={{ marginTop: 0 }}>Automations</h3>
     <p className="muted">Flows run on a daily sweep (and when you tap Run now). One marketing email per person per day, unsubscribed people are never emailed.</p>
-    {msg && <div className="success" role="status">{msg}</div>}
-    {err && <div className="error" role="alert">{err}</div>}
     {FLOW_DEFS.map(def => {
       const f = cfg[def.key];
       const isDays = def.key === 'winback';
@@ -87,6 +85,8 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
     <input id="flow-password" className="input" type="password" autoComplete="current-password"
       value={password} onChange={e => setPassword(e.target.value)}
       placeholder="Confirm with your password" />
+    {msg && <div className="success" role="status" style={{marginTop:14}}>{msg}</div>}
+    {err && <div className="error" role="alert" style={{marginTop:14}}>{err}</div>}
     <div className="row" style={{ gap: 12, marginTop: 8, flexWrap: 'wrap' }}>
       <button className="btn" style={{minHeight:48}} disabled={!!busy || !dirty || !password || !!problem}
         title={!password ? 'Enter your password above first' : !dirty ? 'Nothing to save' : undefined}

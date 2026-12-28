@@ -7,6 +7,7 @@ import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
 import {encryptCredentials,decryptCredentials} from './payment-connections';
 import {isPrivateIp} from './private-ip';
+import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 
 export const WEBHOOK_EVENTS=['order.created','order.updated','order.refunded','return.requested','return.updated','refund.created','refund.paid','product.created','product.updated','product.deleted','customer.created','webhook.test'] as const;
 export const generateWebhookSecret=()=>'whsec_'+randomBytes(24).toString('base64url');
@@ -32,9 +33,7 @@ export function webhookUrlError(raw:unknown):string{
  // Full loopback set (next26/27 sibling): 127/8, *.localhost, 0.0.0.0/8
  // and :: were accepted at create and only failed at delivery as a
  // misleading PRIVATE_HOST; x.localhost. also dodged the .local check.
- const local=host==='localhost'||host.endsWith('.localhost')
-  ||/^127\.\d+\.\d+\.\d+$/.test(host)||/^0\.\d+\.\d+\.\d+$/.test(host)
-  ||host==='::1'||host==='::';
+ const local=isLoopbackHost(host);
  if(local&&process.env.NODE_ENV==='production')return 'Webhook URL must be a public address.';
  if(u.protocol==='http:'&&!(local&&process.env.NODE_ENV!=='production'))return 'Webhook URL must use https://.';
  if(u.protocol!=='https:'&&u.protocol!=='http:')return 'Webhook URL must use https://.';
@@ -147,7 +146,7 @@ async function attempt(delivery:any,sub:any):Promise<boolean|'error'>{
 // bearer/otp/securedKey/hashKey/salt/passphrase/databaseUrl rode into
 // seller webhook payloads while the settings payload stripped them.
 // Depth-capped + proto keys dropped, same as the settings walker.
-const SECRET_KEY=/(token|secret|password|passwd|passphrase|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
+const SECRET_KEY=/(^key$|token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
 function stripSecretKeys(v:any,depth=0):any{
  if(Array.isArray(v))return depth>=12?null:v.map(x=>stripSecretKeys(x,depth+1));
  if(v&&typeof v==='object'&&!(v instanceof Date)){

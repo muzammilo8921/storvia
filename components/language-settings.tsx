@@ -42,7 +42,6 @@ export function LanguageSettings({ slug, initial }:
     setBusy(false);
   }
   return <section className="card" style={{ marginTop: 20 }}>
-    {msg && <div className="success" role="status">{msg}</div>}
     {LOCALES.map(l => (
       <label key={l} style={{ display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer', marginTop: 12, minHeight: 44 }}>
         <input type="checkbox" checked={languages.includes(l)} style={{ width: 20, height: 20 }}
@@ -52,6 +51,7 @@ export function LanguageSettings({ slug, initial }:
         {l === 'ur-Latn' && <span className="muted">Urdu in English letters — checkout, COD, tracking, returns</span>}
       </label>
     ))}
+    {msg && <div className="success" role="status" style={{marginTop:12}}>{msg}</div>}
     {err && <p role="alert" style={{margin:'8px 0 0',color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{err}</p>}
     <div style={{ marginTop: 16, maxWidth: 320 }}>
       <label htmlFor="lang-default">Default language</label>

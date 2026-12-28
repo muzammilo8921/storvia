@@ -20,7 +20,7 @@ export function NotificationsCenter({ slug }: { slug: string }) {
   const [filter, setFilter] = useState('');
   const [email, setEmail] = useState('');
   const [reason, setReason] = useState('manual');
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState<{zone:string;text:string;err?:boolean}|null>(null);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(1); const [per, setPer] = useState(25);
   const [snap, setSnap] = useState('');
@@ -33,30 +33,34 @@ export function NotificationsCenter({ slug }: { slug: string }) {
       const d = await r.json().catch(() => null);
       if (r.ok && d) { setData(d);
         if (!snapInit.current) { snapInit.current = true; setSnap(JSON.stringify(d.messaging)); } }
-      else setMsg(humanError({ status: r.status, server: d?.error, action: 'Load', dataSafe: 'Nothing was changed.' }));
-    } catch { setMsg(NETWORK_ERROR('Load')); }
+      else setMsg({zone:'load',err:true,text:humanError({ status: r.status, server: d?.error, action: 'Load', dataSafe: 'Nothing was changed.' })});
+    } catch { setMsg({zone:'load',err:true,text:NETWORK_ERROR('Load')}); }
   };
   useEffect(() => { load('', 1, 25); /* eslint-disable-next-line */ }, []);
-  const post = async (body: any, okMsg: string) => {
+  // Result in the card tapped (suppression vs preferences), not at the
+  // very top above the send log — far from every button here.
+  const post = async (body: any, okMsg: string, zone: string) => {
     if (busy) return null;
-    setBusy(true); setMsg('');
+    setBusy(true); setMsg(null);
     try {
       const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => null);
-      if (!r.ok) { setMsg(humanError({ status: r.status, server: d?.error, action: 'Save', dataSafe: 'Your saved notification settings are unchanged.' })); return null; }
+      if (!r.ok) { setMsg({zone,err:true,text:humanError({ status: r.status, server: d?.error, action: 'Save', dataSafe: 'Your saved notification settings are unchanged.' })}); return null; }
       if (body.action === 'messaging') setSnap(JSON.stringify(body.action ? { smsOrderUpdates: body.smsOrderUpdates, whatsappOrderUpdates: body.whatsappOrderUpdates, whatsappCodConfirm: body.whatsappCodConfirm, senderId: String(body.senderId||'').trim() } : body));
-      setMsg(d?.message || okMsg); await load(); return d;
-    } catch { setMsg(NETWORK_ERROR('Save')); return null; }
+      setMsg({zone,text:d?.message || okMsg}); await load(); return d;
+    } catch { setMsg({zone,err:true,text:NETWORK_ERROR('Save')}); return null; }
     finally { setBusy(false); }
   };
   const m = data?.messaging;
   const dirty = !!m && snap !== '' && JSON.stringify(m) !== snap;
-  useUnsavedGuard(dirty, 'notification preferences');
-  if (!data) return msg ? <div className="card" style={{marginTop:18}}><div className="error" role="alert">{msg}</div><button className="btn secondary" style={{minHeight:48,marginTop:10}} onClick={()=>{setMsg('');load('',1,25);}}>Try again</button></div> : <p className="muted">Loading send log…</p>;
+  useUnsavedGuard(dirty || !!email.trim(), 'notification preferences / typed suppression email');
+  if (!data) return msg ? <div className="card" style={{marginTop:18}}><div className="error" role="alert">{msg.text}</div><button className="btn secondary" style={{minHeight:48,marginTop:10}} onClick={()=>{setMsg(null);load('',1,25);}}>Try again</button></div> : <p className="muted">Loading send log…</p>;
   const setM = (patch: any) => setData({ ...data, messaging: { ...m, ...patch } });
 
+  const zoneMsg=(zone:string)=>msg&&msg.zone===zone
+    ?<p className={msg.err?'error':'success'} role={msg.err?'alert':'status'} style={{margin:'12px 0 0'}}>{msg.text}</p>:null;
   return <div style={{ display: 'grid', gap: 18, marginTop: 18 }}>
-    {msg && <p role="status">{msg}</p>}
+    {zoneMsg('load')}
 
     <section className="card" style={{ padding: 18 }}>
       <h3 style={{ marginTop: 0 }}>Email send log</h3>
@@ -93,10 +97,11 @@ export function NotificationsCenter({ slug }: { slug: string }) {
         <input className="input" type="email" aria-label="Email to suppress" autoComplete="off" placeholder="email@example.com" value={email}
           onChange={e => setEmail(e.target.value)} style={{ flex: '1 1 220px', minHeight: 48, fontSize: 16 }} />
         <button className="btn" style={{minHeight:48}} disabled={busy || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())}
-          onClick={async () => { if (!(await confirm({ title: `Stop marketing email to ${email.trim()}?`, description: 'They get no marketing email again until you remove them below. Order emails still go through.', confirmLabel: 'Suppress', cancelLabel: 'Keep emailing' }))) return; if (await post({ action: 'suppress', email: email.trim(), reason }, 'Added to suppression list.')) setEmail(''); }}>
+          onClick={async () => { if (!(await confirm({ title: `Stop marketing email to ${email.trim()}?`, description: 'They get no marketing email again until you remove them below. Order emails still go through.', confirmLabel: 'Suppress', cancelLabel: 'Keep emailing' }))) return; if (await post({ action: 'suppress', email: email.trim(), reason }, 'Added to suppression list.', 'suppress')) setEmail(''); }}>
           Suppress</button>
       </div>
       {!!email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && <p role="alert" style={{color:'#b91c1c',fontWeight:650}}>That email looks incomplete — check it before suppressing, or the wrong person stays blocked.</p>}
+      {zoneMsg('suppress')}
       {(data.suppressionTotal ?? data.suppressions.length) > data.suppressions.length &&
         <p className="muted" role="status">Showing latest {data.suppressions.length} of {data.suppressionTotal} suppressed addresses.</p>}
       {data.suppressions.length === 0 ? <p className="muted">Nobody suppressed yet.</p> :
@@ -105,7 +110,7 @@ export function NotificationsCenter({ slug }: { slug: string }) {
           <td>{new Date(s.createdAt).toLocaleDateString()}</td>
           <td>{s.reason === 'manual'
             ? <button className="btn small" style={{minHeight:44}} disabled={busy}
-              onClick={async () => { if (await confirm({ title: `Email ${s.email} again?`, description: 'Marketing email can go to them again from the next send.', confirmLabel: 'Remove from list', cancelLabel: 'Keep suppressed' })) post({ action: 'unsuppress', email: s.email }, 'Removed from suppression list.'); }}>Remove</button>
+              onClick={async () => { if (await confirm({ title: `Email ${s.email} again?`, description: 'Marketing email can go to them again from the next send.', confirmLabel: 'Remove from list', cancelLabel: 'Keep suppressed' })) post({ action: 'unsuppress', email: s.email }, 'Removed from suppression list.', 'suppress'); }}>Remove</button>
             : <span className="muted" style={{ fontSize: 12 }}>{s.reason === 'unsubscribe' ? 'Clears on re-subscribe + confirm' : 'Cannot be removed'}</span>}</td>
         </tr>)}</tbody></table>}
     </section>
@@ -126,9 +131,10 @@ export function NotificationsCenter({ slug }: { slug: string }) {
         <input id="nc-sender" className="input" maxLength={20} value={m.senderId} placeholder="e.g. MYSTORE"
           onChange={e => setM({ senderId: e.target.value })} />
       </div>
+      {zoneMsg('prefs')}
       <div className="row" style={{ marginTop: 16, gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
         <button className="btn" disabled={busy || !dirty}
-          onClick={() => post({ action: 'messaging', ...m }, 'Preferences saved. Nothing will send until a provider is connected.')}>
+          onClick={() => post({ action: 'messaging', ...m }, 'Nothing will send until a provider is connected.', 'prefs')}>
           {busy ? 'Saving…' : 'Save preferences'}</button>
         <SaveStatus dirty={dirty} busy={busy} />
       </div>

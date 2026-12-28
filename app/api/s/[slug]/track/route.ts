@@ -7,7 +7,7 @@ import { trustedClientIp } from '@/lib/auth-edge';
 import { getStore } from '@/lib/store';
 import { orderNumberCandidates, toTrackedOrder } from '@/lib/order-tracking';
 import {jsonRoute} from '@/lib/api-error';
-import { COURIERS, courierLabel } from '@/lib/notifications-center';
+import { COURIERS, courierLabel, safeTrackingUrl } from '@/lib/notifications-center';
 import { returnSettingsFromStore } from '@/lib/returns';
 
 // Order tracking: order number + checkout email OR mobile prove ownership
@@ -68,9 +68,10 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const courier = booking ? {
     label: courierLabel(String(booking.courier || 'other')),
     trackingNumber: String(booking.trackingNumber || '').slice(0, 100),
-    trackingUrl: /^https:\/\/[^\s]+$/.test(String(booking.trackingUrl || '').trim())
-      ? String(booking.trackingUrl).trim().slice(0, 500)
-      : (COURIERS.find(c => c.key === booking.courier)?.trackingPage || ''),
+    // Stored rows re-filtered: loopback/userinfo tracking links fall
+    // back to the courier's own tracking page.
+    trackingUrl: safeTrackingUrl(String(booking.trackingUrl || '').trim().slice(0, 500))
+      || (COURIERS.find(c => c.key === booking.courier)?.trackingPage || ''),
     status: String(booking.status || 'booked'),
   } : null;
   // Variant titles per ordered product, for a real same-product exchange

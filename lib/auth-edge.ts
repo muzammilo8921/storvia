@@ -109,7 +109,9 @@ function trustedProto(headers:Headers):string|null{
  return p==='https'||p==='http'?p:null;
 }
 function normalizeHost(host:string,scheme:string|null):string{
- const h=host.trim().toLowerCase();
+ // Trailing dot is the same host (example.com. == example.com): strip
+ // it (before any :port) so Origin/Host identity compares canonically.
+ const h=host.trim().toLowerCase().replace(/\.(?=:\d+$|$)/,'');
  if(scheme==='https'&&h.endsWith(':443'))return h.slice(0,-4);
  if(scheme==='http'&&h.endsWith(':80'))return h.slice(0,-3);
  return h;

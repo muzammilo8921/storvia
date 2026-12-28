@@ -33,6 +33,7 @@ export function CollectionsCrud({ slug, items, products }: {
   const [editing, setEditing] = useState<CollectionLike | null>(null);
   const [show, setShow] = useState(false);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
+  const [rowResult, setRowResult] = useState<{id:string;ok:boolean;text:string}|null>(null);
   const [filter, setFilter] = useState({ q: '', sort: 'newest', only: 'all' });
   const [pq, setPq] = useState('');
   const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(20);
@@ -117,13 +118,14 @@ export function CollectionsCrud({ slug, items, products }: {
     } finally { setBusy(''); }
   }
   async function duplicate(c: CollectionLike) {
-    setBusy(`dup-${c.id}`); setErr('');
+    setBusy(`dup-${c.id}`); setErr(''); setRowResult(null);
     try {
       await call(`/api/dashboard/${slug}/collections`, 'POST',
         { title: `${c.title} copy`.slice(0, 120), description: c.description || '', image: c.image || '' });
-      toast.success(`“${c.title}” duplicated (products stay in the original — assign them by editing the copy).`);
+      // Result in the row tapped, said once — was toast-only, far from the row.
+      setRowResult({id:c.id, ok:true, text:`“${c.title}” duplicated (products stay in the original — assign them by editing the copy).`});
       router.refresh();
-    } catch (ex: any) { toast.error(ex.message); } finally { setBusy(''); }
+    } catch (ex: any) { setRowResult({id:c.id, ok:false, text:ex.message}); } finally { setBusy(''); }
   }
   async function del(c: CollectionLike) {
     const n = productCountOf(c);
@@ -133,9 +135,10 @@ export function CollectionsCrud({ slug, items, products }: {
         + (openDirty ? ' Your unsaved edits to it in the open form will be discarded.' : '') });
     if (!ok) return;
     if (show && editing?.id === c.id) { setShow(false); setEditing(null); }
-    setBusy(`del-${c.id}`); setErr('');
-    try { await call(`/api/dashboard/${slug}/collections/${c.id}`, 'DELETE'); toast.success(`“${c.title}” deleted.`); router.refresh(); }
-    catch (ex: any) { toast.error(ex.message); } finally { setBusy(''); }
+    setBusy(`del-${c.id}`); setErr(''); setRowResult(null);
+    try { await call(`/api/dashboard/${slug}/collections/${c.id}`, 'DELETE');
+      setRowResult({id:c.id, ok:true, text:`“${c.title}” deleted.`}); router.refresh(); }
+    catch (ex: any) { setRowResult({id:c.id, ok:false, text:ex.message}); } finally { setBusy(''); }
   }
   const toggleProduct = (id: string) => setForm((f) => ({
     ...f, productIds: f.productIds.includes(id) ? f.productIds.filter((x) => x !== id) : [...f.productIds, id],
@@ -241,6 +244,8 @@ export function CollectionsCrud({ slug, items, products }: {
       </div>
     </form>}
 
+    {rowResult && !pageRows.some(c => c.id === rowResult.id) &&
+      <div className={rowResult.ok ? 'success' : 'error'} role={rowResult.ok ? 'status' : 'alert'} style={{ marginBottom: 14 }}>{rowResult.text}</div>}
     <div className="card" style={{ padding: 8, overflowX:'visible' }}>
       {visible.length === 0
         ? <EmptyState compact bare kind="collections" filtered={items.length > 0}  />
@@ -255,7 +260,10 @@ export function CollectionsCrud({ slug, items, products }: {
               <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy} aria-label={`Edit ${c.title}`} onClick={() => open(c)}>Edit</button>
               <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy} aria-label={`Duplicate ${c.title}`} onClick={() => duplicate(c)}>{busy === `dup-${c.id}` ? 'Duplicating…' : 'Duplicate'}</button>
               <button className="btn danger small" style={{ minHeight: 44 }} disabled={!!busy} aria-label={`Delete ${c.title}`} onClick={() => del(c)}>{busy === `del-${c.id}` ? 'Deleting…' : 'Delete'}</button>
-            </div></td></tr>)}</tbody></table>}
+            </div>
+            {rowResult && rowResult.id === c.id &&
+              <p role={rowResult.ok ? 'status' : 'alert'} style={{ margin:'8px 0 0', fontSize:13, fontWeight:650, ...(rowResult.ok ? {} : {color:'#b91c1c'}) }}>{rowResult.text}</p>}
+            </td></tr>)}</tbody></table>}
     </div>
     <PanelPagination page={curPage} perPage={perPage} total={visible.length} label="Collections pages"
       onSelect={(pg, per) => { setPerPage(per); setPage(pg); }} />

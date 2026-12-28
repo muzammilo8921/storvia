@@ -51,6 +51,12 @@ const ROMAN = /\b(nahi|karein|chahiye|likhein|khaali|baghair|ho gaya|ho gayi|mil
 export function shopperError(raw: unknown, fallback: string): string {
   const s = String(raw ?? '').trim();
   if (!s) return fallback;
+  const maxItemM = s.match(/maximum (\d+) of any one item/i);
+  if (maxItemM) return `Is store par ek cheez zyada se zyada ${maxItemM[1]} ho sakti hai — cart mein quantity kam karke dobara try karein. Order nahi hua, paisay nahi katay.`;
+  const maxItemsM = s.match(/maximum (\d+) items per order/i);
+  if (maxItemsM) return `Is store par ek order mein zyada se zyada ${maxItemsM[1]} cheezein ho sakti hain — cart mein kuch kam karke dobara try karein. Order nahi hua, paisay nahi katay.`;
+  const minM = s.match(/minimum order is ([0-9][0-9,.]*)/i);
+  if (minM) return `Is store par kam se kam Rs ${Number(minM[1].replace(/,/g, '')).toLocaleString()} ka order hota hai — kuch aur cheezein add karke dobara try karein. Order nahi hua, paisay nahi katay.`;
   for (const [re, roman] of RULES) if (re.test(s)) return roman;
   if (ROMAN.test(s)) return s;
   return fallback;

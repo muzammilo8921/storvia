@@ -20,6 +20,8 @@ import {marketForCountry,methodAvailability,toMarketMinor,minorToMajor,countryNa
 import {useLocale} from './language-toggle';
 import {shopperError} from '@/lib/shopper-error';
 import {optionsForProduct,optionValuesFor,valueState,findVariant,isPurchasable,purchasableCap,defaultVariant,featuredImage} from '@/lib/product-options';
+import {bundleCap} from '@/lib/catalog';
+import {romanIntervalLabel} from '@/lib/product-types';
 export type CartItem={productId:string;variantId?:string;sellingPlanId?:string;planLabel?:string;kind?:string;title:string;variant:string;price:number;image:string;quantity:number;weightKg?:number;requiresShipping?:boolean;maxQuantity?:number;preorderBalance?:number;preorderReleaseAt?:string};
 export const cartKey=(slug:string)=>`storvia-cart-${slug}`;
 export function getCart(slug:string):CartItem[]{try{const a=JSON.parse(localStorage.getItem(cartKey(slug))||'[]');if(!Array.isArray(a))return[];return a.filter(i=>i&&typeof i.productId==='string'&&Number.isFinite(i.price)).map(i=>({...i,title:String(i.title||''),variant:String(i.variant||''),image:String(i.image||''),quantity:Math.min(99,Math.max(1,Math.floor(Number(i.quantity)||1))),maxQuantity:Number.isFinite(i.maxQuantity)&&i.maxQuantity>=1?Math.min(99,Math.floor(i.maxQuantity)):undefined,preorderBalance:Number.isFinite(i.preorderBalance)&&i.preorderBalance>0?i.preorderBalance:undefined,preorderReleaseAt:typeof i.preorderReleaseAt==='string'?i.preorderReleaseAt:undefined}))}catch{return[]}}
@@ -93,17 +95,23 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
  // an 83%-off sale. Balance travels on the cart line to checkout.
  const preorderBalance=isPreorder&&depositPct!=null
   ?Math.max(0,Math.round((basePrice-Math.round(basePrice*depositPct)/100)*100)/100):0;
- const compareAtRaw=variant?(variant.compareAt??(variants.length>1?null:product.compareAt)):product.compareAt;
- const compareAt=preorderBalance>0?null:compareAtRaw;
  const stock=variant?variant.stock:product.stock;
  // dec28-next26: virtual (digital/membership/live preorder) variants all
  // sell at stock 0 — variant buttons were disabled + "sold out", grouped
  // options struck through, and the stock line claimed backorder, while
  // the sticky bar (next25) already let the shopper pick any variant.
  const virtual=['digital','membership'].includes(kind)||!!isPreorder;
- const cap=virtual?99:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
- const buyable=virtual?true:(variant?isPurchasable(variant):stock>0);
- const backorder=!virtual&&buyable&&variant&&variant.trackStock!==false&&stock<=0;
+ // dec28-next34: bundle cap/buyable from components (server DTO), never
+ // the bundle's own stock — buy box said sold out / allowed 99 while
+ // cart+checkout used component stock.
+ const bc=bundleCap({...product,kind});
+ const cap=virtual?99:bc!==undefined?bc:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
+ const buyable=virtual?true:bc!==undefined?bc>0:(variant?isPurchasable(variant):stock>0);
+ const compareAtRaw=variant?(variant.compareAt??(variants.length>1?null:product.compareAt)):product.compareAt;
+ // Sold out = no sale to promise (strike + "% kam" on a dead bundle).
+ const compareAt=preorderBalance>0||!buyable?null:compareAtRaw;
+ const backorder=!virtual&&bc===undefined&&buyable&&variant&&variant.trackStock!==false&&stock<=0;
+ const variantSellable=(v:any)=>virtual||(bc!==undefined?bc>0:isPurchasable(v));
  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
  function choose(v:any,announce=true){
   if(!v)return;
@@ -129,10 +137,10 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   // Keep the other axes when that combination exists; otherwise jump to the
   // first purchasable variant carrying the chosen value.
   let match=findVariant(variants,options,next);
-  if(virtual&&match){setVariantMsg('');choose(match);return}
+  if((virtual||bc!==undefined)&&match){setVariantMsg('');choose(match);return}
   if(!match||!isPurchasable(match)){
     const carrying=variants.filter((v:any)=>optionValuesFor(v,options)[axis]===value);
-    const alt=carrying.find((v:any)=>isPurchasable(v))||carrying[0]||match;
+    const alt=carrying.find((v:any)=>variantSellable(v))||carrying[0]||match;
     // Never silently swap the shopper's combination: say what changed.
     if(alt&&alt!==match)setVariantMsg(`"${value}" is combination mein available nahi hai — "${alt.title}" select kar diya hai. Order se pehle check kar lein.`);
     else if(match&&!isPurchasable(match))setVariantMsg(`"${match.title}" sold out hai — doosra option chunein.`);
@@ -146,16 +154,21 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   const now=Date.now();if(now-addLock.current<700)return;addLock.current=now;
   const items=getCart(slug);
   const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||''));
-  const limit=Math.max(1,cap);
+  // dec28-next37: one-time + subscription lines of the SAME variant share
+  // one stock pool — each line capped at full stock let 5+5 through on
+  // stock 5, failing only in the checkout transaction.
+  const otherQty=virtual?0:items.filter(i=>i!==found&&i.productId===product.id&&(i.variantId||'')===variantId).reduce((a,i)=>a+i.quantity,0);
+  const limit=Math.max(0,Math.min(cap,cap-otherQty))||0;
   const before=found?found.quantity:0;
-  if(found){found.quantity=Math.min(limit,found.quantity+qty);found.maxQuantity=limit;found.price=price;found.preorderBalance=preorderBalance||undefined;found.preorderReleaseAt=isPreorder?String(preorderAt):undefined}
-  else items.push({productId:product.id,variantId:variantId||undefined,sellingPlanId:planId||undefined,planLabel:plan?`Har ${plan.intervalCount} ${plan.interval} baad subscription${plan.trialDays?` · ${plan.trialDays} din free trial`:''}`:undefined,kind,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),maxQuantity:limit,preorderBalance:preorderBalance||undefined,preorderReleaseAt:isPreorder?String(preorderAt):undefined,weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
+  if(found){found.quantity=Math.max(found.quantity,Math.min(limit,found.quantity+qty));found.maxQuantity=Math.max(found.quantity,limit);found.price=price;found.planLabel=plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined;found.preorderBalance=preorderBalance||undefined;found.preorderReleaseAt=isPreorder?String(preorderAt):undefined}
+  else if(limit>0)items.push({productId:product.id,variantId:variantId||undefined,sellingPlanId:planId||undefined,planLabel:plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined,kind,title:product.title,variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:Math.min(limit,qty),maxQuantity:limit,preorderBalance:preorderBalance||undefined,preorderReleaseAt:isPreorder?String(preorderAt):undefined,weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
   setCart(slug,items);
   const inCart=(items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||''))||{}).quantity||qty;
-  setMsg(before>=limit?`Cart mein pehle se hi zyada se zyada ${limit} hain — aur nahi daale gaye. Stock itna hi hai.`
+  setMsg(limit<=0?`Is cheez ka sara stock (${cap}) pehle hi cart mein hai — ek dafa wali aur subscription wali cheez ek hi stock se aati hai, aur nahi daali gayi.`
+    :before>=limit?`Cart mein pehle se hi zyada se zyada ${limit} hain — aur nahi daale gaye. Stock itna hi hai.`
     :before+qty>limit?`Sirf ${inCart-before} aur daale gaye — kul ${inCart}. Stock itna hi hai, is se zyada available nahi.`
     :t('addedToCart'));trackAddToCart({id:product.id,title:product.title,price,quantity:qty,currency});
-  if(goCheckout){const others=items.some(i=>!(i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||'')));
+  if(goCheckout&&limit>0){const others=items.some(i=>!(i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(planId||'')));
    if(others)try{sessionStorage.setItem(`storvia-buynow-note-${slug}`,String(Date.now()))}catch{}
    router.push(`/s/${slug}/${others?'cart':'checkout'}`)}
  }
@@ -164,7 +177,7 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
   {grouped?options.map(axis=><div key={axis.name} style={{marginBottom:12}}>
     <label>{axis.name==='Variant'?'Option chunein':axis.name}{selection[axis.name]?`: ${selection[axis.name]}`:''}</label>
     <div className="row" style={{flexWrap:'wrap',gap:8}}>{axis.values.map(ov=>{
-     const state=virtual?'available':valueState(variants,options,selection,axis.name,ov.value);
+     const state=virtual||bc!==undefined?(buyable?'available':'soldout'):valueState(variants,options,selection,axis.name,ov.value);
      const selected=selection[axis.name]===ov.value;
      const swatch=ov.color||ov.image;
      return <button key={ov.value} type="button" disabled={state==='unavailable'}
@@ -182,9 +195,9 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
       {ov.value}{state==='soldout'?` — ${t('soldOut')}`:''}</button>})}</div>
    </div>)
   :realVariants&&<><label>{t('variant')}</label><div className="row" style={{flexWrap:'wrap',gap:8}}>{variants.map((v:any)=>
-   <button key={v.id} type="button" disabled={!virtual&&!isPurchasable(v)} aria-pressed={v.id===variantId}
+   <button key={v.id} type="button" disabled={!variantSellable(v)} aria-pressed={v.id===variantId}
     className={v.id===variantId?'btn small':'btn secondary small'}
-    style={{minHeight:52,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!virtual&&!isPurchasable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>{setVariantMsg('');choose(v)}}>{v.title}{new Set(variants.map((x:any)=>x.price)).size>1?` · ${fmt(v.price)}`:''}{!virtual&&!isPurchasable(v)?` — ${t('soldOut')}`:!virtual&&isPurchasable(v)&&v.trackStock!==false&&!String(v.backorder||'').startsWith('allow')&&v.stock>0&&v.stock<=5?` · sirf ${v.stock} bache`:''}</button>)}</div></>}
+    style={{minHeight:52,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'start',...(!variantSellable(v)?{opacity:.45,textDecoration:'line-through',cursor:'not-allowed'}:{})}} onClick={()=>{setVariantMsg('');choose(v)}}>{v.title}{new Set(variants.map((x:any)=>x.price)).size>1?` · ${fmt(v.price)}`:''}{!variantSellable(v)?` — ${t('soldOut')}`:bc===undefined&&!virtual&&isPurchasable(v)&&v.trackStock!==false&&!String(v.backorder||'').startsWith('allow')&&v.stock>0&&v.stock<=5?` · sirf ${v.stock} bache`:''}</button>)}</div></>}
   {variantMsg&&<p role="status" style={{margin:'10px 0 0',fontSize:14,color:'#b45309',fontWeight:600}}>{variantMsg}</p>}
   {(kind!=='physical'||isPreorder||typeInfo?.memberOnly)&&<p className="row" style={{gap:6,flexWrap:'wrap',marginTop:14}}>
    {kind==='digital'&&<span className="pill">Foran download (instant)</span>}
@@ -201,14 +214,14 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
     <span>Ek baar khareedein · {fmt(basePrice)}</span></label>
    {plans.map((pl:any)=><label key={pl.id} className="row" style={{gap:8,alignItems:'center',minHeight:52,cursor:'pointer'}}>
     <input type="radio" name="buytype" checked={planId===pl.id} onChange={()=>setPlanId(pl.id)}/>
-    <span>Har {pl.intervalCount} {pl.interval} baad khud order (subscription) · {fmt(Math.round(basePrice*(1-Math.min(90,pl.discountPercent||0)/100)*100)/100)}
-     {pl.discountPercent?` (−${pl.discountPercent}%)`:''}{pl.trialDays?` · ${pl.trialDays} din free trial`:''}
+    <span>Subscription — {romanIntervalLabel(pl.interval,pl.intervalCount)} khud order · {pl.trialDays?<>aaj <b>Rs 0</b> (pehle {pl.trialDays} din muft trial), phir {fmt(Math.round(basePrice*(1-Math.min(90,pl.discountPercent||0)/100)*100)/100)} {romanIntervalLabel(pl.interval,pl.intervalCount)}</>:fmt(Math.round(basePrice*(1-Math.min(90,pl.discountPercent||0)/100)*100)/100)}
+     {pl.discountPercent?` (−${pl.discountPercent}%)`:''}
      <span className="muted" style={{display:'block',fontSize:13}}>Har dafa naya order banta hai jis ki payment aap karte hain. Kabhi bhi rok ya cancel kar sakte hain.</span></span></label>)}
   </div>}
   {<p role="status" style={{margin:'14px 0 0',fontSize:15}}>
    {realVariants&&<><span className="muted">Chuna hua:</span> <b style={{overflowWrap:'anywhere'}}>{variant?.title}</b> · </>}
    {(realVariants||compareAt>price||qty>1||preorderBalance>0)&&<><b>{fmt(price)}</b>{compareAt>price&&<> <s className="muted">{fmt(compareAt)}</s></>}
-   {qty>1&&<> · {qty} × {fmt(price)} = <b>{fmt(price*qty)}</b></>}{' · '}</>}{!buyable?<span style={{color:'#b91c1c',fontWeight:700}}>{t('soldOut')} — doosra option chunein</span>
+   {qty>1&&<> · {qty} × {fmt(price)} = <b>{fmt(price*qty)}</b></>}{' · '}</>}{!buyable?<span style={{color:'#b91c1c',fontWeight:700}}>{bc!==undefined?'Bundle ka stock khatam hai':`${t('soldOut')} — doosra option chunein`}</span>
     :backorder?<span style={{color:'#b45309',fontWeight:700}}>Stock khatam hai, backorder par milega — delivery mein waqt lagega</span>
     :cap>0&&cap<=5&&!virtual?<span style={{color:'#b45309',fontWeight:700}}>Sirf {cap} bache hain</span>
     :<span style={{color:'#15803d',fontWeight:700}}>{kind==='digital'?'Foran download milega':kind==='membership'?'Membership foran shuru hogi':isPreorder?'Pre-order hai — release par bheja jayega':'Stock mein hai'}</span>}
@@ -255,7 +268,7 @@ export function ReviewForm({slug,productId}:{slug:string;productId:string}){
   <button className="btn" disabled={busy} style={{marginTop:8,minHeight:52}}>{busy?'Bhej rahe hain…':'Review bhejein'}</button>
  </form>
 }
-export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug:string;currency:string;freeOver?:number;accent?:string;showCartNote?:boolean}){
+export function CartView({slug,currency,freeOver,accent,showCartNote=true,minOrderAmount=0}:{slug:string;currency:string;freeOver?:number;accent?:string;showCartNote?:boolean;minOrderAmount?:number}){
  const {t}=useLocale();
  const fmtAmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;const [items,setItems]=useState<CartItem[]>([]);const [notice,setNotice]=useState('');const [cartNote,setCartNoteState]=useState('');
  // Undo slots stack: removing a second item must not erase the first
@@ -274,7 +287,8 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
   const next=[...getCart(slug)];
   for(const {item,index} of entry.removed){
    const k=next.findIndex(n=>n.productId===item.productId&&(n.variantId||'')===(item.variantId||'')&&(n.sellingPlanId||'')===(item.sellingPlanId||''));
-   if(k>=0)next[k]={...next[k],quantity:Math.min(next[k].maxQuantity||item.maxQuantity||99,next[k].quantity+item.quantity)};
+   if(k>=0){const other=next.filter((n,j)=>j!==k&&n.productId===item.productId&&(n.variantId||'')===(item.variantId||'')).reduce((a,n)=>a+n.quantity,0);
+    next[k]={...next[k],quantity:Math.max(next[k].quantity,Math.min((next[k].maxQuantity||item.maxQuantity||99)-other,next[k].quantity+item.quantity))};}
    else next.splice(Math.min(index,next.length),0,item);}
   update(next);
   if(entry.note!==undefined&&!getCartNote(slug)){setCartNote(slug,entry.note);setCartNoteState(entry.note)}
@@ -304,6 +318,10 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
  useEffect(()=>{const g=(e:StorageEvent)=>{if(e.key===cartKey(slug))setItems(getCart(slug))};window.addEventListener('storage',g);return()=>window.removeEventListener('storage',g)},[slug]);
  function update(next:CartItem[]){setItems(next);setCart(slug,next)}
  const total=items.reduce((a,i)=>a+i.price*i.quantity,0);
+ // dec28-next38: steppers share one stock pool across plan lines —
+ // maxQuantity is the pool cap, other lines of the same variant eat it.
+ const effMaxOf=(i:CartItem)=>{const other=items.filter(n=>n!==i&&n.productId===i.productId&&(n.variantId||'')===(i.variantId||'')).reduce((a,n)=>a+n.quantity,0);
+  return Math.max(i.quantity,Math.min(i.maxQuantity||99,(i.maxQuantity||99)-other))};
  const undoBar=undos.length>0&&<div style={{display:'grid',gap:8,marginBottom:16}}>{undos.map(u=>
   <div key={u.id} role="status" className="row between" style={{gap:12,flexWrap:'wrap',background:'#111827',color:'#fff',borderRadius:14,padding:'10px 14px'}}>
    <span style={{overflowWrap:'anywhere'}}>{u.label} 9 second ke andar wapas la sakte hain.</span>
@@ -316,11 +334,11 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
    <div className="row"><Link href={`/s/${slug}/product/${i.productId}`} aria-label={i.title} style={{flex:'none',display:'block'}}>{i.image
      ?<img src={i.image} alt="" style={{width:64,height:64,objectFit:'cover',borderRadius:12,display:'block'}}/>
      :<span aria-hidden="true" style={{width:64,height:64,borderRadius:12,display:'grid',placeItems:'center',background:'rgba(132,204,22,.14)',fontSize:24}}>🛍</span>}</Link>
-   <div style={{minWidth:0,overflowWrap:'anywhere'}}><Link href={`/s/${slug}/product/${i.productId}`} style={{color:'inherit',textDecoration:'none',display:'inline-flex',alignItems:'center',minHeight:52}}><b>{i.title}</b></Link>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}{i.preorderBalance?<span style={{display:'block',color:'#b45309',fontWeight:600}}>Pre-order advance hai — baaki {fmtAmt(i.preorderBalance*i.quantity)} release par dene honge</span>:null}</div>{i.maxQuantity&&i.maxQuantity<99&&i.quantity>=i.maxQuantity&&<div role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>Sirf {i.maxQuantity} available hain — is se zyada nahi mil sakte.</div>}</div></div>
+   <div style={{minWidth:0,overflowWrap:'anywhere'}}><Link href={`/s/${slug}/product/${i.productId}`} style={{color:'inherit',textDecoration:'none',display:'inline-flex',alignItems:'center',minHeight:52}}><b>{i.title}</b></Link>{i.variant&&<div className="muted">{i.variant}</div>}{i.planLabel&&<div className="muted">{i.planLabel}</div>}<div className="muted">{fmtAmt(i.price)}{i.preorderBalance?<span style={{display:'block',color:'#b45309',fontWeight:600}}>Pre-order advance hai — baaki {fmtAmt(i.preorderBalance*i.quantity)} release par dene honge</span>:null}</div>{effMaxOf(i)<99&&i.quantity>=effMaxOf(i)&&<div role="status" style={{fontSize:13,color:'#b45309',fontWeight:600}}>Sirf {i.maxQuantity} available hain — is se zyada nahi mil sakte{items.some(n=>n!==i&&n.productId===i.productId&&(n.variantId||'')===(i.variantId||''))?' (subscription wali cheez bhi ek hi stock se aati hai)':''}.</div>}</div></div>
    <div className="row sv-cart-controls">
     <button className="btn secondary small" style={{minWidth:52,minHeight:52}} aria-label={i.quantity<=1?`${t('remove')} ${i.title}`:t('decreaseQuantity')} onClick={()=>{const a=[...items];if(a[idx].quantity<=1)removeWithUndo(items.filter((_,k)=>k!==idx),`"${i.title}" cart se hata diya.`);else{a[idx]={...a[idx],quantity:a[idx].quantity-1};update(a)}}}>-</button>
-    <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" inputMode="numeric" min={1} max={i.maxQuantity||99} value={qtyDraft[i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')]??i.quantity} style={{width:64,textAlign:'center',minHeight:52,fontSize:16}} onFocus={e=>e.target.select()} onChange={e=>{const k=i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'');const v=e.target.value.replace(/\D/g,'').slice(0,2);setQtyDraft(d=>({...d,[k]:v}));if(v){const a=[...items];a[idx]={...a[idx],quantity:Math.min(i.maxQuantity||99,Math.max(1,Number(v)))};update(a)}}} onBlur={()=>setQtyDraft(d=>{const n={...d};delete n[i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')];return n})}/>
-    <button className="btn secondary small" style={{minWidth:52,minHeight:52}} aria-label={t('increaseQuantity')} disabled={i.quantity>=(i.maxQuantity||99)} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(i.maxQuantity||99,a[idx].quantity+1)};update(a)}}>+</button>
+    <input aria-label={t('quantityOf',{title:i.title})} className="input" type="number" inputMode="numeric" min={1} max={effMaxOf(i)} value={qtyDraft[i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')]??i.quantity} style={{width:64,textAlign:'center',minHeight:52,fontSize:16}} onFocus={e=>e.target.select()} onChange={e=>{const k=i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'');const v=e.target.value.replace(/\D/g,'').slice(0,2);setQtyDraft(d=>({...d,[k]:v}));if(v){const a=[...items];a[idx]={...a[idx],quantity:Math.min(effMaxOf(i),Math.max(1,Number(v)))};update(a)}}} onBlur={()=>setQtyDraft(d=>{const n={...d};delete n[i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'')];return n})}/>
+    <button className="btn secondary small" style={{minWidth:52,minHeight:52}} aria-label={t('increaseQuantity')} disabled={i.quantity>=effMaxOf(i)} onClick={()=>{const a=[...items];a[idx]={...a[idx],quantity:Math.min(effMaxOf(i),a[idx].quantity+1)};update(a)}}>+</button>
     <b>{fmtAmt(i.price*i.quantity)}</b>
     <button className="btn secondary small sv-remove" style={{minHeight:52}} onClick={()=>removeWithUndo(items.filter((_,j)=>j!==idx),`"${i.title}" cart se hata diya.`)}>{t('remove')}</button>
    </div></div>)}
@@ -328,7 +346,7 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
   </div>
   <div className="card"><h3 style={{marginTop:0}}>{t('summary')}</h3>
    {freeOver!==undefined&&(items.some(i=>i.requiresShipping!==false)
-    ?<FreeShippingBar total={total} over={freeOver} currency={currency} accent={accent}/>
+    ?<FreeShippingBar total={total} over={freeOver} currency={currency} accent={accent} preDiscount/>
     :<p className="muted" role="status" style={{fontWeight:600}}>Is cart mein delivery wali cheez nahi hai — delivery charges nahi lagenge.</p>)}
    <p className="row between"><span>{t('items')}</span><b>{items.reduce((a,i)=>a+i.quantity,0)}</b></p>
    <p className="row between" style={{gap:12,flexWrap:'wrap'}}><span>{t('subtotal')}</span><b><bdi>{fmtAmt(total)}</bdi></b></p>
@@ -339,7 +357,8 @@ export function CartView({slug,currency,freeOver,accent,showCartNote=true}:{slug
    {items.some(i=>i.requiresShipping!==false)
     ?<p className="muted">Shipping checkout par add hogi — wahan kul rakam (total) saaf dikhegi, order se pehle.</p>
     :<p className="muted">Delivery charges nahi hain — checkout par yehi kul rakam hogi (koi code lagayein to kam ho sakti hai).</p>}
-   <Link className="btn sv-cart-checkout" href={`/s/${slug}/checkout`} style={{width:'100%',justifyContent:'center',minHeight:56,fontSize:16}}>{t('checkout')} · {fmtAmt(total)}</Link>
+   {minOrderAmount>0&&total<minOrderAmount&&<div className="error" role="alert" style={{marginBottom:12}}>Is store par kam se kam {fmtAmt(minOrderAmount)} ka order hota hai — abhi {fmtAmt(total)} hai, {fmtAmt(minOrderAmount-total)} ki aur cheezein add karein, phir checkout hoga. (Discount se pehle wali rakam ginni jati hai.)</div>}
+   <Link className="btn sv-cart-checkout" href={minOrderAmount>0&&total<minOrderAmount?`/s/${slug}/shop`:`/s/${slug}/checkout`} style={{width:'100%',justifyContent:'center',minHeight:56,fontSize:16}}>{minOrderAmount>0&&total<minOrderAmount?`Aur cheezein add karein — ${fmtAmt(minOrderAmount-total)} baaki hai`:`${t('checkout')} · ${fmtAmt(total)}`}</Link>
    <Link className="btn secondary" href={`/s/${slug}/shop`} style={{width:'100%',justifyContent:'center',marginTop:10,minHeight:52}}>{t('continueShopping')}</Link>
   </div>
  </div></div>
@@ -353,7 +372,7 @@ async function sha256Hex(s:string):Promise<string>{
   return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch{
   let h1=0x811c9dc5,h2=0x01000193;for(let i=0;i<s.length;i++){h1=Math.imul(h1^s.charCodeAt(i),0x01000193);h2=Math.imul(h2+s.charCodeAt(i),0x811c9dc5)}
   return ((h1>>>0).toString(16).padStart(8,'0')+(h2>>>0).toString(16).padStart(8,'0')).repeat(4)}}
-export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled,bankTransferEnabled=false,bankDetails='',codFee=0,codMinOrder=0,codMaxOrder=0,codInstructions='',abandonedApp,loyaltyApp,freeOver,accent,checkout,shippingSettings,markets}:{slug:string;currency:string;codEnabled:boolean;bankTransferEnabled?:boolean;bankDetails?:string;codFee?:number;codMinOrder?:number;codMaxOrder?:number;codInstructions?:string;abandonedApp?:boolean;loyaltyApp?:boolean;freeOver?:number;accent?:string;checkout?:any;shippingSettings?:any;markets?:any;prefill?:{name:string;email:string;phone:string;address:string;city:string};whatsappNumber?:string}){
+export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled,minOrderAmount=0,bankTransferEnabled=false,bankDetails='',codFee=0,codMinOrder=0,codMaxOrder=0,codInstructions='',abandonedApp,loyaltyApp,freeOver,accent,checkout,shippingSettings,markets}:{slug:string;currency:string;codEnabled:boolean;minOrderAmount?:number;bankTransferEnabled?:boolean;bankDetails?:string;codFee?:number;codMinOrder?:number;codMaxOrder?:number;codInstructions?:string;abandonedApp?:boolean;loyaltyApp?:boolean;freeOver?:number;accent?:string;checkout?:any;shippingSettings?:any;markets?:any;prefill?:{name:string;email:string;phone:string;address:string;city:string};whatsappNumber?:string}){
  const co={requirePhone:true,companyField:'hidden',showOrderNote:true,orderNoteRequired:false,orderNoteLabel:'Order note (optional)',allowDiscountCodes:true,allowGiftCards:true,termsRequired:false,termsText:'',marketingOptInEnabled:false,marketingOptInLabel:'',marketingOptInDefaultChecked:false,checkoutNotice:'',showCartNote:true,tipEnabled:false,tipLabel:'Add a tip',tipPresets:[5,10,15],allowCustomTip:true,giftMessageEnabled:false,giftWrapEnabled:false,giftWrapFee:0,...(checkout||{})};
  // Exact platform defaults (incl. already-saved settings) read Roman;
  // seller's own label wording is never rewritten.
@@ -512,6 +531,17 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
  const preorderBalanceTotal=(items??[]).reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0); // due at release, never in exactTotal
  const money=(n:number)=>/^(rs|pkr)$/i.test(String(displayCurrency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${displayCurrency} ${Number(n).toLocaleString(undefined,{maximumFractionDigits:2})}`;
  const codBlocked=isCodBlocked({pay:pay as any,subtotal:baseTotal,discount:appliedDisc?.discount||0,codMinOrder,codMaxOrder});
+ // dec28-next36: store minimum order lived only as an English server
+ // error after the whole form was filled ("Minimum order is X").
+ // Server checks the pre-discount subtotal — mirror exactly that.
+ const minOrderBlocked=minOrderAmount>0&&baseTotal<minOrderAmount;
+ // dec28-next37: seller max-per-item / max-items caps lived only as an
+ // English server error after the whole form (validateCheckoutSubmission).
+ const maxPerItem=Number(co.maxQuantityPerItem)||99;
+ const overPerItem=(items??[]).find(i=>i.quantity>maxPerItem);
+ const totalQty=(items??[]).reduce((a,i)=>a+i.quantity,0);
+ const maxItems=Number(co.maxItemsPerOrder)||0;
+ const qtyBlocked=!!overPerItem||(maxItems>0&&totalQty>maxItems);
  if(items===null)return <div className="card" aria-busy="true">{t('loadingCart')}</div>;
  if(items.length===0)return <>{interrupted&&<div className="error" role="alert" style={{background:'#fffbeb',borderColor:'#f59e0b',color:'#92400e',marginBottom:16}}>
    <b>Pichla order adhoora reh gaya tha — cart khaali hai, is ka matlab ye nahi ke order nahi hua.</b>
@@ -671,7 +701,9 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
     {bankTransferEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',minHeight:52}}><input type="radio" name="pay" checked={pay==='bank_transfer'} onChange={()=>setPay('bank_transfer')}/> {t('bankTransfer')}</label>}</>}
     {pay==='cod'&&<div className="success">COD: <b>{money(exactTotal)}</b> cash ready rakhein — rider ko parcel milne par dein. Khulay paisay hon to asani hogi.{preorderBalanceTotal>0&&<> Is mein pre-order advance shamil hai; baaki <b>{money(conv(preorderBalanceTotal))}</b> release par alag dene honge.</>}</div>}
     {pay==='cod'&&codInstructions&&<div className="success" style={{whiteSpace:'pre-line'}}>{codInstructions}</div>}
-    {codBlocked&&<div className="error">Is order par Cash on Delivery nahi milegi — COD sirf{codMinOrder>0?` ${money(conv(codMinOrder))} ya us se baray order par hai`:''}{codMaxOrder>0?` ${money(conv(codMaxOrder))} tak ke order par hai`:''}. Doosra payment tareeqa chunein.</div>}
+    {minOrderBlocked&&<div className="error" role="alert">Is store par kam se kam {money(conv(minOrderAmount))} ka order hota hai — abhi cheezon ki kul {money(conv(baseTotal))} hai, {money(conv(minOrderAmount-baseTotal))} ki aur cheezein add karein. <Link href={`/s/${slug}/shop`} style={{fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:52}}>Shop par wapas jayein</Link></div>}
+    {qtyBlocked&&<div className="error" role="alert">{overPerItem?`Is store par ek cheez zyada se zyada ${maxPerItem} ho sakti hai — "${overPerItem.title}" ${overPerItem.quantity} hai, quantity kam karein.`:`Is store par ek order mein zyada se zyada ${maxItems} cheezein ho sakti hain — abhi ${totalQty} hain, kuch kam karein.`} <Link href={`/s/${slug}/cart`} style={{fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:52}}>Cart mein quantity theek karein</Link></div>}
+   {codBlocked&&<div className="error">Is order par Cash on Delivery nahi milegi — COD sirf{codMinOrder>0?` ${money(conv(codMinOrder))} ya us se baray order par hai`:''}{codMaxOrder>0?` ${money(conv(codMaxOrder))} tak ke order par hai`:''}. Doosra payment tareeqa chunein.</div>}
     {pay==='bank_transfer'&&bankDetails&&<div className="success" style={{whiteSpace:'pre-line'}}>{bankDetails}</div>}
    </div>
    {co.marketingOptInEnabled&&<label className="row" style={{gap:8,alignItems:'center',cursor:'pointer',marginTop:14,minHeight:52,flexWrap:'nowrap'}}><input type="checkbox" style={{flex:'none',width:20,height:20}} checked={mkt} onChange={e=>setMkt(e.target.checked)}/> {co.marketingOptInLabel}</label>}
@@ -688,7 +720,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
         onClick={()=>{const el=document.getElementById(id);el?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>el?.focus(),350)}}>{label}</button>)}
      </div></div>}
    <p className="muted" style={{fontSize:13}}>Order karne par store aapko call / WhatsApp par confirm kar sakta hai. Marketing messages sirf tab, jab aap upar wala box khud tick karein.</p>
-   <button id="co-place-order" className="btn sv-place-order" style={{width:'100%',justifyContent:'center',minHeight:58,fontSize:16}} disabled={busy||!!priceConsent||!checkoutOpen||codBlocked||noDelivery||(co.termsRequired&&!terms)}>{busy?t('placingOrder'):priceConsent?'Pehle nayi qeemat ki manzoori dein':pay==='cod'?t('placeOrderPayOnDelivery',{amount:money(exactTotal)}):t('placeOrderAmount',{amount:money(exactTotal)})}</button>
+   <button id="co-place-order" className="btn sv-place-order" style={{width:'100%',justifyContent:'center',minHeight:58,fontSize:16}} disabled={busy||!!priceConsent||!checkoutOpen||codBlocked||minOrderBlocked||qtyBlocked||noDelivery||(co.termsRequired&&!terms)}>{busy?t('placingOrder'):minOrderBlocked?`Kam se kam ${money(conv(minOrderAmount))} ka order chahiye`:qtyBlocked?'Pehle quantity kam karein (upar wajah likhi hai)':priceConsent?'Pehle nayi qeemat ki manzoori dein':pay==='cod'?t('placeOrderPayOnDelivery',{amount:money(exactTotal)}):t('placeOrderAmount',{amount:money(exactTotal)})}</button>
   </form>
   <div className="card" id="co-summary"><h3 style={{marginTop:0}}>{t('yourOrder')}</h3>
    {freeOver!==undefined&&barOver!==undefined&&<FreeShippingBar total={discounted} over={conv(barOver)} currency={displayCurrency} accent={accent}/>}

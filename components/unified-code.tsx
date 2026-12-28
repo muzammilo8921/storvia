@@ -137,7 +137,10 @@ export function UnifiedCode({slug,currency,items,email,phone,shippingFee,country
      const typed=[...new Set(v.split(',').map(norm).filter(Boolean))].join(',');
      const appliedCodes=[disc?.code,gift?.code].filter(Boolean).join(',');
      if((disc||gift)&&typed!==appliedCodes){seq.current++;
-      if(disc){setDisc(null);onDiscount(null);onDiscountCode('')}
+      // dec28-next38: an AUTOMATIC discount is not the typed code —
+      // editing the box must not kill it (total rose until reload).
+      if(disc&&disc.code){const hadAuto=disc.applied?.some(a=>a.automatic);setDisc(null);onDiscount(null);onDiscountCode('');
+       if(hadAuto)setTimeout(()=>void apply('',true),0)}
       if(gift){setGift(null);onGift(null);onGiftCode('')}
       setMsg('Code badal gaya hai — purana code hata diya hai. Naya code lagane ke liye Code lagayein wala button dabayein, warna kul rakam baghair code ke hogi.')}
      else setMsg('')}}
@@ -149,9 +152,9 @@ export function UnifiedCode({slug,currency,items,email,phone,shippingFee,country
    {msg&&<p role="alert" style={{margin:'8px 0 0',color:'#b91c1c',fontWeight:600,fontSize:14}}>{msg}</p>}
    {disc&&chip(disc.automatic&&!disc.code?`Discount lag gaya (${disc.title||'automatic'})`:`Discount code ${(disc.applied?.filter(a=>a.code).map(a=>a.code).join(' + '))||disc.code} lag gaya`,
      disc.discount+(disc.shippingDiscount||0),
-     ()=>{seq.current++;setDisc(null);onDiscount(null);onDiscountCode('');setValue('');setMsg('');try{localStorage.removeItem(discountStorageKey(slug))}catch{}})}
+     ()=>{const hadAuto=!!disc.code&&disc.applied?.some(a=>a.automatic);seq.current++;setDisc(null);onDiscount(null);onDiscountCode('');setValue(gift?.code||'');if(hadAuto)setTimeout(()=>void apply('',true),0);setMsg('');try{localStorage.removeItem(discountStorageKey(slug))}catch{}})}
    {gift&&chip(`Gift card ••${gift.code.slice(-4)} lag gaya — balance ${fmt(gift.balance)}, is order ke baad ${fmt(gift.remainingBalance)} bachega`,
-     gift.applied,()=>{seq.current++;setGift(null);onGift(null);onGiftCode('');setValue('');setMsg('')})}
+     gift.applied,()=>{seq.current++;setGift(null);onGift(null);onGiftCode('');setValue(disc?.code||'');setMsg('')})}
   </div>
  </div>;
 }

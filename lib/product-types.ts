@@ -1,3 +1,4 @@
+import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 // Product types parity (19 subscriptions/digital, 07 bundles): pure
 // helpers shared by checkout, cart, dashboard and storefront. No DB here
 // so scripts/check-product-types.mjs can unit-test them directly.
@@ -37,6 +38,15 @@ export function addInterval(from: Date, interval: string, count: number): Date {
     }
   }
 }
+// dec28-next36: shopper-facing Roman interval — cart/recover planLabel
+// said "Subscription every 1 month · 7d free trial" and the buy box
+// "Har 1 month baad" in an otherwise Roman checkout. intervalLabel
+// stays for order-note keys; this is display only.
+export const romanIntervalLabel = (interval: string, count: number) => {
+  const n = clampIntervalCount(count);
+  const unit = ({day:'din',week:'hafta',month:'mahina',year:'saal'} as Record<string,string>)[normalizeInterval(interval)];
+  return n === 1 ? `har ${unit}` : `har ${n} ${unit}`;
+};
 export const intervalLabel = (interval: string, count: number) => {
   const n = clampIntervalCount(count);
   const unit = normalizeInterval(interval);
@@ -49,11 +59,14 @@ export const clampPercent = (n: unknown, max = 100) =>
 export const planPrice = (price: number, discountPercent: unknown) =>
   round2(Math.max(0, price) * (1 - clampPercent(discountPercent, 90) / 100));
 
-export type BundleComponent = { qty: number; stock: number; trackStock?: boolean };
+export type BundleComponent = { qty: number; stock: number; trackStock?: boolean; backorder?: string };
 /** Sellable bundles = scarcest tracked component (floor). No components
- *  or all-untracked = null (unlimited / not a real bundle yet). */
+ *  = 0, all-untracked/backorder = null (unlimited). dec28-next34:
+ *  backorder-allow components sell past 0 at checkout, but counted as
+ *  tracked here, so cart revalidation removed bundles checkout sells. */
 export function bundleAvailability(components: BundleComponent[]): number | null {
-  const tracked = components.filter(c => c.trackStock !== false && c.qty > 0);
+  const tracked = components.filter(c => c.trackStock !== false && c.qty > 0
+    && !String(c.backorder || '').startsWith('allow'));
   if (!components.length) return 0;
   if (!tracked.length) return null;
   return Math.max(0, Math.min(...tracked.map(c => Math.floor(Math.max(0, c.stock) / c.qty))));
@@ -77,9 +90,7 @@ export const isHttpsUrl = (u: unknown) => {
   // on the customer's own machine. Same full-loopback set as webhooks.
   try { const url = new URL(String(u || ''));
     const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-    const local = host === 'localhost' || host.endsWith('.localhost')
-      || /^127\.\d+\.\d+\.\d+$/.test(host) || /^0\.\d+\.\d+\.\d+$/.test(host)
-      || host === '::1' || host === '::';
+    const local = isLoopbackHost(host);
     return url.protocol === 'https:' && !!host && !local && !url.username && !url.password; }
   catch { return false; }
 };

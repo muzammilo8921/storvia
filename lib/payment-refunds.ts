@@ -23,7 +23,12 @@ export async function providerRefund(args: {
     return { ok: false, manual: true, error: `${provider} refunds are paid out manually for now — record the payout when sent.` };
   if (provider !== 'stripe')
     return { ok: false, manual: true, error: 'No provider refund for this payment method — pay out manually.' };
-  const creds = await getCredentials(args.storeId, 'stripe').catch(() => null);
+  // A failed credential read is NOT "Stripe not connected": telling the
+  // seller to pay manually on a DB error invites a double refund when
+  // Stripe is in fact connected. manual:false = retry, don't pay out.
+  let creds: any;
+  try { creds = await getCredentials(args.storeId, 'stripe'); }
+  catch { return { ok: false, manual: false, error: 'Could not verify the Stripe connection — try again before paying out manually.' }; }
   if (!creds?.secretKey)
     return { ok: false, manual: true, error: 'Stripe is not connected — pay out manually.' };
   if (!args.paymentRef)

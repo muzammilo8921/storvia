@@ -3,7 +3,7 @@ import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {getUser, logActivity} from '@/lib/auth';
 import {sharedRateLimited} from '@/lib/auth-guard';
-import {clean, ensureSupportTables, oneOf, publicTicket, TICKET_CATEGORIES, TICKET_PRIORITIES, ticketMessages, tickets} from '@/lib/support-tickets';
+import {clean, createTicketWithMessage, ensureSupportTables, oneOf, publicTicket, TICKET_CATEGORIES, TICKET_PRIORITIES, tickets} from '@/lib/support-tickets';
 import {jsonRoute} from '@/lib/api-error';import {clientIp} from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -37,8 +37,9 @@ async function POSTHandler(req: Request) {
     const subject=clean(b0.subject,160), body=clean(b0.body,5000);
     if (subject.length<3||body.length<5) return NextResponse.json({error:'Add a subject and describe the issue.'},{status:400});
     await ensureSupportTables();
-    const ticket=await tickets().create({data:{userId:null,userEmail:email,userName:clean(b0.name,80),storeId:null,storeSlug:clean(b0.storeSlug,80).toLowerCase(),subject,category:oneOf(b0.category,TICKET_CATEGORIES,'other'),priority:'normal'}});
-    await ticketMessages().create({data:{ticketId:ticket.id,authorId:'',authorEmail:email,authorRole:'GUEST',body}});
+    const ticket=await createTicketWithMessage(
+      {userId:null,userEmail:email,userName:clean(b0.name,80),storeId:null,storeSlug:clean(b0.storeSlug,80).toLowerCase(),subject,category:oneOf(b0.category,TICKET_CATEGORIES,'other'),priority:'normal'},
+      (t:any)=>({ticketId:t.id,authorId:'',authorEmail:email,authorRole:'GUEST',body}));
     return NextResponse.json({ok:true,ticket:{id:ticket.id,subject:ticket.subject,status:ticket.status}},{status:201});
   }
   if (await sharedRateLimited(null, 'support-create', user.id, 10, 3600_000))
@@ -58,17 +59,13 @@ async function POSTHandler(req: Request) {
     });
     if (store) { storeId = store.id; storeSlug = store.slug; }
   }
-  const ticket = await tickets().create({
-    data: {
+  const ticket = await createTicketWithMessage({
       userId: user.id, userEmail: user.email, userName: (user as any).name || '',
       storeId, storeSlug, subject,
       category: oneOf(b.category, TICKET_CATEGORIES, 'other'),
       priority: oneOf(b.priority, TICKET_PRIORITIES, 'normal'),
     },
-  });
-  await ticketMessages().create({
-    data: {ticketId: ticket.id, authorId: user.id, authorEmail: user.email, authorRole: (user as any).role || 'USER', body},
-  });
+    (t: any) => ({ticketId: t.id, authorId: user.id, authorEmail: user.email, authorRole: (user as any).role || 'USER', body}));
   await logActivity(user.email, 'support.ticket.create', `${ticket.id} ${subject}`);
   return NextResponse.json({ok: true, ticket: publicTicket(ticket, false)}, {status: 201});
 }

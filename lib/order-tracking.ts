@@ -15,6 +15,14 @@ export type TrackedOrder = {
   currency: string;
   subtotal: number;
   discount: number;
+  // dec28-next35: split tenders + extras (confirmation already did) —
+  // discount bundles promo+gift and loyalty/COD fee/tip/wrap were
+  // missing, so printed lines never added up to the total.
+  promoDiscount: number; giftCardAmount: number;
+  loyaltyDiscount: number; loyaltyPointsRedeemed: number;
+  discountCode: string; shippingDiscount: number;
+  codFee: number; tip: number; giftWrap: boolean; giftWrapFee: number;
+  taxLabel: string; taxRate: number; taxInclusive: boolean;
   shipping: number;
   tax: number;
   total: number;
@@ -83,6 +91,19 @@ export function toTrackedOrder(order: any, currency = 'Rs', extra: {
     currency: currency || 'Rs',
     subtotal: Number(order.subtotal) || 0,
     discount: Number(order.discount) || 0,
+    promoDiscount: Number(order.promoDiscount) || 0,
+    giftCardAmount: Number(order.giftCardAmount) || 0,
+    loyaltyDiscount: Number(order.loyaltyDiscount) || 0,
+    loyaltyPointsRedeemed: Number(order.loyaltyPointsRedeemed) || 0,
+    discountCode: String(order.discountCode || ''),
+    shippingDiscount: Number(order.shippingDiscount) || 0,
+    codFee: Number(order.codFee) || 0,
+    tip: Number(order.tip) || 0,
+    giftWrap: !!order.giftWrap,
+    giftWrapFee: Number(order.giftWrapFee) || 0,
+    taxLabel: String(order.taxLabel || ''),
+    taxRate: Number(order.taxRate) || 0,
+    taxInclusive: !!order.taxInclusive,
     shipping: Number(order.shipping) || 0,
     tax: Number(order.tax) || 0,
     total: Number(order.total) || 0,

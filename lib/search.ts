@@ -1,7 +1,8 @@
 import {prisma} from '@/lib/prisma';
 import {liveWhere} from './content';import {listedProductWhere} from '@/lib/products';
 import {publicProducts} from './public-product';
-import {isBuyable,isOnSale,minPurchasablePrice,purchasableVariants} from './catalog';
+import {isBuyable,isOnSale,minPurchasablePrice,purchasableVariants,saleDiscountRatio} from './catalog';
+import {attachBundleAvailability} from './product-types-server';
 /** Storefront search (complete100/085): tokenized multi-term matching across
  * title, description, SKU, slug, collection and variant title/SKU, ranked by
  * relevance (exact title > title prefix > title term > sku > collection >
@@ -109,6 +110,9 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
    {count:r._count._all,avg:r._avg.rating||0}]));
  for(const r of rows as any[]){const agg=ratingBy.get(r.id);
   r.ratingAverage=agg?agg.avg:0;r.reviewCount=agg?agg.count:0;}
+ // dec28-next34: bundle price/stock/sale filters + sorts must use
+ // component-derived availability, not the bundle's own stock.
+ await attachBundleAvailability(storeId,rows as any[]);
  const inPrice=(p:any)=>{const vs=purchasableVariants(p).map((v:any)=>v.price);
    const prices=vs.length?vs:[minPurchasablePrice(p)];
    return prices.some((n:number)=>(opts.minPrice===undefined||n>=opts.minPrice)
@@ -141,9 +145,7 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
  else if(sort==='rating')scored.sort((a,b)=>{const ra=ratingOf(a.p),rb=ratingOf(b.p);
    return rb.avg-ra.avg||rb.count-ra.count||b.score-a.score||byNew(a,b);});
  else if(sort==='discount')scored.sort((a,b)=>{
-   const d=(x:any)=>{const vs=purchasableVariants(x);
-    const pairs=vs.length?vs.map((v:any)=>[v.price,v.compareAt]):[[x.price,x.compareAt]];
-    return Math.max(0,...pairs.map(([pr,ca]:any[])=>ca&&ca>pr?(ca-pr)/ca:0))};
+   const d=(x:any)=>saleDiscountRatio(x); // dec28-next36: single-variant base compare-at counts
    return d(b.p)-d(a.p)||b.score-a.score||byNew(a,b);});
  else if(sort==='featured')scored.sort((a,b)=>Number(!!b.p.featured)-Number(!!a.p.featured)||b.score-a.score||byNew(a,b));
  else if(sort==='relevance')scored.sort((a,b)=>b.score-a.score||byNew(a,b));

@@ -5,7 +5,7 @@ import {WishlistHeart} from './wishlist';
 import {SafeImage} from './safe-image';
 import {QuickView} from './quick-view';
 import {isProductListed} from '@/lib/products';
-import {productRating} from '@/lib/catalog';
+import {productRating,bundleCap,headlineCompareAt} from '@/lib/catalog';
 import {isPurchasable,featuredImage,parseMedia} from '@/lib/product-options';
 import {publicProduct} from '@/lib/public-product';
 // Rs/PKR prices display as whole rupees (no paisa decimals) on cards.
@@ -27,6 +27,7 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
   compareAt:dto.compareAt,image:featuredImage(product),stock:dto.stock??0, // dec28-next27: dto stock already bucketed (<=5 exact); re-99-ing killed quick-view qty cap
   options:dto.options||'[]',media:dto.media||'[]',kind:dto.kind,
   preorderReleaseAt:dto.preorderReleaseAt,preorderDepositPercent:dto.preorderDepositPercent??null,
+  bundleAvailable:dto.bundleAvailable,
   requiresShipping:dto.requiresShipping,weightKg:dto.weightKg||0,
   vendor:dto.vendor||'',productType:dto.productType||'',
   shortDescription:dto.shortDescription||'',description:dto.description||'',
@@ -37,13 +38,14 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
  // (same truth as AddToCart/catalog isBuyable) — card said "Sold out".
  const virtual=['digital','membership'].includes(dto.kind)
   ||(!!dto.preorderReleaseAt&&new Date(dto.preorderReleaseAt)>new Date());
- const buyable=virtual||(qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):isPurchasable({title:product.title||'',price:product.price??0,stock:product.stock??0,trackStock:product.trackStock,backorder:product.backorder}));
+ const bc=bundleCap(dto); // dec28-next34: component-derived bundle stock
+ const buyable=virtual||(bc!==undefined?bc>0:qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):isPurchasable({title:product.title||'',price:product.price??0,stock:product.stock??0,trackStock:product.trackStock,backorder:product.backorder}));
  // Variant prices differ: card must not promise the base price for every
  // size/option — show the cheapest purchasable price as "se shuru".
  // Nothing purchasable: cheapest variant (headline fallback), not base.
  // dec28-next26: virtual variants all sell at stock 0, so their prices
  // form the range too — cheapest alone read as a fixed price.
- const purchasablePrices=qv.variants.filter((v:any)=>virtual||isPurchasable(v)).map((v:any)=>v.price);
+ const purchasablePrices=qv.variants.filter((v:any)=>virtual||(bc!==undefined?bc>0:isPurchasable(v))).map((v:any)=>v.price);
  const allPrices=qv.variants.map((v:any)=>v.price);
  const minPrice=purchasablePrices.length?Math.min(...purchasablePrices)
   :allPrices.length?Math.min(...allPrices):product.price;
@@ -64,7 +66,7 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
    {count>0&&<div className="muted" style={{marginTop:4}} aria-label={`5 mein se ${Number(avg).toFixed(1)} stars, ${count} raye`}><span className="stars" aria-hidden="true">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5-Math.round(avg))}</span> {Number(avg).toFixed(1)} ({count} raye)</div>}
    <div className="row" style={{marginTop:8,flexWrap:'wrap',gap:8,alignItems:'baseline'}}>
     <b style={{color:accent||'#6d28d9'}}>{fmtPrice(minPrice,currency)}{priceRange&&<span style={{fontWeight:600}}> se shuru</span>}</b>
-    {!priceRange&&(purchasablePrices.length>0||!qv.variants.length)&&Number(product.compareAt)>minPrice&&<s className="muted" aria-label={`purani qeemat ${fmtPrice(product.compareAt,currency)}`}>{fmtPrice(product.compareAt,currency)}</s>}
+    {(()=>{const ca=headlineCompareAt({...product,variants:qv.variants,bundleAvailable:dto.bundleAvailable});return ca?<s className="muted" aria-label={`purani qeemat ${fmtPrice(ca,currency)}`}>{fmtPrice(ca,currency)}</s>:null})()}
     {priceRange&&<span className="muted" style={{fontSize:13}}>size / option par qeemat badal sakti hai</span>}
     {!buyable&&<span className="pill">Sold out — stock khatam</span>}
    </div>

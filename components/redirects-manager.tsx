@@ -16,11 +16,17 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
  const [fromPath,setFromPath]=useState('');const [toPath,setToPath]=useState('');
  const [statusCode,setStatusCode]=useState(301);
  const [editing,setEditing]=useState<string|null>(null);
- const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const [busy,setBusy]=useState(false);
  const [importErrors,setImportErrors]=useState<string[]>([]);
  const [page,setPage]=useState(1);const [per,setPer]=useState(25);
  const [busyId,setBusyId]=useState('');
- const formDirty=!!(fromPath.trim()||toPath.trim()||editing);
+ const [result,setResult]=useState<{zone:string;text:string;err?:boolean}|null>(null);
+ // True dirty: editing a row untouched (or reverted) is not unsaved, and
+ // flipping 301->302 alone is — both used to read the wrong way.
+ const editRow=editing?rows.find(r=>r.id===editing):null;
+ const formDirty=editRow
+  ?fromPath!==editRow.fromPath||toPath!==editRow.toPath||statusCode!==editRow.statusCode
+  :!!(fromPath.trim()||toPath.trim()||statusCode!==301);
  useUnsavedGuard(formDirty,'redirect changes');
  // Typed-but-unsaved form must never be silently overwritten by Edit /
  // Cancel / a 404 row's Redirect button.
@@ -33,6 +39,7 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
  const norm=(s:string)=>s.trim().toLowerCase().replace(/\/$/,'');
  const formProblem=(()=>{
   const f=fromPath.trim(),t=toPath.trim(); if(!f||!t)return '';
+  if(norm(f)===norm(t))return 'Old and new address are the same — pick a different new address.';
   if(/^https?:\/\//i.test(f))return 'Old address must be inside your store (like /old-page), not a full web address.';
   if(/\s/.test(f)||/\s/.test(t))return 'Addresses cannot contain spaces — check for a stray space.';
   if(rows.some(r=>r.id!==editing&&norm(r.fromPath)===norm(f)))return 'That old address already has a redirect — edit that row instead of adding a second one.';
@@ -46,35 +53,33 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
   try{const r=await fetch(`/api/dashboard/${slug}/redirects`);
    const d=await r.json().catch(()=>({}));
    if(r.ok)setRows(d.data.redirects);
-   else setErr(humanError({status:r.status,server:d.error,action:'Refresh',dataSafe:'Your saved redirects are unchanged.'}));
-  }catch{setErr(NETWORK_ERROR('Refresh'))}
+   else setResult({zone:'form',err:true,text:humanError({status:r.status,server:d.error,action:'Refresh',dataSafe:'Your saved redirects are unchanged.'})});
+  }catch{setResult({zone:'form',err:true,text:NETWORK_ERROR('Refresh')})}
   router.refresh();
  }
  async function save(){
   if(busy)return;
-  if(fromPath.trim()&&fromPath.trim()===toPath.trim()){
-   setErr('Old and new address are the same - pick a different new address.');return}
-  setBusy(true);setErr('');setMsg('');
+  setBusy(true);setResult(null);
   try{
    const r=await fetch(editing?`/api/dashboard/${slug}/redirects/${editing}`:`/api/dashboard/${slug}/redirects`,
     {method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},
      body:JSON.stringify({fromPath,toPath,statusCode})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setMsg(editing?'Redirect updated.':'Redirect added — the old address now forwards.');
-    setFromPath('');setToPath('');setEditing(null);refresh()}
-   else setErr(humanError({status:r.status,server:d.error,action:'Redirect save',dataSafe:'Your saved redirects are unchanged.'}));
-  }catch{setErr(NETWORK_ERROR('Redirect save'))}
+   if(r.ok){setResult({zone:'form',text:editing?'Redirect updated.':'Redirect added — the old address now forwards.'});
+    setFromPath('');setToPath('');setEditing(null);setStatusCode(301);refresh()}
+   else setResult({zone:'form',err:true,text:humanError({status:r.status,server:d.error,action:'Redirect save',dataSafe:'Your saved redirects are unchanged.'})});
+  }catch{setResult({zone:'form',err:true,text:NETWORK_ERROR('Redirect save')})}
   finally{setBusy(false)}
  }
  async function del(row:Redirect){
   if(busyId)return;
   if(!await confirm({title:`Delete redirect ${row.fromPath} → ${row.toPath}?`,danger:true,description:'The old address will show a 404 again.',confirmLabel:'Delete redirect',cancelLabel:'Keep it'}))return;
-  setBusyId(row.id);
+  setBusyId(row.id);setResult(null);
   try{const r=await fetch(`/api/dashboard/${slug}/redirects/${row.id}`,{method:'DELETE'});
    const d=await r.json().catch(()=>({}));
-   if(r.ok)refresh();
-   else setErr(humanError({status:r.status,server:d.error,action:'Delete redirect',dataSafe:'The redirect is still saved.'}));
-  }catch{setErr(NETWORK_ERROR('Delete redirect'))}
+   if(r.ok){setResult({zone:'list',text:`Deleted redirect ${row.fromPath}.`});refresh()}
+   else setResult({zone:row.id,err:true,text:humanError({status:r.status,server:d.error,action:'Delete redirect',dataSafe:'The redirect is still saved.'})});
+  }catch{setResult({zone:row.id,err:true,text:NETWORK_ERROR('Delete redirect')})}
   finally{setBusyId('')}
  }
  async function importCsv(file:File){
@@ -82,32 +87,29 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
   if(!await confirm({title:`Import redirects from "${file.name}"?`,
    description:'Rows are saved straight away. A row whose old address already exists updates that redirect to the new address in the file.',
    confirmLabel:'Import redirects',cancelLabel:'Cancel'}))return;
-  setBusy(true);setErr('');setMsg('');setImportErrors([]);
+  setBusy(true);setResult(null);setImportErrors([]);
   try{
    const csv=await file.text();
    const r=await fetch(`/api/dashboard/${slug}/redirects`,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({csv})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setMsg(d.saved?`Imported ${d.saved} redirect${d.saved===1?'':'s'} - they are live now.`:'Nothing was imported - check the skipped rows below.');setImportErrors(d.errors||[]);refresh()}
-   else setErr(humanError({status:r.status,server:d.error,action:'Import',dataSafe:'Your saved redirects are unchanged.'}));
-  }catch{setErr(NETWORK_ERROR('Import'))}
+   if(r.ok){setResult({zone:'form',text:d.saved?`Imported ${d.saved} redirect${d.saved===1?'':'s'} - they are live now.`:'Nothing was imported - check the skipped rows below.'});setImportErrors(d.errors||[]);refresh()}
+   else setResult({zone:'form',err:true,text:humanError({status:r.status,server:d.error,action:'Import',dataSafe:'Your saved redirects are unchanged.'})});
+  }catch{setResult({zone:'form',err:true,text:NETWORK_ERROR('Import')})}
   finally{setBusy(false)}
  }
+ const zoneResult=(zone:string)=>result?.zone===zone
+  ?<div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:10}}>{result.text}</div>:null;
  return <div>
-  {msg&&<div className="success" role="status">{msg}</div>}
-  {err&&<div className="error" role="alert">{err}</div>}
-  {importErrors.length>0&&<div className="error" role="alert"><b>{importErrors.length} row{importErrors.length===1?'':'s'} skipped:</b>
-   <ul style={{margin:'6px 0 0',paddingLeft:18}}>{importErrors.slice(0,10).map((e,i)=><li key={i}>{e}</li>)}</ul>
-   {importErrors.length>10&&<p style={{margin:'6px 0 0'}}>Showing first 10 of {importErrors.length} skipped rows - fix the file and import again.</p>}</div>}
   {canEdit&&<div className="card" style={{marginBottom:20}}>
    <h3 style={{marginTop:0}}>{editing?'Edit redirect':'Add redirect'}</h3>
    <div className="form-grid">
     <div><label htmlFor="rd-from">Old address</label><input id="rd-from" className="input" value={fromPath} autoComplete="off" spellCheck={false}
-     placeholder="/old-page" onChange={e=>{setMsg('');setFromPath(e.target.value)}}/></div>
+     placeholder="/old-page" onChange={e=>{setResult(null);setFromPath(e.target.value)}}/></div>
     <div><label htmlFor="rd-to">New address</label><input id="rd-to" className="input" value={toPath} autoComplete="off" spellCheck={false}
-     placeholder="/pages/about or https://…" onChange={e=>{setMsg('');setToPath(e.target.value)}}/></div>
+     placeholder="/pages/about or https://…" onChange={e=>{setResult(null);setToPath(e.target.value)}}/></div>
     <div><label htmlFor="rd-type">Type</label><select id="rd-type" className="input" value={statusCode}
-     onChange={e=>setStatusCode(Number(e.target.value))}>
+     onChange={e=>{setResult(null);setStatusCode(Number(e.target.value))}}>
      <option value={301}>301 — permanent</option><option value={302}>302 — temporary</option>
     </select></div>
    </div>
@@ -115,15 +117,20 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
    <div className="row" style={{marginTop:14,gap:8,flexWrap:'wrap'}}>
     <button className="btn" style={{minHeight:44}} disabled={busy||!fromPath.trim()||!toPath.trim()||!!formProblem} onClick={save}>
      {busy?'Saving…':editing?'Save redirect':'Add redirect'}</button>
-    {editing&&<button className="btn secondary" style={{minHeight:44}} onClick={()=>guardForm(()=>{setEditing(null);setFromPath('');setToPath('')})}>Cancel</button>}
+    {editing&&<button className="btn secondary" style={{minHeight:44}} onClick={()=>guardForm(()=>{setEditing(null);setFromPath('');setToPath('');setStatusCode(301)})}>Cancel</button>}
     <span style={{flex:1}}/>
     <input ref={fileRef} type="file" aria-label="Import redirects CSV file" accept=".csv,text/csv" style={{display:'none'}}
      onChange={e=>{const f=e.target.files?.[0];if(f)importCsv(f);e.target.value=''}}/>
     <button type="button" className="btn secondary" style={{minHeight:44}} disabled={busy} onClick={()=>fileRef.current?.click()}>Import CSV</button>
     <a className="btn secondary" style={{minHeight:44}} href={`/api/dashboard/${slug}/redirects?export=1`}>Export CSV</a>
    </div>
+   {zoneResult('form')}
+   {importErrors.length>0&&<div className="error" role="alert" style={{marginTop:10}}><b>{importErrors.length} row{importErrors.length===1?'':'s'} skipped:</b>
+    <ul style={{margin:'6px 0 0',paddingLeft:18}}>{importErrors.slice(0,10).map((e,i)=><li key={i}>{e}</li>)}</ul>
+    {importErrors.length>10&&<p style={{margin:'6px 0 0'}}>Showing first 10 of {importErrors.length} skipped rows - fix the file and import again.</p>}</div>}
    <p className="muted" style={{fontSize:13}}>Links are inside your store (no /s/… part needed). Renaming a page or post link keeps the old link working automatically. CSV columns: Redirect from, Redirect to, Status.</p>
   </div>}
+  {zoneResult('list')}
   <div className="card" style={{padding:8,overflowX:'visible',marginBottom:24}}>
    {rows.length===0?<p className="muted" style={{padding:16}}>No redirects yet. Add one when you move a page, or import your old Shopify/WordPress URLs.</p>:
    <table><thead><tr><th>Old address</th><th>New address</th><th>Type</th><th>Hits</th><th>Actions</th></tr></thead>
@@ -135,7 +142,7 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
     <td>{canEdit&&<div className="row" style={{gap:6}}>
      <button className="btn secondary small" style={{minHeight:44}} disabled={!!busyId} onClick={()=>guardForm(()=>{setEditing(r.id);setFromPath(r.fromPath);setToPath(r.toPath);setStatusCode(r.statusCode);window.scrollTo({top:0,behavior:'smooth'})})}>Edit</button>
      <button className="btn danger small" style={{minHeight:44}} disabled={!!busyId} onClick={()=>del(r)}>{busyId===r.id?'Deleting…':'Delete'}</button>
-    </div>}</td></tr>)}</tbody></table>}
+    </div>}{zoneResult(r.id)}</td></tr>)}</tbody></table>}
    {rows.length>0&&<PanelPagination page={page} perPage={per} total={rows.length} label="Redirects"
      onSelect={(pg,pp)=>{setPage(pg);setPer(pp)}}/>}
    {total>rows.length&&<p className="muted" role="status" style={{padding:'0 16px'}}>Loaded first {rows.length} of {total} redirects — export CSV for the full list.</p>}

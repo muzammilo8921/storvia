@@ -192,7 +192,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
     border:1px solid rgba(255,255,255,.92);
     box-shadow:0 24px 55px rgba(101,163,13,.16),inset 0 1px 0 rgba(255,255,255,.95);z-index:20;
     scrollbar-width:thin;scrollbar-color:rgba(132,204,22,.45) transparent}
-   .ssb .ssb-logo{display:flex;align-items:center;gap:10px;color:#16240d;font-weight:800;font-size:20px;padding:2px 8px}
+   .ssb .ssb-logo{display:flex;align-items:center;gap:10px;min-height:44px;color:#16240d;font-weight:800;font-size:20px;padding:2px 8px}
    .ssb .ssb-logo img{width:34px;height:34px;border-radius:10px;flex:none;object-fit:cover}
    .ssb-store{margin:14px 2px 4px;padding:12px 14px;border-radius:18px;
     background:rgba(255,255,255,.68);border:1px solid rgba(217,249,157,.95);
@@ -214,7 +214,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
    .ssb nav a.ssb-first{outline:1.5px dashed #84cc16;outline-offset:-1.5px}
    .ssb h4{margin:17px 12px 6px;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#7d8f66;font-weight:750}
    .ssb nav{display:grid;gap:3px}
-   .ssb nav a,.ssb .ssb-foot a{position:relative;display:flex;align-items:center;gap:11px;padding:10px 13px;border-radius:999px;
+   .ssb nav a,.ssb .ssb-foot a{position:relative;display:flex;align-items:center;gap:11px;min-height:44px;padding:10px 13px;border-radius:999px;
     color:#33431f;font-weight:550;font-size:14.5px;border:1px solid transparent;
     transition:background .18s,color .18s,border-color .18s,transform .18s;white-space:nowrap}
    .ssb nav a svg,.ssb .ssb-foot a svg{flex:none;color:#65a30d}
@@ -235,10 +235,10 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
     box-shadow:0 12px 24px rgba(26,46,5,.22)}
    .ssb .ssb-view svg{color:#bef264}
    .ssb .ssb-view:hover{background:#365314;color:#fff;transform:none}
-   .ssb-foot button{width:100%;justify-content:center;border-radius:999px;margin-top:4px;
+   .ssb .ssb-foot button{width:100%;min-height:44px;justify-content:center;border-radius:999px;margin-top:4px;
     background:rgba(255,255,255,.8);color:#33431f;border:1px solid rgba(190,242,100,.9)}
    .ssb-foot button:hover{background:#fff;border-color:#84cc16;color:#16240d}
-   .ssb-toggle{width:100%;margin-top:10px;background:rgba(255,255,255,.62);color:#4b5a3c;
+   .ssb-toggle{width:100%;min-height:44px;margin-top:10px;background:rgba(255,255,255,.62);color:#4b5a3c;
     border:1px solid rgba(190,242,100,.85);border-radius:999px;padding:9px;cursor:pointer;font-weight:650;font:inherit;font-size:13.5px}
    .ssb-toggle:hover{background:#fff;color:#16240d}
    .ssb-collapsed .ssb-label,.ssb-collapsed h4,.ssb-collapsed .ssb-store,.ssb-collapsed .ssb-search,.ssb-collapsed .ssb-search-hint{display:none}

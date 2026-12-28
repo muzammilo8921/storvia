@@ -58,7 +58,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // Disconnect otherwise always works, even if the provider later became
   // unavailable in the store's country — sellers can always remove keys.
   if(action==='disconnect'){
-    const pending=await prisma.order.count({where:{storeId:c!.store.id,paymentMethod:provider,paymentStatus:{in:['awaiting_payment','failed']}}}).catch(()=>0);
+    // No .catch(()=>0): a failed count read as "no unpaid orders" and
+    // disconnected without the force warning that protects their payment confirmation.
+    const pending=await prisma.order.count({where:{storeId:c!.store.id,paymentMethod:provider,paymentStatus:{in:['awaiting_payment','failed']}}});
     if(pending>0&&body?.force!==true)return NextResponse.json({error:`${pending} unpaid order(s) use ${provider}. Disconnecting stops their payment confirmation. Confirm to force.`,pending},{status:409});
     await db.deleteMany({where:{storeId:c!.store.id,provider}});
     await logActivity(c!.user.email,'store.payments.disconnect',`${slug} ${provider}`);
@@ -68,7 +70,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(action==='test'){
     if(await sharedRateLimited(null,'payments-test',c!.store.id,10,3600_000))
       return NextResponse.json({error:'Too many test attempts. Try again later.'},{status:429});
-    const existing=await getCredentials(c!.store.id,provider).catch(()=>null);
+    const existing=await getCredentials(c!.store.id,provider); // DB error != "no keys saved"
     if(!existing)return NextResponse.json({error:'Save keys first, then test.'},{status:400});
     if(provider==='stripe'){try{const r=await fetch('https://api.stripe.com/v1/balance',{headers:{Authorization:`Bearer ${existing.secretKey}`},signal:AbortSignal.timeout(15_000)});
       if(!r.ok)return NextResponse.json({ok:false,message:'Stripe rejected these keys — check you pasted the right secret key. Nothing was changed.'});
@@ -85,7 +87,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const reason=providerKeysUnavailableReason(provider,businessCountry);
   if(reason)return NextResponse.json({error:reason},{status:400});
   const fields=CREDENTIAL_FIELDS[provider]||[];
-  const prev=await getCredentials(c!.store.id,provider).catch(()=>null)||{};
+  // No .catch(()=>null): blank fields mean "keep previous" — a failed
+  // prev-read silently dropped stored fields from the overwritten connection.
+  const prev=await getCredentials(c!.store.id,provider)||{};
   const creds:Record<string,string>={};
   for(const f of fields){
     const v=String(body?.credentials?.[f.key]||'').trim().slice(0,500);

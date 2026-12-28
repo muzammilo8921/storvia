@@ -17,7 +17,7 @@ type Row = Record<string, any>;
 // rode into the export zip while the settings payload stripped them.
 // Depth-capped + proto keys dropped, same as the settings walker: a
 // deeply nested imported blob recursed until stack overflow.
-const SECRET_KEY = /(token|secret|password|passwd|passphrase|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
+const SECRET_KEY = /(^key$|token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
 export function stripSecrets(v: any, depth = 0): any {
   if (Array.isArray(v)) return depth >= 12 ? null : v.map((x) => stripSecrets(x, depth + 1));
   if (v && typeof v === 'object' && !(v instanceof Date)) {

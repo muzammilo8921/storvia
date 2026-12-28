@@ -30,10 +30,10 @@ async function GETHandler(req:Request){
  const wanted=slugify(raw);
  // Typed punctuation/spaces/underscores rewrite to another address:
  // report invalid (with the checked suggestion), never available.
- if(raw.trim().toLowerCase()!==wanted){
+ if(raw.trim()!==wanted){ // case-exact: uppercase is a rewrite, suggestion only
   const free=validateSlug(wanted).ok&&!(await prisma.store.findUnique({where:{slug:wanted},select:{id:true}}))
    &&!(await slugReservedByOther(wanted,undefined,user.email));
-  return NextResponse.json({slug:raw.trim().toLowerCase(),available:false,reserved:false,
+  return NextResponse.json({slug:raw.trim(),available:false,reserved:false,
    error:'Store address can only use letters, numbers and hyphens (no spaces, dots or underscores).',
    status:'invalid',...(free?{suggestion:wanted}:{})});}
  if(slug!==wanted){

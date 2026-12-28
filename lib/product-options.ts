@@ -1,3 +1,4 @@
+import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 // Product options / swatches / media — FEATURE-PARITY §01 B1/B2/B23/B24,
 // C1/C2/C3/C5/C8. Pure/client-safe (no prisma): dashboard editor, API routes
 // and storefront share the same normalisation so stored JSON is always sane.
@@ -46,8 +47,7 @@ export const isSafeMediaUrl = (v: string) => {
   try {
     const u = new URL(v);
     const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-    const local = h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '::'
-      || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+    const local = isLoopbackHost(h);
     return (u.protocol === 'https:' || u.protocol === 'http:') && !!h && !local && !u.username && !u.password;
   } catch { return false; }
 };

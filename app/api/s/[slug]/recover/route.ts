@@ -7,7 +7,7 @@ import {jsonRoute} from '@/lib/api-error';
 import {liveProductWhere} from '@/lib/products';
 import {emailIsMember} from '@/lib/member-access';
 import {assertStoreSellable} from '@/lib/tenant';
-import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
+import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,romanIntervalLabel} from '@/lib/product-types';
 import {isPurchasable,purchasableCap,featuredImage} from '@/lib/product-options';
 import {bundleStock} from '@/lib/product-types-server';
 
@@ -80,7 +80,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
       const plan = await (prisma as any).sellingPlan.findFirst({ where: { id: i.sellingPlanId, storeId: store.id, productId: prod.id, active: true } }).catch(() => null);
       if (!plan || (plan.variantId && plan.variantId !== (variant?.id || ''))) continue;
       price = plan.trialDays > 0 ? 0 : planPrice(variant ? variant.price : prod.price, plan.discountPercent);
-      planLabel = `Subscription ${intervalLabel(plan.interval, plan.intervalCount)}${plan.trialDays ? ` · ${plan.trialDays}d free trial` : ''}`;
+      planLabel = `Subscription — ${romanIntervalLabel(plan.interval, plan.intervalCount)} khud order${plan.trialDays ? ` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi` : ''}`;
     }
     items.push({
       productId: prod.id,

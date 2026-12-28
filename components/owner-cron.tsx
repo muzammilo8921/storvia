@@ -16,35 +16,35 @@ const localTime=(scheduleUtc:string)=>{
 
 export function OwnerCronSection({initial}:{initial:any[]}){
  const confirmDialog=useConfirm();
- const [jobs,setJobs]=useState(initial);const [msg,setMsg]=useState('');const [err,setErr]=useState('');
+ const [jobs,setJobs]=useState(initial);const [result,setResult]=useState<{id:string;text:string;err?:boolean}|null>(null);const [pwErr,setPwErr]=useState('');
  const [busy,setBusy]=useState('');const [password,setPassword]=useState('');
  // Local-clock times only after mount: server and phone clocks differ,
  // rendering them during SSR causes a hydration mismatch.
  const [mounted,setMounted]=useState(false);useEffect(()=>setMounted(true),[]);
  async function run(j:any){
   if(busy)return;
-  if(!password){setErr('Type your owner password first, then tap Run now.');return;}
+  if(!password){setPwErr('Type your owner password first, then tap Run now.');return;}
   const ok=await confirmDialog({title:`Run “${j.label}” now?`,
    description:'It runs straight away, exactly like its scheduled run — it can send real emails and change live data. This cannot be undone.',
    confirmLabel:'Run now',cancelLabel:'Not now'});
   if(!ok)return;
-  setBusy(j.id);setMsg('');setErr('');
+  setBusy(j.id);setResult(null);setPwErr('');
   try{const r=await fetch('/api/owner/cron',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({job:j.id,password})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){if(Array.isArray(d.jobs))setJobs(d.jobs);setMsg(`“${j.label}” finished.`);setPassword('');}
-   else setErr(humanError({status:r.status,server:d.error,action:`Running “${j.label}”`,permissionFrom:'the owner password',dataSafe:'Check “Last run” below before running it again.'}));
-  }catch{setErr(`Connection problem — “${j.label}” may already have run. Check “Last run” below before running it again, or emails could go twice.`);}
+   if(r.ok){if(Array.isArray(d.jobs))setJobs(d.jobs);setResult({id:j.id,text:`“${j.label}” finished.`});setPassword('');}
+   else setResult({id:j.id,err:true,text:humanError({status:r.status,server:d.error,action:`Running “${j.label}”`,permissionFrom:'the owner password',dataSafe:'Check “Last run” in this row before running it again.'})});
+  }catch{setResult({id:j.id,err:true,text:`Connection problem — “${j.label}” may already have run. Check “Last run” in this row before running it again, or emails could go twice.`});}
   setBusy('');}
  return <div style={{display:'grid',gap:10}}>
   <div className="card" style={{display:'grid',gap:8}}>
    <label htmlFor="cron-pw"><b>Owner password</b> <span className="muted">(needed to run a job by hand)</span></label>
    <input id="cron-pw" className="input" type="password" autoComplete="current-password"
-    placeholder="Your password" value={password}
-    onChange={e=>{setPassword(e.target.value);setErr('');}} style={{maxWidth:360,minHeight:48}}/>
+    placeholder="Your password" value={password} aria-invalid={!!pwErr||undefined}
+    aria-describedby={pwErr?'cron-pw-err':undefined}
+    onChange={e=>{setPassword(e.target.value);setPwErr('');}} style={{maxWidth:360,minHeight:48}}/>
+   {pwErr&&<p id="cron-pw-err" role="alert" style={{margin:0,color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{pwErr}</p>}
    {!password&&<p className="muted" style={{margin:0,fontSize:13}}>Run now stays off until the password is typed.</p>}
   </div>
-  {msg&&<p className="success" role="status">{msg}</p>}
-  {err&&<p className="error" role="alert">{err}</p>}
   {jobs.length===0&&<div className="card"><p className="muted" style={{margin:0}}>No scheduled jobs found. Nothing to set up here.</p></div>}
   {jobs.map(j=><div key={j.id} className="card" style={{display:'flex',justifyContent:'space-between',gap:12,flexWrap:'wrap',alignItems:'center'}}>
    <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{j.label}</b><br/>
@@ -55,6 +55,8 @@ export function OwnerCronSection({initial}:{initial:any[]}){
     ?<span className="pill">Schedule only</span>
     :<button type="button" className="btn secondary" style={{minHeight:44}} disabled={!!busy||!password}
       onClick={()=>run(j)}>{busy===j.id?'Running…':'Run now'}</button>}
+   {result&&result.id===j.id&&<p className={result.err?'error':'success'} role={result.err?'alert':'status'}
+    style={{flexBasis:'100%',margin:0}}>{result.text}</p>}
   </div>)}
  </div>;
 }

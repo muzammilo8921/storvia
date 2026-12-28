@@ -20,7 +20,8 @@ export function HomeFooter({user:initialUser,base=''}:{user:boolean;base?:string
   ?[['Dashboard','/dashboard']]
   :[['Login','/login'],['Start free month','/signup']]) as [string,string][]}];
  return <footer className={s.footer}>
-  <div className={s.panel} data-reveal>
+  {/* No data-reveal: footer was blank on fast scroll to bottom. */}
+  <div className={s.panel}>
    <span className={s.sheen} aria-hidden="true"/>
    <div className={`${s.grid} sv-foot-grid2`}>
     <div className={s.brand}>

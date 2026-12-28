@@ -9,6 +9,7 @@ import {jsonRoute} from '@/lib/api-error';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {clientIp} from '@/lib/rate-limit';
 import {publicProduct} from '@/lib/public-product';
+import {attachBundleAvailability} from '@/lib/product-types-server';
 
 // Fresh-data resolver for the Recently Viewed app. The browser sends the ids
 // it remembers (newest first); we return only products that still exist, are
@@ -60,6 +61,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     : [];
   const ratingBy = new Map(ratingRows.map(r => [r.productId,
     { count: r._count._all, avg: r._avg.rating || 0 }]));
+  await attachBundleAvailability(store.id, rows as any[]);
   const byId = new Map(rows.map(r => {
     const agg = (r as any).reviewsEnabled!==false ? ratingBy.get(r.id) : undefined;
     return [r.id, { ...publicProduct(r), reviewCount: agg?.count || 0,

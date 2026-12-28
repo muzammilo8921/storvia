@@ -10,12 +10,13 @@ export const defaultCountdown:CountdownConfig={
  message:'Sale jald khatam ho rahi hai — aaj hi order karein!',endsAt:'',expiredText:'Offer khatam ho gayi hai',
  link:'',evergreen:true,
 };
+import {isPublicHttpUrl} from './url-guard';
 const str=(v:any,max:number)=>typeof v==='string'?v.slice(0,max):'';
 /** Only internal paths / https links may be used as the bar link. */
 export function safeCountdownLink(link:string,fallback=''){
  const l=(link||'').trim();
  if(l.startsWith('/')&&!l.startsWith('//')&&!l.startsWith('/\\')&&!/[\u0000-\u0020\u007f\\]/.test(l))return l;
- if(/^https:\/\/[^\s]+$/i.test(l))return l;
+ if(isPublicHttpUrl(l,{httpsOnly:true}))return l; // no loopback/userinfo
  return fallback;
 }
 export function countdownConfig(settings:any):CountdownConfig{

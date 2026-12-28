@@ -14,6 +14,7 @@ import {
 
 export * from './marketing-core';
 import { sanitizeEmailHtml, htmlToText, fillEmailVars } from './email-html';
+import { safePublicHttpUrl } from './url-guard';
 
 /**
  * Marketing server engine (parity §13): double opt-in, signed unsubscribe +
@@ -568,7 +569,7 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
       ({ store: store.name, name: '', subject: '' } as Record<string, string>)[k.toLowerCase()] ?? '')
     .replace(/\s+/g, ' ').trim();
   if (!subject || (!input.body?.trim() && !input.html?.trim())) return { ok: false as const, status: 400, error: 'Subject and message (or HTML design) are required.' };
-  const safeUrl = /^https?:\/\//i.test(input.ctaUrl || '') ? input.ctaUrl! : '';
+  const safeUrl = safePublicHttpUrl(input.ctaUrl || ''); // no loopback/userinfo CTA in customer mail
   const render = (email: string) => {
     const foot = marketingFooter(store.name, store.slug, store.id, email);
     const paras = escapeHtml(input.body).split(/\n{2,}/).map(p =>

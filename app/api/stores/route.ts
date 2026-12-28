@@ -87,7 +87,9 @@ async function POSTHandler(req:Request){
    return NextResponse.json({error:'Store creation is temporarily unavailable. Please try again in a minute, or contact support.',code:'GUARD_TABLES'},{status:503});
   }
   const ownStore=await prisma.store.findFirst({where:{ownerId:user.id},select:{id:true}});
-  const emailClaim=await (prisma as any).trialClaim.findUnique({where:{emailHash:eHash}}).catch(()=>null);
+  // No .catch(()=>null): a failed claim read read as "no claim" and
+  // minted a FRESH free month (trialStart=now) for a resumed trial.
+  const emailClaim=await (prisma as any).trialClaim.findUnique({where:{emailHash:eHash}});
   if(ownStore){
    // Backfill legacy claims (created before storeId existed) so a
    // canonical-email alias account is blocked below from now on.
@@ -99,7 +101,7 @@ async function POSTHandler(req:Request){
   // is NOT a trial resume — resume is only after that store is deleted.
   if(emailClaim?.storeId&&await prisma.store.findUnique({where:{id:emailClaim.storeId},select:{id:true}}))
    return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
-  const ipClaim=iHash?await (prisma as any).trialClaim.findUnique({where:{ipHash:iHash}}).catch(()=>null):null;
+  const ipClaim=iHash?await (prisma as any).trialClaim.findUnique({where:{ipHash:iHash}}):null;
   // A DIFFERENT email on a connection that already claimed its free month
   // is still blocked; the same email resumes its own original trial.
   if(ipClaim&&ipClaim.emailHash!==eHash)
@@ -110,7 +112,7 @@ async function POSTHandler(req:Request){
   }else{
    // Legacy accounts that created a store before claims existed (store/
    // account since deleted): resume from that first store's creation.
-   const prior=await (prisma as any).activityLog.findFirst({where:{actor:user.email,action:'store.create'},orderBy:{createdAt:'asc'},select:{createdAt:true}}).catch(()=>null);
+   const prior=await (prisma as any).activityLog.findFirst({where:{actor:user.email,action:'store.create'},orderBy:{createdAt:'asc'},select:{createdAt:true}});
    if(prior){trialStart=new Date(prior.createdAt);trialResumed=true}
   }
  }
@@ -135,7 +137,7 @@ async function POSTHandler(req:Request){
  // Punctuation/space/underscore typed explicitly (my.store, my_store,
  // "my store!") slugifies to a DIFFERENT address than typed — refuse
  // 400 with the checked suggestion, never silently rewrite (batch59).
- const typedSlug=d.slug?.trim().toLowerCase()||'';
+ const typedSlug=d.slug?.trim()||''; // case-exact consent: 'My-Store' is a rewrite to 'my-store', refused with suggestion like punctuation
  if(requestedSlug&&typedSlug!==requestedSlug){
   const suggestionFree=validateSlug(requestedSlug).ok&&await (async()=>{
    try{return !(await prisma.store.findUnique({where:{slug:requestedSlug},select:{id:true}}))
@@ -172,7 +174,18 @@ async function POSTHandler(req:Request){
   // Reserved old slugs (renamed away <30d ago) are skipped like taken
   // ones: a new store must not inherit another store's old address.
   try{while(await prisma.store.findUnique({where:{slug},select:{id:true}})
-    ||await slugReservedByOther(slug,undefined,user.email))slug=suffixed(i++)} 
+    ||await slugReservedByOther(slug,undefined,user.email)){
+    // Explicit address taken/reserved by ANOTHER store (batch63):
+    // suffixing silently gave the seller a different address than the
+    // one they typed and check-slug had promised. 409 + checked
+    // suggestion; only a name-derived slug may auto-suffix.
+    if(requestedSlug){
+     const cand=suffixed(2);
+     const candFree=validateSlug(cand).ok&&!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}}))
+       &&!(await slugReservedByOther(cand,undefined,user.email));
+     return NextResponse.json({error:`"${requestedSlug}" is already taken or reserved. Pick another address.`,
+      slug:requestedSlug,reserved:true,...(candFree?{suggestion:cand}:{}),code:'SLUG_TAKEN'},{status:409});}
+    slug=suffixed(i++)}} 
   catch(e){console.error('[create-store] slug check failed:',e instanceof Error?e.message:e);
    return NextResponse.json({error:'Your store could not be created — nothing was saved. Please try again in a minute. If it keeps failing, contact support.',code:'DB_UNAVAILABLE'},{status:503})}
   try{
@@ -186,6 +199,14 @@ async function POSTHandler(req:Request){
      if(await tx.store.count({where:{ownerId:user.id}})>0)throw oneStore();
      const claim=await (tx as any).trialClaim.findUnique({where:{emailHash:eHash}});
      if(claim?.storeId&&await tx.store.findUnique({where:{id:claim.storeId},select:{id:true}}))throw oneStore();
+     // IP leg re-checked in-tx too: the pre-check above is outside any
+     // lock, so a different email claiming this connection in the gap
+     // (or a resumed claim that never binds an IP) walked past it.
+     if(iHash){const ipRow=await (tx as any).trialClaim.findUnique({where:{ipHash:iHash}});
+      if(ipRow&&ipRow.emailHash!==eHash)throw oneStore();}
+     // Trial start comes from the CLAIM row in-tx, never the pre-check
+     // snapshot: a stale/failed pre-read must not reset the free month.
+     if(claim){trialStart=new Date(claim.trialStartedAt||claim.createdAt);trialResumed=true;}
      if(!claim)await (tx as any).trialClaim.create({data:{emailHash:eHash,ipHash:iHash,trialStartedAt:trialStart}});
      // First claim had no IP (header absent): bind this connection now so
      // the one-IP rule applies from the resumed store onward.
@@ -231,10 +252,15 @@ async function POSTHandler(req:Request){
     return s;
    },{maxWait:15000,timeout:60000});
   }catch(e:any){
-   if(e?.code==='SLUG_TAKEN'){slug=suffixed(i++);continue}
+   if(e?.code==='SLUG_TAKEN'){
+    if(requestedSlug)return NextResponse.json({error:`"${requestedSlug}" is already taken or reserved. Pick another address.`,slug:requestedSlug,reserved:true,code:'SLUG_TAKEN'},{status:409});
+    slug=suffixed(i++);continue}
    if(e?.code==='ONE_STORE')return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
    if(e?.code==='P2002'&&String(e?.meta?.target||'').match(/emailHash|ipHash/))return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
-   if(String(e?.message||e).includes('Unique')||e?.code==='P2002'){slug=suffixed(i++);continue}
+   if(String(e?.message||e).includes('Unique')||e?.code==='P2002'){
+    if(requestedSlug&&/slug/i.test(String(e?.meta?.target||e?.message||'')))
+     return NextResponse.json({error:`"${requestedSlug}" is already taken or reserved. Pick another address.`,slug:requestedSlug,reserved:true,code:'SLUG_TAKEN'},{status:409});
+    slug=suffixed(i++);continue}
    // Never bubble a bare 500 (onboarding could only show a generic
    // "Could not create store"): log the real cause server-side and tell
    // the seller plainly that nothing was created and what to do next.

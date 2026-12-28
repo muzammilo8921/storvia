@@ -268,3 +268,9 @@
    row); presets already hide the selected row's copy (.item.sel).
    Preview/Delete stay in the row — only the duplicate hides. */
 .draftItem.sel .activatePrimary{display:none}
+
+/* jan next34: long unbroken preset description / hero button word
+   pushed the preview pane sideways on a phone. */
+.mainHead p{overflow-wrap:anywhere}
+.layoutCta{overflow-wrap:anywhere;max-width:100%;box-sizing:border-box}
+.desc{overflow-wrap:anywhere}

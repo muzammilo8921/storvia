@@ -7,6 +7,7 @@ import { OWNER_CAMPAIGN_MAX_RECIPIENTS, OWNER_CAMPAIGN_MAX_PER_DAY } from './ten
 import { makeConsentToken } from './marketing-core';
 import { siteUrl } from './site-url';
 import { sanitizeEmailHtml, htmlToText, fillEmailVars } from './email-html';
+import { safePublicHttpUrl } from './url-guard';
 
 /**
  * Owner newsletter campaigns (Agent 12).
@@ -248,7 +249,7 @@ export function renderCampaignHtml(c: Pick<Campaign, 'subject' | 'preheader' | '
   }
   const paras = escapeHtml(c.body).split(/\n{2,}/).map(p =>
     `<p style="margin:0 0 16px;line-height:1.65;color:#374151;font-size:16px">${p.replace(/\n/g, '<br>')}</p>`).join('');
-  const safeUrl = /^https?:\/\//i.test(c.ctaUrl) ? c.ctaUrl : '';
+  const safeUrl = safePublicHttpUrl(c.ctaUrl); // no loopback/userinfo CTA in mailed campaigns
   const cta = c.ctaLabel && safeUrl
     ? `<p style="margin:26px 0 6px"><a href="${escapeHtml(safeUrl)}" style="display:inline-block;background:linear-gradient(135deg,#a3e635,#65a30d);color:#1a2e05;text-decoration:none;font-weight:700;padding:14px 28px;border-radius:999px">${escapeHtml(c.ctaLabel)}</a></p>` : '';
   // Light white-glass look to match the platform (was dark navy + purple/pink).
@@ -267,7 +268,7 @@ export function renderCampaignHtml(c: Pick<Campaign, 'subject' | 'preheader' | '
  *  inline text version printed ctaUrl unchecked) plus the unsubscribe line. */
 export function renderCampaignText(c: Pick<Campaign, 'subject' | 'body' | 'ctaLabel' | 'ctaUrl' | 'html'>, unsubscribeUrl = '') {
   if (c.html?.trim()) return `${c.subject}\n\n${htmlToText(fillEmailVars(c.html, { name: '', store: 'Storvia', subject: c.subject, store_url: siteUrl(), unsubscribe_url: unsubscribeUrl }))}\n\n—\nYou are receiving this because you subscribed to Storvia or created a Storvia account.${unsubscribeUrl ? ` Unsubscribe: ${unsubscribeUrl}` : ''}`;
-  const safeUrl = /^https?:\/\//i.test(c.ctaUrl) ? c.ctaUrl : '';
+  const safeUrl = safePublicHttpUrl(c.ctaUrl); // no loopback/userinfo CTA in mailed campaigns
   const cta = c.ctaLabel && safeUrl ? `\n\n${c.ctaLabel}: ${safeUrl}` : '';
   return `${c.subject}\n\n${c.body}${cta}\n\n—\nYou are receiving this because you subscribed to Storvia or created a Storvia account.${unsubscribeUrl ? ` Unsubscribe: ${unsubscribeUrl}` : ''}`;
 }

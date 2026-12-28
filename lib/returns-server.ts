@@ -12,6 +12,7 @@ import { escapeHtml } from './utils';
 import { notificationsFromSettings } from './notifications-settings';
 import { providerRefund } from './payment-refunds';
 import { emitWebhook } from './webhooks-out';
+import { isPublicHttpUrl, isSafeInternalPath } from './url-guard';
 import {
   allocatePaid, canTransition, caseNumber, computeRefund, cumulativeCheck,
   exchangeDifference, giftSplit, isReasonCode, orderStateAfterRefund,
@@ -164,9 +165,11 @@ export async function createReturnCase(args: {
       status: args.createdBy === 'seller' ? 'approved' : 'requested',
       reasonCode: isReasonCode(args.reasonCode) ? args.reasonCode : 'other',
       reasonNote: String(args.reasonNote || '').slice(0, 500),
-      // https (or same-site path) only: the seller taps this link, so
-      // an http/protocol-relative customer URL is a phishing downgrade.
-      photoUrl: /^https:\/\/[^\s]+$|^\/(?!\/)[^\s]*$/.test(String(args.photoUrl || '').trim()) ? String(args.photoUrl).trim().slice(0, 500) : '',
+      // Public https (or same-site path) only: the seller taps this
+      // customer-supplied link, so http/protocol-relative ('//', '/\\')
+      // is a phishing downgrade and loopback/userinfo probes/phishes.
+      photoUrl: (() => { const v = String(args.photoUrl || '').trim().slice(0, 500);
+        return isPublicHttpUrl(v, { httpsOnly: true }) || isSafeInternalPath(v) ? v : ''; })(),
       customerEmail: order.email, customerPhone: order.phone || '',
       instructions: settings.instructions,
       returnTracking: String(args.returnTracking || '').slice(0, 100),
@@ -542,7 +545,9 @@ export async function createRefundLedger(args: {
             data: { balance: { increment: toMajor(giftMinor, order.currency) } } });
           await tx.giftCardLedger.create({ data: { storeId: store.id, giftCardId: card.id,
             orderId: order.id, delta: toMajor(giftMinor, order.currency),
-            balanceAfter: restored.balance, reason: 'refund', note: 'Gift portion restored on refund' } }).catch(() => {});
+            balanceAfter: restored.balance, reason: 'refund', note: 'Gift portion restored on refund' } });
+          // No .catch(() => {}): a swallowed ledger write committed the
+          // balance restore with no audit row; failure rolls the tx back.
         }
         await tx.order.update({ where: { id: order.id },
           data: { giftRefundedMinor: { increment: giftMinor } } });
@@ -575,7 +580,7 @@ export async function createRefundLedger(args: {
         currency: order.currency || '', recipientEmail: order.email, expiresAt } });
         await tx.giftCardLedger.create({ data: { storeId: store.id, giftCardId: card.id,
           orderId: order.id, delta: toMajor(rest, order.currency),
-          balanceAfter: card.balance, reason: 'refund', note: 'Store credit issued' } }).catch(() => {}); });
+          balanceAfter: card.balance, reason: 'refund', note: 'Store credit issued' } }); });
     mail(store, 'store_credit_issued', order,
       { refund_amount: `${order.currency} ${toMajor(rest, order.currency)}`, store_credit_code: code });
     await afterRefund(store, order, rows);

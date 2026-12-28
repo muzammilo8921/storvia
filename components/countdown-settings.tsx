@@ -40,7 +40,6 @@ export function CountdownSettings({slug,initial}:{slug:string;initial:CountdownC
   <h3 style={{marginTop:0}}>Announcement Countdown settings</h3>
   <p className="muted">A live ticking sale bar at the top of every storefront page.
    Leave the end date empty (with daily restart on) to count down to tonight midnight every day.</p>
-  {msg&&<div className="success" role="status">{msg}</div>}{err&&<div className="error" role="alert">{err}</div>}
   {endsAt&&new Date(endsAt).getTime()<=Date.now()&&<p role="status" style={{color:'#92400e',fontWeight:650,fontSize:13.5}}>That end date has already passed{evergreen?' — with daily restart on, the bar counts to tonight midnight instead.':' — shoppers will see the "after it ends" text, not a ticking timer.'}</p>}
   <label htmlFor="cd-message">Bar message</label>
   <input id="cd-message" className="input" maxLength={160} value={message} onChange={e=>edit(()=>setMessage(e.target.value))}
@@ -60,6 +59,8 @@ export function CountdownSettings({slug,initial}:{slug:string;initial:CountdownC
      <option value="yes">Yes — always ticking</option>
      <option value="no">No — stop at the end date</option></CustomSelect></div>
   </div>
+  {msg&&<div className="success" role="status" style={{marginTop:16}}>{msg}</div>}
+  {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
   <div className="row" style={{marginTop:16,gap:16,alignItems:'center',flexWrap:'wrap'}}>
    <button className="btn small" style={{minHeight:44}} disabled={busy||!dirty||!!linkErr} onClick={save}>{busy?'Saving…':'Save countdown'}</button>
    <SaveStatus busy={busy} dirty={dirty}/>

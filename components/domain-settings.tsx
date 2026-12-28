@@ -25,7 +25,9 @@ export function DomainSettings({slug}:{slug:string}){
     if(!d||d.checkFailed){setSlugErr(d?.error?humanError({server:d.error,action:'Check link name'}):'Could not check that link name — check your connection and type it again. Nothing was changed.');return}
     setAvail(d)}
   const clean=cleanDomain(domain);
-  const domainDirty=!!state&&clean!==''&&clean!==(state.customDomain||'');
+  // Clearing the saved domain out of the box is an unsaved change too —
+  // it used to drop the guard and look already removed.
+  const domainDirty=!!state&&clean!==(state.customDomain||'');
   const slugDirty=newSlug.trim()!==''&&newSlug.trim()!==(state?.slug||'');
   // Typed link/domain used to vanish on a sidebar click — guard both.
   useUnsavedGuard(!!state&&(slugDirty||domainDirty),'domain changes');
@@ -40,7 +42,8 @@ export function DomainSettings({slug}:{slug:string}){
     <label htmlFor="domain-slug">Change your store link name</label>
     <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}><input id="domain-slug" className="input" aria-label="New store link name" aria-invalid={!!slugErr} aria-describedby={slugErr?'domain-slug-err':undefined} value={newSlug} onChange={e=>checkSlug(e.target.value)} placeholder={state.slug} style={{flex:'1 1 180px',minWidth:0}}/>
       <button className="btn small" style={{minHeight:44}} disabled={busy||!avail?.available} onClick={async()=>{if(await confirm({title:`Change your store link to /s/${avail.slug}?`,description:'The old link stops working. Share the new link after this.',confirmLabel:'Change link',cancelLabel:'Keep old link'}))act({action:'rename-slug',slug:avail.slug})}}>Rename</button>
-      {newSlug.trim()&&<SaveStatus busy={busy} dirty dirtyLabel="Not saved yet — tap Rename"/>}</div>
+      {slugDirty&&<SaveStatus busy={busy} dirty dirtyLabel="Not saved yet — tap Rename"/>}</div>
+    {newSlug.trim()&&!slugDirty&&<p role="status" style={{color:'#15803d',fontWeight:700,margin:'6px 0 0',fontSize:13}}>That is your current link — nothing to rename.</p>}
     {slugErr&&<p id="domain-slug-err" role="alert" style={{color:'#b91c1c',fontWeight:700}}>{slugErr}</p>}
     {newSlug.trim().length>0&&newSlug.trim().length<3&&<p role="status" style={{color:'#b45309',fontWeight:700,margin:'6px 0 0',fontSize:13}}>Link names need at least 3 characters — keep typing to check availability.</p>}
     {msgLine('slug')}
@@ -58,7 +61,7 @@ export function DomainSettings({slug}:{slug:string}){
        <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{try{await navigator.clipboard.writeText(i.host);setMsgErr(false);setMsgAt('dns');setMsg('Host copied — paste it at your registrar.')}catch{setMsgErr(true);setMsgAt('dns');setMsg('Copy failed — select the host text above and copy it manually.')}}}>Copy host</button>
        <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={async()=>{try{await navigator.clipboard.writeText(i.value);setMsgErr(false);setMsgAt('dns');setMsg('Value copied — paste it at your registrar.')}catch{setMsgErr(true);setMsgAt('dns');setMsg('Copy failed — select the value text above and copy it manually.')}}}>Copy value</button></span>
       <div style={{fontFamily:'inherit'}}>{i.note}</div></div>)}</div>}
-    {cleanDomain(domain)&&cleanDomain(domain)!==(state.customDomain||'')&&
-     <p style={{margin:'6px 0 0'}}><SaveStatus busy={busy} dirty dirtyLabel={`Unsaved domain — tap Connect to save ${cleanDomain(domain)}`}/></p>}
+    {domainDirty&&
+     <p style={{margin:'6px 0 0'}}><SaveStatus busy={busy} dirty dirtyLabel={clean?`Unsaved domain — tap Connect to save ${clean}`:'Domain cleared here only — it still serves your store until you tap Remove'}/></p>}
     {msgLine('dns')}</section>;
 }

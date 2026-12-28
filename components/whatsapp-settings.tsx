@@ -24,14 +24,17 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [warn,setWarn]=useState('');
  const [snap,setSnap]=useState(()=>JSON.stringify(initial));
  const current={number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout};
- const dirty=JSON.stringify(current)!==snap;
+ const delayBad=delayText.trim()===''||!Number.isFinite(Number(delayText))
+   ||Number(delayText)<0||Number(delayText)>30;
+ // A typed-but-invalid delay (90) left delaySeconds untouched, so dirty
+ // stayed false: green "Saved", no guard, error showing.
+ const dirty=JSON.stringify(current)!==snap||delayBad
+   ||Number(delayText)!==(JSON.parse(snap).delaySeconds??initial.delaySeconds);
  useUnsavedGuard(dirty,'WhatsApp settings');
  const savedNumber=(()=>{try{return JSON.parse(snap).number||''}catch{return initial.number}})();
  const valid=normalizeWhatsAppNumber(number);
  // Typed delay outside 0-30 was silently clamped (90 saved as 30).
- const delayErr=delayText.trim()===''||!Number.isFinite(Number(delayText))
-   ||Number(delayText)<0||Number(delayText)>30
-   ?'Delay must be 0–30 seconds.':'';
+ const delayErr=delayBad?'Delay must be 0–30 seconds.':'';
  const testLink=whatsappChatLink(number,message.replaceAll('{store}',storeName).replaceAll('{page}',''));
  async function save(){
   setBusy(true);setMsg('');setErr('');
@@ -52,8 +55,6 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
    <h3 style={{margin:0,display:'inline'}}>WhatsApp Chat</h3>{' '}
    <span className="muted">{savedNumber?`· +${savedNumber} · live · not tested`:'· off — add a number'}{dirty?' · unsaved changes':''}</span>
   </summary>
-  {msg&&<div className="success" style={{marginTop:12}}>{msg}</div>}
-  {err&&<div className="error" style={{marginTop:12}}>{err}</div>}
   <div style={{marginTop:14}}>
    <label>WhatsApp number</label>
    <PhoneInput format="digits" value={number} onChange={v=>{setNumber(v);setWarn('');setMsg('');setErr('');}}/>
@@ -91,6 +92,8 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
    <input className="input" maxLength={500} value={message} onChange={e=>{setMessage(e.target.value);setMsg('');setErr('');}}
     placeholder="Assalam-o-Alaikum! I have a question about {store}."/>
   </details>
+  {msg&&<div className="success" role="status" style={{marginTop:16}}>{msg}</div>}
+  {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
   <div className="row" style={{marginTop:16,gap:16,alignItems:'center',flexWrap:'wrap'}}>
    <button className="btn small" style={{minHeight:44}} disabled={busy||!dirty||!!delayErr||(!!number.trim()&&!valid)} onClick={save}>{busy?'Saving…':'Save WhatsApp'}</button>
    <SaveStatus busy={busy} dirty={dirty}/>

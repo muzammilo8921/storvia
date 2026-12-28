@@ -2,11 +2,13 @@
 import {useState} from 'react';import {useRouter} from 'next/navigation';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
+import {useUnsavedGuard} from './use-unsaved-guard';
 // Inline restock/correction: type a delta (+10 / -2) or an absolute set value.
 export function InventoryAdjust({slug,productId,variantId,stock}:{slug:string;productId:string;variantId:string|null;stock:number}){
  const router=useRouter();const confirm=useConfirm();
  const [val,setVal]=useState('');const [busy,setBusy]=useState(false);
  const [err,setErr]=useState('');const [ok,setOk]=useState('');
+ useUnsavedGuard(!!val.trim(),'typed stock quantity');
  async function send(body:any,label:string){
   if(busy)return;
   if(body.setTo===0&&stock>0&&!(await confirm({title:'Mark out of stock?',danger:true,

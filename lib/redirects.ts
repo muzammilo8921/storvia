@@ -1,6 +1,7 @@
 import {prisma} from './prisma';
 import {liveWhere} from './content';
 import {csvCell} from './sanitize';
+import {isPublicHttpUrl} from './url-guard';
 /** URL redirects (FEATURE-PARITY §12): exact store-relative paths only
  * (no regex/wildcards in v1), 301/302, loop + chain-collapse + reserved /
  * live-route guards. fromPath/toPath are store-relative ("/pages/about"),
@@ -34,6 +35,18 @@ export function normalizeToPath(raw:unknown,storeSlug?:string):string{
   return normalizePath(v,storeSlug);
 }
 export const isExternalTo=(to:string)=>/^https:\/\//i.test(to);
+/** Serve-time target check (legacy rows included): internal targets must
+ *  stay inside the store prefix — dot segments (`/../other-store`,
+ *  `/%2e%2e//evil`) URL-normalise out of `/s/<slug>` in middleware, and
+ *  encoded separators (%2f/%5c) are separator smuggling. External targets
+ *  must be public https (no loopback/userinfo/mapped-v6). */
+export function isSafeRedirectTarget(to:string):boolean{
+ if(!to||/[\u0000-\u0020\u007f]/.test(to))return false;
+ if(isExternalTo(to))return isPublicHttpUrl(to,{httpsOnly:true});
+ if(to.includes('\\')||/%5c|%2f/i.test(to))return false;
+ if(!to.startsWith('/')||to.startsWith('//'))return false;
+ return !to.split('/').some(seg=>{let d=seg;try{d=decodeURIComponent(seg)}catch{}return d==='.'||d==='..';});
+}
 
 /** Pure validation (no DB): shape, reserved, self-loop. Loop-across-rows and
  * live-route checks need the store's rows — see validateRedirectForStore. */
@@ -63,14 +76,16 @@ export function validateRedirectShape(fromRaw:unknown,toRaw:unknown,statusCode:u
   // (and can probe local services from the store domain); userinfo
   // (https://trusted@evil) disguises the real host. Same set as the
   // delivery/payment URL gates.
-  if(isExternalTo(toPath)){
-    try{const u=new URL(toPath);const h=u.hostname.toLowerCase().replace(/\.+$/,'');
-      if(u.username||u.password||h==='localhost'||h.endsWith('.localhost')
-        ||h==='::1'||h==='[::1]'||/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)
-        ||/^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h))
-        return{ok:false,error:'New address cannot point at localhost or contain a username.'};
-    }catch{return{ok:false,error:'New address is not a valid https URL.'}}
-  }
+  if(isExternalTo(toPath)&&!isPublicHttpUrl(toPath,{httpsOnly:true}))
+    return{ok:false,error:'New address cannot point at localhost or contain a username.'};
+  // Dot segments escape the /s/<slug> prefix when middleware joins the
+  // target (`/s/<slug>/../other` -> another store); encoded separators
+  // in either address are the same smuggle. normalizePath already
+  // decoded %2e%2e to `..`, so check the normalised segments.
+  const dotSeg=(p:string)=>p.split('/').some(s=>s==='.'||s==='..');
+  if(dotSeg(fromPath)||(!isExternalTo(toPath)&&dotSeg(toPath))
+     ||/%2f/i.test(String(fromRaw||''))||(!isExternalTo(toPath)&&/%2f/i.test(String(toRaw||''))))
+    return{ok:false,error:'Addresses cannot contain . or .. segments or encoded slashes.'};
   return{ok:true,fromPath,toPath,statusCode:code};
 }
 

@@ -12,8 +12,8 @@ function cartTotal(slug:string):number{
   return a.reduce((s:number,i:any)=>s+(Number.isFinite(i?.price)?i.price:0)*Math.min(99,Math.max(0,Math.floor(Number(i?.quantity)||0))),0);
  }catch{return 0}
 }
-export function FreeShippingBar({total,over,currency,accent,slug}:
- {total?:number;over:number;currency:string;accent?:string;slug?:string}){
+export function FreeShippingBar({total,over,currency,accent,slug,preDiscount}:
+ {total?:number;over:number;currency:string;accent?:string;slug?:string;preDiscount?:boolean}){
  const [live,setLive]=useState<number|null>(null);
  useEffect(()=>{
   if(total!==undefined||!slug)return;
@@ -24,7 +24,7 @@ export function FreeShippingBar({total,over,currency,accent,slug}:
  },[slug,total]);
  const p=freeShippingProgress(total!==undefined?total:(live??0),over);
  if(p.state==='disabled')return null;
- const msg=freeShippingMessage(p,currency);
+ const msg=freeShippingMessage(p,currency,preDiscount);
  const bar=p.unlocked?'#16a34a':(accent||'#6d28d9');
  return <div style={{marginBottom:16}} data-freeshipping={p.state}>
   <p className="muted" role="status" style={{margin:'0 0 8px',fontWeight:p.unlocked||p.state==='almost'?700:undefined,

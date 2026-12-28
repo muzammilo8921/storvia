@@ -174,8 +174,10 @@ export const billingDeps:BillingDeps={
  },
  async recordRefund(a){
   const db:any=prisma;
+  // No .catch(()=>null): a failed lookup read as "no such payment", the
+  // refund was dropped and the webhook still marked done (no retry).
   const row=await db.payment.findFirst({where:{provider:a.provider,
-   OR:[{providerRef:a.providerRef},{providerAltRef:a.providerRef}]}}).catch(()=>null);
+   OR:[{providerRef:a.providerRef},{providerAltRef:a.providerRef}]}});
   if(!row)return;
   const refundedMinor=Math.min(row.amountMinor,(row.refundedMinor||0)+a.amountMinor);
   await db.payment.update({where:{id:row.id},data:{refundedMinor,
@@ -184,17 +186,19 @@ export const billingDeps:BillingDeps={
  async saveCheckoutSession(a){
   // Binding ref = Stripe subscription id; it must stay valid for every
   // monthly renewal invoice, so no expiry is stamped on it.
-  const prev=await (prisma as any).checkoutSession.findUnique({where:{provider_providerRef:{provider:a.provider,providerRef:a.providerRef}}}).catch(()=>null);
+  const prev=await (prisma as any).checkoutSession.findUnique({where:{provider_providerRef:{provider:a.provider,providerRef:a.providerRef}}});
   if(prev){if(prev.storeId!==a.storeId||prev.planId!==a.planId)throw new Error('Binding mismatch');return;}
   await (prisma as any).checkoutSession.create({data:{storeId:a.storeId,planId:a.planId,provider:a.provider,providerRef:a.providerRef,status:'created',expiresAt:null}});
  },
  async findCheckoutSession(provider,providerRef){
-  const row=await (prisma as any).checkoutSession.findUnique({where:{provider_providerRef:{provider,providerRef}}}).catch(()=>null);
+  // Throw on DB error (webhook 500 -> provider retry), never null:
+  // null reads as "unbound" and a real payment/refund is dropped.
+  const row=await (prisma as any).checkoutSession.findUnique({where:{provider_providerRef:{provider,providerRef}}});
   return row?{storeId:row.storeId,planId:row.planId as PlanId}:null;
  },
  async findPaymentByProviderRef(provider,providerRef){
   const row=await (prisma as any).payment.findFirst({where:{provider,
-   OR:[{providerRef},{providerAltRef:providerRef}]}}).catch(()=>null);
+   OR:[{providerRef},{providerAltRef:providerRef}]}});
   return row?{storeId:row.storeId,planId:row.planId as PlanId,amountMinor:row.amountMinor,currency:row.currency,refundedMinor:row.refundedMinor||0}:null;
  },
  async audit(action,storeId,detail){await auditBilling('system',null,storeId||null,action,detail);},
@@ -238,7 +242,7 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
    // Provider-returned destination is not trusted blindly: https on
    // Stripe's checkout host only, else a compromised/misrouted response
    // sends the paying seller to an arbitrary site.
-   try{const u=new URL(d.url);if(u.protocol!=='https:'||u.hostname!=='checkout.stripe.com'||u.username||u.password)throw 0}
+   try{const u=new URL(d.url);if(u.protocol!=='https:'||u.hostname!=='checkout.stripe.com'||u.port||u.username||u.password)throw 0}
    catch{throw new Error('Card payment could not start. Try again.')}
    // Subscription id usually does not exist until checkout completes;
    // bind the session id now, subscription binding lands via the
@@ -328,7 +332,7 @@ export async function cancelBillingSub(storeId:string){
  const subs=await activeBillingSubs(storeId);if(!subs.length)throw new Error('No active subscription.');
  for(const {row,sub} of subs){
   const body=new URLSearchParams({cancel_at_period_end:'true'});
-  const r=await fetch(`https://api.stripe.com/v1/subscriptions/${sub.id}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString(),signal:AbortSignal.timeout(15_000)});
+  const r=await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(sub.id)}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString(),signal:AbortSignal.timeout(15_000)});
   if(!r.ok)throw new Error('Cancel failed. Try again.');
   // Stripe accepted the cancel; a swallowed DB mark left the row
   // 'active' and the seller told a clean success. Throw: retrying
@@ -348,7 +352,7 @@ export async function switchBillingPlan(storeId:string,planId:PlanId){
   'items[0][price_data][unit_amount]':String(price.amountMinor),'items[0][price_data][recurring][interval]':'month',
   'items[0][price_data][product_data][name]':`Storvia ${planId} plan — monthly`,
   proration_behavior:'create_prorations','metadata[planId]':planId,'metadata[storeId]':storeId,cancel_at_period_end:'false'});
- const r=await fetch(`https://api.stripe.com/v1/subscriptions/${sub.id}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString(),signal:AbortSignal.timeout(15_000)});
+ const r=await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(sub.id)}`,{method:'POST',headers:{Authorization:`Bearer ${creds.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:body.toString(),signal:AbortSignal.timeout(15_000)});
  if(!r.ok)throw new Error('Plan switch failed. Try again.');
  await (prisma as any).checkoutSession.update({where:{id:row.id},data:{planId,status:'created'}})
   .catch((e:any)=>{console.error('[billing] plan-switch mark failed:',row.id,e?.code||'',e instanceof Error?e.message:e);
@@ -359,7 +363,7 @@ export async function switchBillingPlan(storeId:string,planId:PlanId){
  // the seller while activeBillingSubs skipped the hidden row forever.
  let duplicateFailed=0;
  for(const extra of subs.slice(1)){
-  const del=await fetch(`https://api.stripe.com/v1/subscriptions/${extra.sub.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${creds.secretKey}`},signal:AbortSignal.timeout(15_000)})
+  const del=await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(extra.sub.id)}`,{method:'DELETE',headers:{Authorization:`Bearer ${creds.secretKey}`},signal:AbortSignal.timeout(15_000)})
    .catch((e:any)=>{console.error('[billing] duplicate cancel failed:',extra.row.id,e instanceof Error?e.message:e);return null});
   if(!del||!del.ok){duplicateFailed++;
    if(del)console.error('[billing] duplicate cancel rejected:',extra.row.id,'status',del.status);

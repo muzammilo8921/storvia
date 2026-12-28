@@ -3,13 +3,13 @@ import {useState} from 'react';
 import {humanError} from '@/lib/human-status';
 import {useRouter} from 'next/navigation';
 import {useConfirm,usePrompt} from './modal-drawer';
-import {toast} from './toast';
 
 /**
  * Owner → Users row actions (suspend/activate, make/remove owner).
- * Uses the mounted glass ModalProvider (useConfirm) and ToastProvider
- * instead of native confirm()/alert(), and never leaves a button stuck
- * busy on a network failure (the shared OwnerAction had no try/catch).
+ * Uses the mounted glass ModalProvider (useConfirm) instead of native
+ * confirm()/alert(), never leaves a button stuck busy on a network
+ * failure, and puts each result under the row's buttons, once (a delete
+ * shows "Deleted" in place). Cancelling the password prompt is silent.
  */
 type Action='user.suspend'|'user.activate'|'user.makeOwner'|'user.removeOwner'|'user.delete';
 
@@ -30,28 +30,30 @@ export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=fa
  const [busy,setBusy]=useState<Action|null>(null);
  const [curStatus,setCurStatus]=useState(status);
  const [gone,setGone]=useState(false);
+ const [result,setResult]=useState<{text:string;error?:boolean}|null>(null);
 
  async function run(action:Action,opts?:{title:string;description?:string;confirmLabel:string;danger?:boolean}){
   if(busy)return;
   const needsPw0=['user.delete','user.suspend','user.makeOwner','user.removeOwner'].includes(action);
   if(opts&&!needsPw0&&!(await confirm(opts)))return; // pw actions confirm in the prompt
-  setBusy(action);
+  setBusy(action);setResult(null);
   try{
    const needsPw=['user.delete','user.suspend','user.makeOwner','user.removeOwner'].includes(action);
-   const pw=needsPw?((await promptDialog({title:opts?.title||'Enter your owner password to confirm',description:(opts?.description?opts.description+' ':'')+'Enter your owner password to confirm.',placeholder:'Owner password',inputType:'password',confirmLabel:opts?.confirmLabel||'Confirm',cancelLabel:'Keep as is',danger:opts?.danger}))||''):'';
+   const pw=needsPw?(await promptDialog({title:opts?.title||'Enter your owner password to confirm',description:(opts?.description?opts.description+' ':'')+'Enter your owner password to confirm.',placeholder:'Owner password',inputType:'password',confirmLabel:opts?.confirmLabel||'Confirm',cancelLabel:'Keep as is',danger:opts?.danger})):'';
    const password=pw;
-   if(needsPw&&!password){toast.warning('Nothing changed — password not entered.');return;}
+   if(password===null)return; // cancelled the prompt — silent, nothing attempted
+   if(needsPw&&!password){setResult({error:true,text:'Password not entered — nothing was changed.'});return;}
    const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({action,id:userId,password})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok){toast.error(humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'}));return;}
-   toast.success(`${email} ${DONE[action]}.`);
+   if(!r.ok){setResult({error:true,text:humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'})});return;}
+   if(action!=='user.delete')setResult({text:`${email} ${DONE[action]}.`});
    if(action==='user.suspend')setCurStatus('suspended');
    if(action==='user.activate')setCurStatus('active');
    if(action==='user.delete')setGone(true);
    router.refresh();
   }catch{
-   toast.error('Network error — nothing was changed. Please try again.');
+   setResult({error:true,text:'Network error — nothing was changed. Please try again.'});
   }finally{
    setBusy(null);
   }
@@ -64,15 +66,18 @@ export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=fa
   </button>
  );
 
+ const resultEl=result&&<p className={result.error?'error':'muted'} role={result.error?'alert':'status'}
+  style={{margin:'8px 0 0',fontSize:12.5,overflowWrap:'anywhere'}}>{result.text}</p>;
  if(gone)return <span className="muted">Deleted</span>;
  // Primary-owner row: no suspend/delete/demote, but a suspended primary
  // must still be unblockable from here or nobody can restore access.
- if(unblockOnly)return <div className="row" style={{flexWrap:'wrap'}}>
+ if(unblockOnly)return <div>
+  <div className="row" style={{flexWrap:'wrap'}}>
   {curStatus==='suspended'
    ?btn('user.activate','Unsuspend','btn secondary small')
    :<span className="muted">Protected</span>}
- </div>;
- return <div className="row" style={{flexWrap:'wrap'}}>
+  </div>{resultEl}</div>;
+ return <div><div className="row" style={{flexWrap:'wrap'}}>
   {curStatus==='suspended'
    ?btn('user.activate','Unsuspend','btn secondary small')
    :!isSelf&&btn('user.suspend','Suspend','btn danger small',{
@@ -92,5 +97,5 @@ export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=fa
     title:`Delete account ${email}?`,
     description:'This deletes the account and all its stores permanently. This email can sign up again, but its free month resumes from the original start — it does not reset.',
     confirmLabel:'Delete permanently',danger:true})}
- </div>;
+ </div>{resultEl}</div>;
 }

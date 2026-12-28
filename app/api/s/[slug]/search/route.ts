@@ -4,7 +4,7 @@ import {searchProductsDetailed,searchExtras,suggestQuery,SEARCH_MAX_Q} from '@/l
 import {clientIp} from '@/lib/rate-limit';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
-import {isBuyable,minPurchasablePrice,priceRangeOf} from '@/lib/catalog';
+import {isBuyable,minPurchasablePrice,priceRangeOf,headlineCompareAt} from '@/lib/catalog';
 export const dynamic='force-dynamic';
 /** Predictive storefront search: GET /api/s/<slug>/search?q=term
  * Returns top products (relevance-ranked), matching collections/pages/posts,
@@ -30,7 +30,7 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
    return {id:p.id,title:p.title,price:minPurchasablePrice(p),priceRange:range,
     // dec28-next33: full price alone hid the advance/balance split.
     preorderAdvance:livePre&&pct!=null&&pct<100?Math.round(minPurchasablePrice(p)*Math.min(100,Math.max(0,pct)))/100:null,
-    compareAt:range||(!isBuyable(p)&&(p.variants||[]).length)?null:p.compareAt,image:p.image,stock:isBuyable(p)?99:0,
+    compareAt:headlineCompareAt(p),image:p.image,stock:isBuyable(p)?99:0,
     collection:p.collection?.title||null}}),
   collections:extras.collections.map(c=>({slug:c.slug,title:c.title})),
   pages:extras.pages.map(p=>({slug:p.slug,title:p.title})),

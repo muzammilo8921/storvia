@@ -44,6 +44,10 @@ export function publicProduct(p: any) {
     // name the advance immediately — it lived only behind a client
     // fetch, so first paint (or a failed fetch) sold the full price.
     preorderDepositPercent: typeof p.preorderDepositPercent==='number'?p.preorderDepositPercent:null,
+    // dec28-next34: derived bundle availability (bucketed like stock);
+    // null = untracked components, undefined = not a bundle/not fetched.
+    bundleAvailable: p.kind==='bundle'&&p.bundleAvailable!==undefined
+      ?(p.bundleAvailable===null?null:publicStock(p.bundleAvailable)):undefined,
     weightKg: p.weightKg || 0, requiresShipping: p.requiresShipping !== false,
     trackStock: p.trackStock !== false, backorder: p.backorder || 'deny',
     options: p.options || '', featured: !!p.featured,

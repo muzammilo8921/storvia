@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';import {z} from 'zod';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {isPurchasable,purchasableCap,featuredImage} from '@/lib/product-options';
-import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
+import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,romanIntervalLabel} from '@/lib/product-types';
 import {bundleStock} from '@/lib/product-types-server';
 import {liveProductWhere} from '@/lib/products';
 import {jsonRoute} from '@/lib/api-error';
@@ -28,6 +28,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Member-only lines reveal nothing (no title/price) to non-members.
  const member=products.some((pr:any)=>pr.memberOnly)?await sessionIsMember(store.id):false;
  const lines:any[]=[];
+ // dec28-next37: shared stock pool — same variant in one-time +
+ // subscription lines (or same product, no variant) draws one stock.
+ // Per-line caps let 5+5 pass on stock 5; checkout tx then rejected
+ // after the whole form. Clamp later lines to what remains.
+ const poolLeft=new Map<string,number>();
  for(const item of p.data.items){
   const prod:any=byId.get(item.productId);
   if(prod?.memberOnly&&!member){lines.push({productId:item.productId,variantId:item.variantId||null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'members_only',quantity:item.quantity});continue}
@@ -54,13 +59,24 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     const plan=await (prisma as any).sellingPlan.findFirst({where:{id:item.sellingPlanId,storeId:store.id,productId:prod.id,active:true}}).catch(()=>null);
     if(!plan||(plan.variantId&&plan.variantId!==(variant?.id||''))){lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId,available:false,reason:'unavailable',quantity:item.quantity});continue}
     price=plan.trialDays>0?0:planPrice(variant?variant.price:prod.price,plan.discountPercent);
-    planLabel=`Subscription ${intervalLabel(plan.interval,plan.intervalCount)}${plan.trialDays?` · ${plan.trialDays}d free trial`:''}`;
+    planLabel=`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`;
+  }
+  let qty=Math.min(item.quantity,Math.max(1,cap||1));let maxQ=available?(cap<=5?cap:99):0;
+  if(available&&!virtual&&!preorder&&kind!=='bundle'&&cap<99){
+    const pk=prod.id+':'+(variant?.id||'');
+    const left=poolLeft.has(pk)?poolLeft.get(pk)!:cap;
+    qty=Math.min(qty,left);poolLeft.set(pk,Math.max(0,left-qty));
+    // dec28-next38: maxQuantity = the whole pool cap on EVERY line
+    // (bucketed like stock) — qty+remaining was asymmetric, so cart
+    // steppers could not compute the shared-pool limit per line.
+    maxQ=cap<=5?cap:99;
+    if(qty<=0){lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'out_of_stock',quantity:item.quantity});continue}
   }
   lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId||null,planLabel,kind,
    preorderReleaseAt:preorder?prod.preorderReleaseAt:null,preorderBalance:preorder?preorder.balance:0,available,reason:available?null:'out_of_stock', // dec28-next31: available/reason restored (next30 comment had swallowed them, emptying every revalidated cart)
    title:prod.title,variant:prod.variants.length>1?(variant?.title||''):'',
    image:(variant as any)?.image||featuredImage(prod as any),
-   price,stock:available?99:0,quantity:Math.min(item.quantity,Math.max(1,cap||1)),maxQuantity:available?(cap<=5?cap:99):0, // dec28-next27 bucketed cap: cart steppers stop at real low stock instead of re-inflating to 99 after clamp
+   price,stock:available?99:0,quantity:qty,maxQuantity:maxQ, // dec28-next27 bucketed cap: cart steppers stop at real low stock instead of re-inflating to 99 after clamp
    weightKg:virtual?0:((variant as any)?.weightKg>0?(variant as any).weightKg:(prod.weightKg||0)),
    requiresShipping:!virtual&&(variant as any)?.requiresShipping!==false&&prod.requiresShipping!==false});
  }

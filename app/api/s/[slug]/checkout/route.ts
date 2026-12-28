@@ -58,8 +58,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Suffix query + exact normalized compare (03xx == +923xx), no fuzzy hit.
  const blockedPhone=normalizePhone(d.phone);
  if(blockedPhone.length>=10){
+  // No .catch(()=>[]): a failed blocklist lookup read as "nobody
+  // blocked" and a blocked customer ordered under a fresh email.
   const rows=await prisma.customer.findMany({where:{storeId:store.id,status:'blocked',
-   phone:{contains:blockedPhone.slice(-9)}},select:{phone:true},take:50} as any).catch(()=>[] as any[]);
+   phone:{contains:blockedPhone.slice(-9)}},select:{phone:true},take:50} as any);
   if((rows as any[]).some((r:any)=>normalizePhone(r.phone)===blockedPhone))
    return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
  }

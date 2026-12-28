@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {normalizePath} from '@/lib/redirects';
+import {normalizePath,isSafeRedirectTarget} from '@/lib/redirects';
 import {checkRateLimit,clientIp} from '@/lib/rate-limit';
 import {jsonRoute} from '@/lib/api-error';
 export const runtime='nodejs';
@@ -37,9 +37,10 @@ async function GETHandler(req:Request){
   // Only store-relative paths and explicit https targets may be served,
   // and only with a real redirect status code.
   const to=String(row?.toPath||'');
-  if(!row||!ALLOWED_STATUS.has(row.statusCode)
-     ||to.includes('\\')||/%5c/i.test(to)||/[\u0000-\u0020\u007f]/.test(to)
-     ||!(to.startsWith('/')&&!to.startsWith('//'))&&!/^https:\/\/[^\s]+$/i.test(to))
+  // isSafeRedirectTarget also refuses legacy loopback/userinfo https
+  // (save gate rejects them, resolve served them) and dot-segment
+  // targets that escape the store prefix in middleware (next36).
+  if(!row||!ALLOWED_STATUS.has(row.statusCode)||!isSafeRedirectTarget(to))
     return json({redirect:null});
   // Counted hit = middleware resolve (x-storvia-resolve marker; direct
   // public GETs never count), deduped per IP and under a per-redirect

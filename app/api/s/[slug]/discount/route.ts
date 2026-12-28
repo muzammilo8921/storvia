@@ -101,7 +101,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const identity = await discountIdentityContext(prisma, store.id, email, p.data.phone);
   const firstOrder = identity.firstOrder;
   const customerUses = identity.customerUses;
-  const entered = (enteredList as any[])[0] || null;
+  const entered = (enteredList as any[]).find((x: any) => x.code === codes[0]) || null;
   const candidates = [...(enteredList as any[]), ...automatics] as any[];
   // Discount country scopes are ISO codes (PK,AE); accept a country name
   // too and normalize, else a name never matches and preview != checkout.
@@ -147,7 +147,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const discount = resolved.merchandiseDiscount;
   return NextResponse.json({
     ok: true, code: primary.code, title: primary.title, automatic: !code || applied.every(a => a.automatic),
-    label: applied.map(a => a.label).join(' + '), type: entered?.type, value: entered?.value,
+    // type/value only when the entered code actually applied: a
+    // combine-dropped code otherwise leaked its terms to a guesser.
+    label: applied.map(a => a.label).join(' + '),
+    type: applied.some(a => a.code === code) ? entered?.type : undefined,
+    value: applied.some(a => a.code === code) ? entered?.value : undefined,
     subtotal, discount, shippingDiscount: resolved.shippingDiscount, applied, codes,
     // Same existence-oracle mask as the error path, for stacked codes.
     dropped: resolved.dropped.filter(d => codes.includes((d.discount as any).code)).map(d =>

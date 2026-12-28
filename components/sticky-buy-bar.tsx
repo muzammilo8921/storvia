@@ -1,6 +1,8 @@
 'use client';
 import CustomSelect from './custom-select';
 import {isPurchasable,purchasableCap,defaultVariant,featuredImage} from '@/lib/product-options';
+import {bundleCap} from '@/lib/catalog';
+import {romanIntervalLabel} from '@/lib/product-types';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -92,13 +94,14 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
   :isPreorder&&depositPct!=null?Math.round(basePrice*depositPct)/100
   :basePrice;
  const stock=variant?variant.stock:product.stock;
- const buyable=virtual?true:(variant?isPurchasable(variant):stock>0);
- const capQty=virtual?99:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
+ const bc=bundleCap({...product,kind}); // dec28-next34: component stock
+ const buyable=virtual?true:bc!==undefined?bc>0:(variant?isPurchasable(variant):stock>0);
+ const capQty=virtual?99:bc!==undefined?bc:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
  // dec28-next30: deposit advance, not full price (see AddToCart) —
  // label the balance, suppress the invented compare-at sale.
  const preorderBalance=isPreorder&&depositPct!=null
   ?Math.max(0,Math.round((basePrice-Math.round(basePrice*depositPct)/100)*100)/100):0;
- const compareAtRaw=variant?(variant.compareAt??(variants.length>1?null:product.compareAt)):product.compareAt;const compareAt=!preorderBalance&&compareAtRaw&&compareAtRaw>price?compareAtRaw:null;
+ const compareAtRaw=variant?(variant.compareAt??(variants.length>1?null:product.compareAt)):product.compareAt;const compareAt=buyable&&!preorderBalance&&compareAtRaw&&compareAtRaw>price?compareAtRaw:null;
  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 
  function add(goCheckout=false){
@@ -106,14 +109,16 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
   const now=Date.now();if(now-addLock.current<700)return;addLock.current=now; // double-tap dedupe, same as AddToCart
   const items=getCart(slug);
   const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(plan?.id||''));
-  const cap=Math.max(1,capQty);
+  // dec28-next37: shared stock pool across plan lines (see AddToCart).
+  const otherQty=virtual?0:items.filter(i=>i!==found&&i.productId===product.id&&(i.variantId||'')===variantId).reduce((a,i)=>a+i.quantity,0);
+  const cap=Math.max(0,capQty-otherQty);
   const already=found?found.quantity:0;
-  if(already>=cap){setMsg('Available sab cheezein pehle hi cart mein hain.');return}
+  if(cap<=0||already>=cap){setMsg(cap<=0?'Is cheez ka sara stock pehle hi cart mein hai — ek dafa wali aur subscription wali cheez ek hi stock se aati hai.':'Available sab cheezein pehle hi cart mein hain.');return}
   const added=Math.min(qty,cap-already);
-  if(found){found.quantity=already+added;found.maxQuantity=cap;found.price=price;found.preorderBalance=preorderBalance||undefined;found.preorderReleaseAt=isPreorder?String(preorderAt):undefined}
+  if(found){found.quantity=already+added;found.maxQuantity=cap;found.price=price;found.planLabel=plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined;found.preorderBalance=preorderBalance||undefined;found.preorderReleaseAt=isPreorder?String(preorderAt):undefined}
   else items.push({productId:product.id,variantId:variantId||undefined,
    sellingPlanId:plan?.id||undefined,
-   planLabel:plan?`Har ${plan.intervalCount} ${plan.interval} baad subscription${plan.trialDays?` · ${plan.trialDays} din free trial`:''}`:undefined,
+   planLabel:plan?`Subscription — ${romanIntervalLabel(plan.interval,plan.intervalCount)} khud order${plan.trialDays?` · pehle ${plan.trialDays} din muft trial, aaj paisay nahi`:''}`:undefined,
    kind,title:product.title,
    variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:added,maxQuantity:cap,preorderBalance:preorderBalance||undefined,preorderReleaseAt:isPreorder?String(preorderAt):undefined,
    weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),
@@ -145,7 +150,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
     <span className="row" style={{gap:8,flexWrap:'wrap'}}>
      <b style={accent?{color:accent}:undefined}>{fmt(price)}</b>
      {compareAt&&<s className="muted">{fmt(compareAt)}</s>}
-     <span className="muted">{!buyable?'Stock khatam hai':preorderBalance>0?`advance hai — baaki ${fmt(preorderBalance)} release par`:isPreorder?'Pre-order hai':kind==='digital'?'Foran download':kind==='membership'?'Membership':'Stock mein hai'}{plan?' · subscription':''}</span>
+     <span className="muted">{!buyable?'Stock khatam hai':preorderBalance>0?`advance hai — baaki ${fmt(preorderBalance)} release par`:isPreorder?'Pre-order hai':kind==='digital'?'Foran download':kind==='membership'?'Membership':'Stock mein hai'}{plan?(plan.trialDays?` · subscription, pehle ${plan.trialDays} din muft trial — aaj paisay nahi`:' · subscription'):''}</span>
     </span>
     {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:52}}>Cart dekhein</Link></span>}
    </div>
@@ -155,8 +160,8 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
       window.dispatchEvent(new CustomEvent('storvia-variant-select',{detail:{productId:product.id,variantId:e.target.value}}));
       const v=variants.find((x:any)=>x.id===e.target.value);
       window.dispatchEvent(new CustomEvent('storvia-variant-image',{detail:{image:v?.image||'',variantTitle:v?.title||''}}));}}>
-    {variants.map((v:any)=><option key={v.id} value={v.id} disabled={!virtual&&!isPurchasable(v)}>
-     {v.title} — {fmt(v.price)}{!virtual&&!isPurchasable(v)?' (stock khatam)':''}</option>)}
+    {variants.map((v:any)=><option key={v.id} value={v.id} disabled={!(virtual||(bc!==undefined?bc>0:isPurchasable(v)))}>
+     {v.title} — {fmt(v.price)}{!(virtual||(bc!==undefined?bc>0:isPurchasable(v)))?' (stock khatam)':''}</option>)}
    </CustomSelect>}
    <div className="row" style={{gap:6,alignItems:'center'}}>
     <button type="button" className="btn secondary" style={{minWidth:52,minHeight:52,justifyContent:'center',padding:'8px 0'}} aria-label="Quantity kam karein"

@@ -30,6 +30,12 @@
 .sv-home h2 em{font-style:normal;color:var(--lime);position:relative}
 .sv-sub{font-size:18px;color:var(--mut);line-height:1.65;max-width:640px;margin:0}
 .sv-center{text-align:center}.sv-center .sv-sub{margin:0 auto}
+/* dec28-next36: eyebrow lives inside its h2 (extraction-proof, no
+   stray "Features" after counts); same visual stack as before. */
+.sv-center h2{margin-top:0}
+.sv-home h2 .sv-eyebrow{margin-bottom:18px;letter-spacing:.16em}
+.sv-home h2 .sv-h{display:block}
+.sv-stats{list-style:none;padding:0}
 .sv-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:14px 26px;border-radius:999px;
  font-weight:800;font-size:15px;color:#1a2e05;border:1px solid rgba(101,163,13,.35);cursor:pointer;
  background:linear-gradient(135deg,#bef264,#84cc16);box-shadow:0 14px 32px rgba(101,163,13,.32),inset 0 1px 0 rgba(255,255,255,.7);

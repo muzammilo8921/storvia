@@ -12,7 +12,7 @@ import {NETWORK_ERROR} from '@/lib/human-status';
 export function LoyaltyPanel({ slug, currency }: { slug: string; currency: string }) {
   const [data, setData] = useState<any>(null);
   const [cfg, setCfg] = useState<any>(null);
-  const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [result, setResult] = useState<{zone:string;text:string;err?:boolean}|null>(null);
   const [adjust, setAdjust] = useState({ customerId: '', delta: '', reason: '' });
   const [busy, setBusy] = useState(false); const [cfgSnap, setCfgSnap] = useState(''); const [loadErr, setLoadErr] = useState(''); const confirm = useConfirm();
   const load = useCallback(async () => {
@@ -33,16 +33,17 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
     <div className="error" role="alert">{loadErr}</div>
     <button className="btn secondary" style={{minHeight:44,marginTop:10}} onClick={load}>Try again</button>
   </section> : null;
-  async function post(body: any, okMsg: string) {
+  // Result by the button tapped (rules vs adjust), not at the card top.
+  async function post(body: any, okMsg: string, zone: string) {
     if (busy) return;
-    setBusy(true); setErr(''); setMsg('');
+    setBusy(true); setResult(null);
     try {
       const r = await fetch(`/api/dashboard/${slug}/loyalty`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Loyalty update',dataSafe:'No points were changed.'})); return false; }
-      setMsg(okMsg); load(); return true;
-    } catch { setErr(NETWORK_ERROR('Loyalty update') + ' No points were changed.'); return false; }
+      if (!r.ok) { setResult({zone,err:true,text:humanError({status:r.status,server:d.error,action:'Loyalty update',dataSafe:'No points were changed.'})}); return false; }
+      setResult({zone,text:okMsg}); load(); return true;
+    } catch { setResult({zone,err:true,text:NETWORK_ERROR('Loyalty update') + ' No points were changed.'}); return false; }
     finally { setBusy(false); }
   }
   const cfgDirty = cfgDirty0;
@@ -64,8 +65,6 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
   return (
     <section className="card" style={{ marginTop: 24 }} aria-label="Loyalty points">
       <h2 style={{ marginTop: 0 }}>Loyalty points</h2>
-      {msg && <div className="success" role="status">{msg}</div>}
-      {err && <div className="error" role="alert">{err}</div>}
       <p className="muted">
         {data.outstandingPoints.toLocaleString()} points outstanding across {data.holders} customer(s) ·
         liability {currency} {Number(data.liability).toLocaleString()}
@@ -79,9 +78,10 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
         <div><label>Max % of order payable in points</label>{num('maxRedeemPercent','Max percent of order payable in points')}</div>
         <div><label>Points for a verified review (0 = off)</label>{num('reviewPoints','Points for a verified review')}</div>
       </div>
+      {result?.zone==='rules' && <div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:12}}>{result.text}</div>}
       <div className="row" style={{gap:10,marginTop:12,alignItems:'center',flexWrap:'wrap'}}>
       <button className="btn" style={{ minHeight: 48 }} disabled={busy || !cfgDirty || !!cfgProblem}
-        onClick={() => post({ action: 'config', config: cfg }, 'Rules are live for new orders.')}>
+        onClick={() => post({ action: 'config', config: cfg }, 'Rules are live for new orders.', 'rules')}>
         {busy ? 'Saving…' : 'Save rules'}</button>
       <SaveStatus dirty={cfgDirty} busy={busy} dirtyLabel={cfgProblem ? 'Fix the marked rule first' : 'Unsaved rule changes'} />
       </div>
@@ -110,9 +110,10 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
             if (!(await confirm({ title: `${delta > 0 ? 'Give' : 'Take back'} ${Math.abs(delta)} points ${delta > 0 ? 'to' : 'from'} ${who?.name || who?.email || 'this customer'}?`,
               description: `Their balance goes from ${who?.points ?? '?'} to ${(who?.points ?? 0) + delta} points.${(who?.points ?? 0) + delta < 0 ? ' That is below zero — they would owe points back before earning again.' : ''}${adjust.reason ? ` Reason: ${adjust.reason}` : ''}`,
               confirmLabel: delta > 0 ? 'Give points' : 'Take back points', cancelLabel: 'Cancel', danger: delta < 0 }))) return;
-            if (await post({ customerId: adjust.customerId, delta, reason: adjust.reason }, 'Points adjusted.')) setAdjust({ customerId: '', delta: '', reason: '' });
+            if (await post({ customerId: adjust.customerId, delta, reason: adjust.reason }, 'Points adjusted.', 'adjust')) setAdjust({ customerId: '', delta: '', reason: '' });
           }}>
           Adjust points</button>
+        {result?.zone==='adjust' && <div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:12}}>{result.text}</div>}
         {!busy && (!adjust.customerId || !Number(adjust.delta)) &&
           <span role="status" style={{marginLeft:10,fontSize:13.5,fontWeight:650}}>{!adjust.customerId ? 'Choose a customer first' : 'Enter points to give (+) or take back (−)'}</span>}
       </>}

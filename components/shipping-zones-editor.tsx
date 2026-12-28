@@ -41,8 +41,12 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
  const [hidePaid,setHidePaid]=useState(hidePaid0!==false);
  const snapshot=()=>JSON.stringify({zones,pickup,uncovered,hidePaid});
  const [baseline,setBaseline]=useState(()=>JSON.stringify({zones:initial,pickup:pickup0,uncovered:uncovered0==='block'?'block':'flat',hidePaid:hidePaid0!==false}));
+ const [msg,setMsg]=useState('');
  const dirty=snapshot()!==baseline;
  useUnsavedGuard(dirty,'shipping settings');
+ // A saved banner must not sit over new unsaved edits claiming checkout
+ // already charges them.
+ useEffect(()=>{if(dirty)setMsg('')},[dirty]);
  // Mirror the server exactly (it normalizes, then validates) so duplicate
  // zone names, active zones with no active rate, and min>max order windows
  // are flagged inline as you type instead of only after a failed Save.
@@ -60,7 +64,7 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
   return null})();
  const validationError=rawError||validateZones(normalizeZones(zones),normalizePickupLocations(pickup));
  const confirm=useConfirm();
- const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const [busy,setBusy]=useState(false);
  const [test,setTest]=useState({city:'',province:'',postalCode:'',country:'Pakistan',subtotal:2000,weightKg:0,itemCount:1});const [quote,setQuote]=useState<any>(null);
  const [quoting,setQuoting]=useState(false);
  const patch=(zi:number,p:Partial<ShippingZone>)=>setZones(z=>z.map((x,i)=>i===zi?{...x,...p}:x));
@@ -158,7 +162,7 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
    ⚠ {validationError} Fix this to save.</p>}
   <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
    <button className="btn" style={{minHeight:44}} onClick={()=>setZones(z=>[...z,newZone()])}>+ Add zone</button>
-   <button className="btn primary" disabled={busy||!dirty||!!validationError}
+   <button className="btn primary" style={{minHeight:44}} disabled={busy||!dirty||!!validationError}
     title={validationError||undefined} aria-describedby={validationError?'shipping-validation':undefined}
     onClick={save}>{busy?'Saving…':'Save shipping'}</button>
    <SaveStatus busy={busy} dirty={dirty}/>

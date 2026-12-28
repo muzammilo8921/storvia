@@ -9,6 +9,7 @@ import {normalizeCodSettings,validateCodSettings,type CodSettings} from './cod-s
 import {normalizeTaxSettings,validateTaxSettings,type TaxRegionRate} from './tax-settings';
 import {normalizeReturnSettings,type ReturnSettings} from './returns';
 import {normalizeWhatsAppNumber} from './whatsapp';
+import {isPublicHttpUrl} from './url-guard';
 
 // Same catalogue as the signup category dropdown (+ legacy values).
 export const STORE_CATEGORIES=[...STORE_CATEGORY_KEYS,...LEGACY_STORE_CATEGORIES] as unknown as readonly [string,...string[]];
@@ -88,7 +89,15 @@ export const SECRET_SETTINGS_KEYS=['metaCapiToken','metaCapiTokenEnc','domainTok
 // matches (checked: cookieConsent/author* deliberately not matched).
 export const isSecretSettingsKey=(k:string)=>
  SECRET_SETTINGS_KEYS.includes(k)
- ||/(token|secret|password|passwd|passphrase|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i.test(k);
+ // batch63 shapes: bare `key`, smtpPass (pass, not password), session,
+ // jwt, bank* (except the two legit form fields bankDetails/
+ // bankTransferEnabled, shown to shoppers at checkout by design),
+ // slugHistory (rename-owned reservation state; general form must
+ // neither read it into admin payloads nor write/erase it), iban.
+ ||k==='key'||k==='slugHistory'
+ ||/(^|[^a-z])(pin|cvv|cvc)([^a-z]|$)|Pin(?![a-z])|pinCode|cardNumber|cardNo$/i.test(k) // ownerPin/pinCode/cvv/cardNumber rode past; boundary keeps shipping/panel
+ ||(/^bank/i.test(k)&&k!=='bankDetails'&&k!=='bankTransferEnabled')
+ ||/(token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i.test(k);
 /** Recursive: nested unknown objects (messaging:{...}, imported blobs)
  *  carried secret-shaped keys past the shallow top-level redact into
  *  owner+admin form payloads. Arrays/objects are copied, never mutated.
@@ -125,7 +134,7 @@ export function validateStoreSettings(s:StoreSettings):string|null{
  // here silently killed the button with no warning to the seller.
  if(s.whatsapp&&!normalizeWhatsAppNumber(s.whatsapp))return 'Enter a valid WhatsApp number (with country code, e.g. 923001234567).';
  for(const[k,label]of[['instagramUrl','Instagram'],['facebookUrl','Facebook'],['tiktokUrl','TikTok']]as const){
-  const v=s[k] as string;if(v&&!/^https:\/\/(www\.)?[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(v))return `${label} link must be a full https:// URL.`;}
+  const v=s[k] as string;if(v&&(!/^https:\/\/(www\.)?[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(v)||!isPublicHttpUrl(v,{httpsOnly:true})))return `${label} link must be a full https:// URL.`;} // shape regex alone passed foo.localhost
  for(const f of PIXEL_FIELDS){const e=pixelIdError(f.key,s[f.key]);if(e)return e;}
  const taxErr=validateTaxSettings(s);if(taxErr)return taxErr;
  const marketMethods=Array.isArray((s as any).markets)?(s as any).markets.flatMap((m:any)=>Array.isArray(m?.paymentMethods)?m.paymentMethods:[]):[];

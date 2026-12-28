@@ -13,7 +13,7 @@ import {shopperError,reorderReasonRoman} from '@/lib/shopper-error';
 type Item={id:string;productId?:string|null;title:string;variant:string;variantOptions?:string[];price:number;quantity:number};
 type Wish={productId:string;title:string;price:number;priceRange?:boolean;savedPrice:number;image:string;stock:number;variantId?:string;variantTitle?:string;kind?:string;requiresShipping?:boolean;weightKg?:number;maxQuantity?:number;preorderReleaseAt?:string|null;preorderDepositPercent?:number|null};
 type Download={orderItemId:string;orderNumber:string;title:string;fileName:string;downloadsUsed:number;downloadLimit:number;remaining:number|null;expiresAt:string|null;expired:boolean;canDownload:boolean};
-type Order={id:string;number:string;status:string;paymentMethod:string;paymentStatus?:string;currency?:string;total:number;discount:number;shipping:number;shippingDiscount?:number;tax?:number;discountCode?:string|null;preorderBalance?:number;preorderReleaseAt?:string|null;createdAt:string;items:Item[]};
+type Order={id:string;number:string;status:string;paymentMethod:string;paymentStatus?:string;currency?:string;total:number;discount:number;shipping:number;shippingDiscount?:number;tax?:number;discountCode?:string|null;preorderBalance?:number;preorderReleaseAt?:string|null;createdAt:string;items:Item[];promoDiscount?:number;giftCardAmount?:number;loyaltyDiscount?:number;loyaltyPointsRedeemed?:number;codFee?:number;tip?:number;giftWrap?:boolean;giftWrapFee?:number;taxLabel?:string;taxRate?:number;taxInclusive?:boolean};
 type Customer={name:string;email:string;phone:string;address:string;city:string;points:number};
 type Address={id:string;label:string;name:string;phone:string;line:string;city:string;country:string;isDefault:boolean;landmark?:string};
 const STATUS:Record<string,string>={pending:'Order mil gaya (Pending)',confirmed:'Confirm ho gaya',processing:'Pack ho raha hai',shipped:'Parcel nikal gaya (Shipped)',delivered:'Mil gaya (Delivered)',cancelled:'Cancel ho gaya',refunded:'Paisay wapas (Refunded)',partially_refunded:'Kuch paisay wapas hue',returned:'Wapas ho gaya'};
@@ -92,31 +92,41 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
   if(!d)return;
   if(!d.lines?.length){setMsg(`Order #${o.number} ki koi cheez dobara nahi mil sakti${d.skipped?.length?`: ${d.skipped.map((x:any)=>`${x.title} (${reorderReasonRoman(x.reason)})`).join(', ')}`:''} — stock khatam ho sakta hai.`);return;}
   const cart=getCart(slug);
-  let cappedMerge=0;
-  for(const l of d.lines){const f=cart.find(c=>c.productId===l.productId&&(c.variantId||'')===(l.variantId||''));
-   if(f){const cap=l.maxQuantity||f.maxQuantity||99;const want=f.quantity+l.quantity;
-    f.quantity=Math.min(cap,want);f.maxQuantity=cap;f.price=l.price;f.preorderBalance=l.preorderBalance;f.preorderReleaseAt=l.preorderReleaseAt;if(f.quantity<want)cappedMerge++;}
-   else cart.push(l);}
+  let cappedMerge=0;let addedQty=0;
+  for(const l of d.lines){
+   // dec28-next38: one-time line only (merging into a subscription line
+   // repriced it, plan kept); subscription qty shrinks the shared pool.
+   const f=cart.find(c=>c.productId===l.productId&&(c.variantId||'')===(l.variantId||'')&&!c.sellingPlanId);
+   const otherQty=cart.filter(c=>c!==f&&c.productId===l.productId&&(c.variantId||'')===(l.variantId||'')).reduce((a,c)=>a+c.quantity,0);
+   const cap=l.maxQuantity||f?.maxQuantity||99;const limit=Math.max(0,cap-otherQty);
+   if(f){const want=f.quantity+l.quantity;const before=f.quantity;
+    f.quantity=Math.min(limit,want);f.maxQuantity=cap;f.price=l.price;f.preorderBalance=l.preorderBalance;f.preorderReleaseAt=l.preorderReleaseAt;
+    addedQty+=Math.max(0,f.quantity-before);if(f.quantity<want)cappedMerge++;}
+   else if(limit>0){const qty=Math.min(limit,l.quantity);cart.push({...l,quantity:qty});addedQty+=qty;if(qty<l.quantity)cappedMerge++;}
+   else cappedMerge++;}
   setCart(slug,cart);
   const cappedLines=d.lines.filter((l:any)=>l.capped).length+cappedMerge;
-  setMsg(`Order #${o.number} ke ${d.lines.reduce((a:number,l:any)=>a+l.quantity,0)} item cart mein dal diye hain${cappedLines?`. Kuch cheezon ki quantity stock ke mutabiq kam rakhi hai — cart mein check kar lein`:''}${d.skipped?.length?`. Ye nahi mile: ${d.skipped.map((x:any)=>`${x.title} (${reorderReasonRoman(x.reason)})`).join(', ')}`:''}. Qeemat checkout par dobara check ho jayegi.`);}
+  setMsg(`Order #${o.number} ke ${addedQty} item cart mein dal diye hain${cappedLines?`. Kuch cheezon ki quantity stock ke mutabiq kam rakhi hai — cart mein check kar lein`:''}${d.skipped?.length?`. Ye nahi mile: ${d.skipped.map((x:any)=>`${x.title} (${reorderReasonRoman(x.reason)})`).join(', ')}`:''}. Qeemat checkout par dobara check ho jayegi.`);}
  function wishMove(w:Wish){const cart=getCart(slug);
   const cap=w.maxQuantity&&w.maxQuantity>=1?Math.min(99,w.maxQuantity):99;
-  const f=cart.find(c=>c.productId===w.productId&&(c.variantId||'')===(w.variantId||''));
+  // dec28-next38: one-time line only + shared pool (see reorder).
+  const f=cart.find(c=>c.productId===w.productId&&(c.variantId||'')===(w.variantId||'')&&!c.sellingPlanId);
+  const otherQty=cart.filter(c=>c!==f&&c.productId===w.productId&&(c.variantId||'')===(w.variantId||'')).reduce((a,c)=>a+c.quantity,0);
+  const limit=Math.max(0,cap-otherQty);
   // dec28-next29: cap + kind/shipping/weight truth (was merge-to-99 and
   // digital lines entered the cart as delivery items).
-  if(f&&f.quantity>=cap){setMsg(`Cart mein pehle se hi "${w.title}" ke ${cap} hain — stock itna hi hai, aur nahi daala gaya. Wishlist mein rakha hai.`);return}
+  if(limit<=0||(f&&f.quantity>=limit)){setMsg(`Cart mein pehle se hi "${w.title}" ka sara stock (${cap}) hai${otherQty?' — subscription wali cheez bhi ek hi stock se aati hai':''} — aur nahi daala gaya. Wishlist mein rakha hai.`);return}
   const pct=w.preorderReleaseAt&&new Date(w.preorderReleaseAt)>new Date()&&w.preorderDepositPercent!=null?Math.min(100,Math.max(0,w.preorderDepositPercent)):null;
   const adv=pct==null?w.price:Math.round(w.price*pct)/100;
   const line={productId:w.productId,variantId:w.variantId||undefined,title:w.title,variant:w.variantTitle||'',price:adv,preorderBalance:pct!=null&&w.price>adv?Math.round((w.price-adv)*100)/100:undefined,preorderReleaseAt:pct!=null?String(w.preorderReleaseAt):undefined,image:w.image,quantity:1,maxQuantity:cap,kind:w.kind,weightKg:w.weightKg||0,requiresShipping:w.requiresShipping!==false};
-  if(f){f.quantity=Math.min(cap,f.quantity+1);Object.assign(f,line,{quantity:f.quantity})}
+  if(f){f.quantity=Math.min(limit,f.quantity+1);Object.assign(f,line,{quantity:f.quantity})}
   else cart.push(line);
   setCart(slug,cart);
-  setWishlist(slug,getWishlist(slug).filter(i=>i.id!==w.productId));
-  setWishlistState(prev=>prev.filter(i=>i.productId!==w.productId));
+  setWishlist(slug,getWishlist(slug).filter(i=>!(i.id===w.productId&&(i.variantId||'')===(w.variantId||''))));
+  setWishlistState(prev=>prev.filter(i=>!(i.productId===w.productId&&(i.variantId||'')===(w.variantId||''))));
   setMsg(`"${w.title}" cart mein dal diya hai.`);}
- function wishRemove(w:Wish){setWishlist(slug,getWishlist(slug).filter(i=>i.id!==w.productId));
-  setWishlistState(prev=>prev.filter(i=>i.productId!==w.productId));}
+ function wishRemove(w:Wish){setWishlist(slug,getWishlist(slug).filter(i=>!(i.id===w.productId&&(i.variantId||'')===(w.variantId||''))));
+  setWishlistState(prev=>prev.filter(i=>!(i.productId===w.productId&&(i.variantId||'')===(w.variantId||''))));}
  async function deleteAccount(e:React.FormEvent){e.preventDefault();
   if(deleteText!=='DELETE'||!customer)return;
   const d=await post({action:'delete-account',confirm:'DELETE',email:customer.email});
@@ -230,7 +240,17 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       {o.items.map(i=><li key={i.id} style={{overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity} — {money(i.price*i.quantity,o.currency)}</li>)}
      </ul>
      <p className="muted" style={{margin:0}}>
-      Payment: {o.paymentMethod==='cod'?'Cash on Delivery (parcel milne par)':o.paymentMethod.toUpperCase()}{o.shipping?` · Delivery ${money(o.shipping,o.currency)}${o.shippingDiscount?` (code se ${money(o.shippingDiscount,o.currency)} kam)`:''}`:o.shippingDiscount?` · Delivery muft (code se ${money(o.shippingDiscount,o.currency)} bach gaye)`:''}{o.tax?` · Tax ${money(o.tax,o.currency)}`:''}{o.discount?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.discount,o.currency)}`:''}
+      Payment: {o.paymentMethod==='cod'?'Cash on Delivery (parcel milne par)':o.paymentMethod.toUpperCase()}{o.shipping?` · Delivery ${money(o.shipping,o.currency)}${o.shippingDiscount?` (code se ${money(o.shippingDiscount,o.currency)} kam)`:''}`:o.shippingDiscount?` · Delivery muft (code se ${money(o.shippingDiscount,o.currency)} bach gaye)`:' · Delivery muft'}{o.tax?` · ${o.taxLabel||'Tax'}${o.taxRate?` (${o.taxRate}%)`:''} ${money(o.tax,o.currency)}${o.taxInclusive?' (qeemat mein shamil)':''}`:''}
+      {/* dec28-next35: split tenders + extras — discount bundled promo+gift
+          and loyalty/COD fee/tip/wrap were missing, lines never summed. */}
+      {(o.promoDiscount||0)>0?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.promoDiscount!,o.currency)}`:''}
+      {(o.giftCardAmount||0)>0?` · Gift card −${money(o.giftCardAmount!,o.currency)}`:''}
+      {o.discount>0&&!(o.promoDiscount||0)&&!(o.giftCardAmount||0)?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.discount,o.currency)}`:''}
+      {(o.loyaltyDiscount||0)>0?` · Loyalty points${o.loyaltyPointsRedeemed?` (${o.loyaltyPointsRedeemed})`:''} −${money(o.loyaltyDiscount!,o.currency)}`:''}
+      {(o.codFee||0)>0?` · COD fee ${money(o.codFee!,o.currency)}`:''}
+      {o.giftWrap?` · Gift wrap ${o.giftWrapFee?money(o.giftWrapFee,o.currency):'muft'}`:''}
+      {(o.tip||0)>0?` · Tip ${money(o.tip!,o.currency)}`:''}
+      {` · Kul (total) ${money(o.total,o.currency)}`}
       {o.preorderBalance&&o.preorderBalance>0&&!['cancelled','refunded','returned'].includes(o.status)?` · Pre-order ke baaki ${money(o.preorderBalance,o.currency)} release par dene honge${o.preorderReleaseAt?` (${new Date(o.preorderReleaseAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})})`:''} — upar wala total sirf advance hai`:''}
       {' · '}<Link href={`/s/${slug}/track?order=${encodeURIComponent(o.number)}`} aria-label={`Order ${o.number} track karein`} style={{display:'inline-flex',alignItems:'center',minHeight:52,fontWeight:700}}>Order track karein</Link>
      </p>
@@ -252,7 +272,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    <h2 style={{marginTop:0}}>Wishlist</h2>
    {!wishlist.length&&<p className="muted">Abhi kuch save nahi hai. Kisi product par dil (heart) dabayein — save ki hui cheezein account mein har phone par dikhengi. <Link href={`/s/${slug}/wishlist`} style={{display:'inline-flex',alignItems:'center',minHeight:52,fontWeight:700}}>Wishlist kholein</Link></p>}
    <div style={{display:'grid',gap:10}}>
-    {wishlist.map(w=><div key={w.productId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
+    {wishlist.map(w=><div key={w.productId+':'+(w.variantId||'')} className="row between" style={{gap:10,flexWrap:'wrap'}}>
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{w.title}</b>{w.variantTitle&&<span className="muted"> · {w.variantTitle}</span>}{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Stock khatam (sold out)</span>}<br/>
       <span className="muted">{money(w.price)}{w.priceRange?' se shuru':''}{w.preorderReleaseAt&&new Date(w.preorderReleaseAt)>new Date()&&w.preorderDepositPercent!=null&&w.preorderDepositPercent<100?` · pre-order advance ${money(Math.round(w.price*w.preorderDepositPercent)/100)}, baaki release par`:''}{w.savedPrice>w.price?` · qeemat kam hui hai, pehle ${money(w.savedPrice)} thi`:''}</span></span>
      <span className="row" style={{gap:6}}>

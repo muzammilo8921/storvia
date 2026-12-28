@@ -10,7 +10,7 @@ export const BACKUP_VERSION = 2;
 // Shape aligned with lib/store-settings isSecretSettingsKey (next25):
 // bearer/securedKey/hashKey/salt/passphrase/databaseUrl/private* rode
 // into backups while the settings payload stripped them.
-const SECRET_KEY = /(token|secret|password|passwd|passphrase|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
+const SECRET_KEY = /(^key$|token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
 
 /** Stable JSON: object keys sorted at every depth, so checksums are portable. */
 export function canonicalJson(value: unknown, depth = 0): string {

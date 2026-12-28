@@ -46,7 +46,6 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkTag, setBulkTag] = useState(''); const [bulkCollection, setBulkCollection] = useState('');
   const [bulkPricePct, setBulkPricePct] = useState('');
-  const [undo, setUndo] = useState<{ label: string; run: () => Promise<void> } | null>(null);
   const [autosaved, setAutosaved] = useState('');
   const draftKey = `storvia-product-draft-${slug}`;
   const stats = useMemo(() => productStats(items), [items]);
@@ -66,7 +65,8 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   const dirty = show && JSON.stringify(form) !== snapshotRef.current;
   // Sidebar/bottom-nav leave used to discard edits silently (only in-page
   // Cancel/switch asked; existing-product edits are not autosaved).
-  useUnsavedGuard(dirty, 'product changes');
+  // Ticked bulk selection / typed bulk values also vanished silently on leave.
+  useUnsavedGuard(dirty || selected.size > 0 || !!bulkTag.trim() || !!bulkPricePct.trim(), 'product changes');
   const [titleErr, setTitleErr] = useState('');
   // Draft autosave: a half-typed NEW product survives reload / session drop.
   useEffect(() => {
@@ -159,12 +159,16 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       setErr(m); // shown above the Save row — no duplicate toast saying the same.
     } finally { setBusy(''); }
   }
-  async function act(key: string, fn: () => Promise<void>, done: string) {
+  async function act(key: string, fn: () => Promise<void>, done: string,
+      undo?: { label: string; run: () => Promise<void> }) {
     setBusy(key); setErr(''); setMsg('');
-    // Toast as well as the inline message: row actions happen far below the
-    // inline banner, so without it success/failure was off-screen.
-    try { await fn(); setMsg(done); toast.success(done); router.refresh(); }
-    catch (ex: any) { setErr(ex.message); toast.error(ex.message); } finally { setBusy(''); }
+    // Said once: row/bulk actions happen far below the top banner, so the
+    // result is the toast (Undo rides in it) — not banner + toast, same words.
+    try { await fn();
+      toast.success(done, undo ? { duration: 8000, action: { label: undo.label,
+        onClick: () => undo.run().catch((e: any) => toast.error(e.message)) } } : undefined);
+      router.refresh(); }
+    catch (ex: any) { toast.error(ex.message); } finally { setBusy(''); }
   }
   const duplicate = (p: ProductLike) => act(`dup-${p.id}`, async () => {
     const f = productToForm(p);
@@ -178,9 +182,8 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     const prev = p.status;
     await act(`tog-${p.id}`, async () => {
       await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status });
-      setUndo({ label: `Undo — back to ${STATUS_WORD[prev] || prev}`, run: async () => {
-        await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status: prev }); setUndo(null); router.refresh(); } });
-    }, done);
+    }, done, { label: `Undo — back to ${STATUS_WORD[prev] || prev}`, run: async () => {
+      await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status: prev }); router.refresh(); } });
   };
   const toggle = async (p: ProductLike) => {
     if (p.status !== 'active' && (!(p.price > 0) || !p.image) && !(await confirmDialog({
@@ -260,10 +263,8 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
           style={{ minHeight: 44, cursor: 'pointer', font: 'inherit', ...(on ? { outline: '2px solid #84cc16', fontWeight: 800 } : {}) }}>{s}</button>)}
       <span className="pill" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Inventory value {money(stats.inventoryValue)}</span>
     </div>
-    {msg && <div className="success" role="status" aria-live="polite">{msg}
-      {undo && <button type="button" className="btn secondary small" style={{ marginLeft: 10, minHeight: 44 }}
-        onClick={() => undo.run().catch((e: any) => toast.error(e.message))}>{undo.label}</button>}</div>}
-    {err && !show && <div className="error">{err}</div>}
+    {/* Save-form result only; row/bulk results are the toast, said once. */}
+    {msg && <div className="success" role="status" aria-live="polite">{msg}</div>}
 
     <div className="card sv-filter-row" style={{ padding: 16, marginBottom: 16, width: '100%' }}>
         <input className="input" placeholder="Search title, SKU or barcode…" aria-label="Search products" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
@@ -391,10 +392,10 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
 
     <div className="card sv-table-wrap" style={{ padding: 8 }}>
       {visible.length === 0 ? <EmptyState compact bare kind="products" filtered={items.length > 0}  /> :
-      <table><thead><tr><th><input type="checkbox" aria-label="Select all shown products"
+      <table><thead><tr><th><label style={{display:'inline-flex',alignItems:'center',minWidth:44,minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:22,height:22}} aria-label="Select all shown products"
           checked={pageRows.length > 0 && pageRows.every((p) => selected.has(p.id))}
           onChange={(e) => setSelected((s) => { const n = new Set(s);
-            pageRows.forEach((p) => e.target.checked ? n.add(p.id) : n.delete(p.id)); return n; })} /></th><th>Image</th><th>Title</th><th>Collection</th><th>Price</th><th>Stock</th><th>Variants</th><th>Status</th><th>Actions</th></tr></thead>
+            pageRows.forEach((p) => e.target.checked ? n.add(p.id) : n.delete(p.id)); return n; })} /></label></th><th>Image</th><th>Title</th><th>Collection</th><th>Price</th><th>Stock</th><th>Variants</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>{pageRows.map((p, i) => <tr key={p.id} style={{ ['--sv-i' as any]: i }}>
           <td><input type="checkbox" style={{ width: 22, height: 22 }} aria-label={`Select ${p.title}`} checked={selected.has(p.id)}
             onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n; })} /></td>

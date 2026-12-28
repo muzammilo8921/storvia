@@ -49,10 +49,10 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
   }, [slug]);
   const keepGenerated = (c: string) => { setGenerated(c); try { sessionStorage.setItem(genKey, c); } catch {} };
   const [copied, setCopied] = useState('');
-  const [copyFail, setCopyFail] = useState('');
+  const [copyFail, setCopyFail] = useState<{key:string;text:string}|null>(null);
   const copy = async (text: string, key: string) => {
-    try { await navigator.clipboard.writeText(text); setCopied(key); setCopyFail(''); setTimeout(() => setCopied(''), 1600); }
-    catch { setCopyFail(text); }
+    try { await navigator.clipboard.writeText(text); setCopied(key); setCopyFail(null); setTimeout(() => setCopied(''), 1600); }
+    catch { setCopyFail({key, text}); }
   };
   const shareUrl = (code: string) =>
     `${typeof window !== 'undefined' ? window.location.origin : ''}/s/${slug}/discount/${encodeURIComponent(code)}`;
@@ -62,16 +62,16 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
         <b>Generate code</b>
         <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           {generated && <code className="pill">{generated}</code>}
-          <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => { const taken=new Set([...codes,...discounts.map(d=>(d.code||'').toUpperCase())]); let c=randomCode(); for(let i=0;i<20&&taken.has(c);i++)c=randomCode(); keepGenerated(c); setCopyFail('');}}>Generate</button>
+          <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => { const taken=new Set([...codes,...discounts.map(d=>(d.code||'').toUpperCase())]); let c=randomCode(); for(let i=0;i<20&&taken.has(c);i++)c=randomCode(); keepGenerated(c); setCopyFail(null);}}>Generate</button>
           {generated && (
             <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => copy(generated, 'gen')}>
-              {copied === 'gen' ? 'Copied ✓' : 'Copy'}
+              {copied === 'gen' ? 'Copied' : 'Copy'}
             </button>
           )}
         </span>
       </div>
       {generated && <p className="muted" role="status" style={{fontSize:13,margin:'8px 0 0'}}>This code does nothing yet — paste it into a new discount below and save, then it works at checkout.</p>}
-      {copyFail && <p role="alert" style={{fontSize:13,margin:'8px 0 0'}}>Copy did not work on this device — select and copy it yourself: <code style={{overflowWrap:'anywhere',userSelect:'all'}}>{copyFail}</code></p>}
+      {copyFail?.key === 'gen' && <p role="alert" style={{fontSize:13,margin:'8px 0 0'}}>Copy did not work on this device — select and copy it yourself: <code style={{overflowWrap:'anywhere',userSelect:'all'}}>{copyFail.text}</code></p>}
       {uncapped.length > 0 && <p role="alert" style={{ color: '#b91c1c', fontWeight: 700, fontSize: 13 }}>
         ⚠ {uncapped.map((d) => d.code || d.title || 'Discount').join(', ')}: 50%+ off with no max cap and no usage limit — one big order can take a huge amount off. Add a cap.</p>}
       {live.length > 0 && <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
@@ -86,10 +86,12 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             {codes.map(code => (
               <button key={code} type="button" className="btn secondary small" style={{minHeight:44,overflowWrap:'anywhere'}} onClick={() => copy(shareUrl(code), code)}>
-                {copied === code ? 'Copied ✓' : `Copy ${code} link`}
+                {copied === code ? 'Copied' : `Copy ${code} link`}
               </button>
             ))}
           </div>
+          {/* Failure by the share button tapped, not up by Generate. */}
+          {copyFail && copyFail.key !== 'gen' && <p role="alert" style={{fontSize:13,margin:'8px 0 0'}}>Copy did not work on this device — select and copy it yourself: <code style={{overflowWrap:'anywhere',userSelect:'all'}}>{copyFail.text}</code></p>}
         </div>
       )}
     </div>

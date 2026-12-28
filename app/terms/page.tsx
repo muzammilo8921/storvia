@@ -4,7 +4,7 @@ import {Logo} from '@/components/ui';
 import {buildMetadata} from '@/lib/seo';
 
 export const dynamic='force-static';
-export const metadata=buildMetadata({title:'Terms',description:'Storvia terms: one store per account, free first month with everything included, then Growth Rs 1,499/month or Pro Rs 3,499/month in Settings → Billing.',path:'/terms'});
+export const metadata=buildMetadata({title:'Terms',description:'Storvia terms, effective 26 December 2026: one store per account, free first month with everything included, then Growth Rs 1,499/month or Pro Rs 3,499/month in Settings → Billing.',path:'/terms'});
 
 const SECTIONS:[string,string][]=[
  ['Your store','Each account can own one store. Being invited as staff to help with another store does not change that. You are responsible for your products, prices, orders, delivery and taxes. Keep your store information correct.'],
@@ -25,8 +25,7 @@ export default function Page(){
   <main className="inner-container inner-main">
    <section className="inner-panel">
     <h1 className="inner-title">Terms</h1>
-    <p className="inner-sub">The rules for selling on Storvia.</p>
-    <p className="legal-meta">Effective 26 December 2026</p>
+    <p className="inner-sub">The rules for selling on Storvia. Effective <time dateTime="2026-12-26">26 December 2026</time>.</p>
     <div className="legal-layout">
      <nav className="legal-nav" aria-label="On this page">
      <a href="#your-store">Your store</a>

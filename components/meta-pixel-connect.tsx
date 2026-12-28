@@ -4,7 +4,7 @@
 // write-only here (server returns it masked).
 import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {useConfirm} from './modal-drawer';import {toast} from './toast';
+import {useConfirm} from './modal-drawer';
 import {useUnsavedGuard} from './use-unsaved-guard';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 type St={connected:boolean;pixelId:string;pixelName:string;capiConfigured:boolean;capiTokenMasked:string;testEventCode:string;connectedAt:string;verified?:boolean;verifiedAt?:string};
@@ -28,12 +28,13 @@ export function MetaPixelConnect({slug}:{slug:string}){
   setBusy(label);setMsg('');setErr('');
   try{const r=await fetch(api,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){if(d.pixelId!==undefined){setSt(d);setPixelId(d.pixelId||'');setCode(d.testEventCode||'')}setMsg(d.message||'Done.');setToken('');router.refresh();
-    // Inline message keeps the long guidance; toast is the short confirmation
-    // visible even when the card's message area is scrolled out of view.
-    toast.success(label==='off'?'Meta Pixel disconnected.':label==='test'?'Test event sent — check Events Manager.':token.trim()?'Meta Pixel connected and verified with Meta.':'Pixel ID saved — not tested yet. Send a test event to prove it.');}
-   else{const m=humanError({status:r.status,server:d.error,action:'Pixel change',dataSafe:'Your saved pixel setup is unchanged.'});setErr(m);toast.error(m);}
-  }catch{const m=NETWORK_ERROR('Pixel change');setErr(m);toast.error(m)}
+   // Said once, inline by the buttons below (long guidance kept) — not
+   // banner + toast saying the same thing at the card top.
+   if(r.ok){if(d.pixelId!==undefined){setSt(d);setPixelId(d.pixelId||'');setCode(d.testEventCode||'')}
+    setMsg(d.message||(label==='off'?'Meta Pixel disconnected.':label==='test'?'Test event sent — check Events Manager.':token.trim()?'Meta Pixel connected and verified with Meta.':'Pixel ID saved — not tested yet. Send a test event to prove it.'));
+    setToken('');router.refresh();}
+   else setErr(humanError({status:r.status,server:d.error,action:'Pixel change',dataSafe:'Your saved pixel setup is unchanged.'}));
+  }catch{setErr(NETWORK_ERROR('Pixel change'))}
   setBusy('');
  }
  const valid=/^\d{10,20}$/.test(pixelId.trim());
@@ -54,7 +55,6 @@ export function MetaPixelConnect({slug}:{slug:string}){
   <p className="muted" style={{marginTop:-8}}>Track storefront visits and sales in Ads Manager — page views, product views, add to cart, checkout and purchases are sent automatically.</p>
   {loadErr&&<div className="error" role="alert">{loadErr}{' '}
    <button type="button" className="btn secondary" style={{marginLeft:8,minHeight:44}} onClick={()=>setNonce(n=>n+1)}>Retry</button></div>}
-  {msg&&<div className="success" role="status">{msg}</div>}{err&&<div className="error" role="alert">{err}</div>}
   {st?.connected&&<p className="muted">Pixel <b>{st.pixelId}</b>{st.pixelName?` (${st.pixelName})`:''}
    {st.connectedAt?` · connected ${new Date(st.connectedAt).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}`:''}
    {' · '}Server events: {st.capiConfigured?`on (${st.capiTokenMasked})`:'off — add a token below'}</p>}
@@ -74,6 +74,8 @@ export function MetaPixelConnect({slug}:{slug:string}){
     <input id="meta-test-code" className="input" autoComplete="off" placeholder="TEST12345" value={code} style={{minHeight:48}} onChange={e=>{setCode(e.target.value.toUpperCase());setMsg('');setErr('');}}/>
     <p className="muted" style={{fontSize:12,marginTop:4}}>From Events Manager → Test Events, to see test events separately.</p></div>
   </div>
+  {msg&&<div className="success" role="status" style={{marginTop:16}}>{msg}</div>}
+  {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
   <div className="row" style={{marginTop:16,gap:12,flexWrap:'wrap'}}>
    <button type="button" className="btn" style={{minHeight:44}} disabled={!valid||!!busy||loading||!!loadErr||(!!st?.connected&&!dirty)}
     onClick={()=>call('POST',{pixelId:pixelId.trim(),capiToken:token.trim()||undefined,testEventCode:code.trim()||undefined},'connect')}>

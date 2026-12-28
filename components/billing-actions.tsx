@@ -4,7 +4,10 @@ import {useRouter} from 'next/navigation';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
 export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed,cancelled:cancelledProp,pastDue,ended,pendingPlan}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean;cancelled?:boolean;pastDue?:boolean;ended?:boolean;pendingPlan?:string}){
- const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const [msg,setMsg]=useState('');const [msgErr,setMsgErr]=useState(false);const [busy,setBusy]=useState(false);
+ /* Errors announced as role=status (polite) could be missed after
+    a failed payment tap; errors are alerts, success stays status. */
+ const say=(t:string,err=false)=>{setMsg(t);setMsgErr(err);};
  /* Cancelled (ends at period end) was invisible on the card: it still
     showed "✓ Current plan" + "Cancel at period end", so a seller who
     already cancelled thought it never registered — and the only way
@@ -43,7 +46,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
   if(action==='switch'&&!keep&&!await confirmDialog({title:`Switch to ${planId==='growth'?'Growth':'Pro'} — ${priceLabel}?`,
    description:'Features stay identical — only the price changes. The difference is adjusted on your next invoice.'+(cancelled?' Switching also removes your cancellation.':''),
    confirmLabel:'Switch plan',cancelLabel:'Stay on my plan'}))return;
-  setBusy(true);setMsg('');
+  setBusy(true);say('');
   try{
    const r=await fetch(`/api/dashboard/${encodeURIComponent(slug)}/billing`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,planId})});
    const d=await r.json().catch(()=>({}));
@@ -51,7 +54,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
    /* Hosted checkout answered ok with no payment URL: the seller
       read "Saved." and waited for a payment page that never came,
       believing they had paid. Say it did not open. */
-   if(r.ok&&action==='hosted'){setMsg('Payment page did not open — you have not paid. Try again, or ask support.');
+   if(r.ok&&action==='hosted'){say('Payment page did not open — you have not paid. Try again, or ask support.',true);
     setBusy(false);return;}
    if(r.ok&&(action==='cancel'||action==='switch'))focusStatusRef.current=true;
    if(r.ok&&action==='cancel')setCancelled(true);
@@ -60,12 +63,12 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
    if(r.ok&&(action==='cancel'||action==='switch'))router.refresh();
    /* Server says "Switched to growth. Proration…" for a keep — that
       reads as a plan change the seller never made. Say what happened. */
-   setMsg(r.ok?(keep&&action==='switch'
+   say(r.ok?(keep&&action==='switch'
     ?'Plan kept — cancellation removed. Your store stays Live.'
     :action==='switch'
     ?`Now on ${planId==='growth'?'Growth':'Pro'} — features identical, price updated.`
-    :(d.message||'Saved.')):humanError({status:r.status,server:d.error,action:'Payment',dataSafe:'Your store and plan are unchanged.'}));
-  }catch{setMsg(NETWORK_ERROR('Payment'))}
+    :(d.message||'Saved.')):humanError({status:r.status,server:d.error,action:'Payment',dataSafe:'Your store and plan are unchanged.'}),!r.ok);
+  }catch{say(NETWORK_ERROR('Payment'),true)}
   setBusy(false);
   }finally{acting.current=false;}
  }
@@ -74,7 +77,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
     The other plan stays payable (changing your mind is fine). */
  if(switched)return <div>
   <span ref={statusRef} tabIndex={-1} role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#ecfccb',border:'1px solid #65a30d',color:'#3f6212',fontWeight:800}}>✓ Current plan</span>
-  {msg&&<p role="status">{msg}</p>}</div>;
+  {msg&&<p role={msgErr?'alert':'status'}>{msg}</p>}</div>;
  if(pendingPlan===planId)return <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#fef3c7',border:'1px solid #d97706',color:'#92400e',fontWeight:800}}>Payment confirming — do not pay again</span>;
  /* Paid period over (grace/paused) but planStatus still says
     cancelled/active: "Live until period ends" + Keep/Switch promised
@@ -89,7 +92,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
    :current?<span role="status" style={{display:'inline-flex',alignItems:'center',gap:6,flexWrap:'wrap',minHeight:48}}>
      Card payment is off, so this plan cannot be paid here.
      <a href="/support" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Ask support about paying ›</a></span>:null}</div>
-  {msg&&<p role="status">{msg}</p>}</div>;
+  {msg&&<p role={msgErr?'alert':'status'}>{msg}</p>}</div>;
  if(current)return <div>
   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
   {/* Status, not a dead button: a disabled "✓ Current plan" looked
@@ -108,7 +111,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
        Card payment is off, so this plan cannot be kept here.
        <a href="/support" style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Ask support to keep it ›</a></span>)
    :<button className="btn secondary" disabled={busy} style={{minHeight:48}} aria-label={`Cancel ${planId==='growth'?'Growth':'Pro'} at period end`} onClick={()=>act('cancel')}>{busy?'Cancelling…':'Cancel at period end'}</button>}</div>
-  {msg&&<p role="status">{msg}</p>}</div>;
+  {msg&&<p role={msgErr?'alert':'status'}>{msg}</p>}</div>;
  /* Same as Keep above: with card payment off a Switch tap could only
     fail, yet it was still offered beside the "cannot be kept" note. */
  if(subscribed&&!hosted)return <p role="status" style={{margin:0,minHeight:48,display:'flex',alignItems:'center'}}>
@@ -117,7 +120,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
   <button className="btn" disabled={busy} style={{minHeight:48}} onClick={()=>act('switch')}>{busy?'Switching…':`Switch to ${planId==='growth'?'Growth':'Pro'} — ${priceLabel}`}</button>
   {/* No explanation under the button: BillingView's line above the
       prices and the switch confirm both already say it. */}
-  {msg&&<p role="status">{msg}</p>}</div>;
+  {msg&&<p role={msgErr?'alert':'status'}>{msg}</p>}</div>;
  /* No per-card "Card payment off" pill: BillingView already says it
     once above the prices (Pakistan card / muted line), so both plan
     cards repeating it was three warnings for one fact. Price stands
@@ -125,6 +128,6 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
  if(!hosted)return null;
  return <div>
   <button className="btn" disabled={busy} style={{minHeight:48}} aria-label={`Pay for ${planId==='growth'?'Growth':'Pro'} by card (Stripe) — ${priceLabel}`} onClick={()=>act('hosted')}>{busy?'Opening secure payment…':`Pay by card (Stripe) — ${priceLabel}`}</button>
-  {msg&&<p role="status">{msg}</p>}
+  {msg&&<p role={msgErr?'alert':'status'}>{msg}</p>}
  </div>;
 }

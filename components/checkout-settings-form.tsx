@@ -18,7 +18,10 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
  const [nums,setNums]=useState({gift:String(initial.giftWrapFee),qty:String(initial.maxQuantityPerItem),items:String(initial.maxItemsPerOrder)});
  const numBad=(v:string,min:number,max:number,int=false)=>{const n=Number(v);
    return v.trim()===''||!Number.isFinite(n)||n<min||n>max||(int&&!Number.isInteger(n))};
+ // Typed tip text counts too: "5, 10, 10" dedupes to the saved presets,
+ // so dirty stayed false — green "Saved", no guard, problem showing.
  const dirty=JSON.stringify(s)!==snapshot
+   ||tipText.replace(/\s/g,'')!==(JSON.parse(snapshot).tipPresets||[]).join(',')
    ||nums.gift!==String(JSON.parse(snapshot).giftWrapFee)
    ||nums.qty!==String(JSON.parse(snapshot).maxQuantityPerItem)
    ||nums.items!==String(JSON.parse(snapshot).maxItemsPerOrder);
@@ -64,8 +67,6 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
   setBusy(false);
  }
  return <form onSubmit={save}>
-  {msg&&<div className="success" style={{}}>{msg}</div>}
-  {err&&<div className="error" role="alert">{err}</div>}
 
   {section('Customer information','What customers must fill in to place an order. Cash on Delivery: phone is always required, email optional. Prepaid: email required for order updates.',<>
    {toggle('requirePhone','Require phone number','For prepaid orders. Cash on Delivery always requires a phone — the rider calls it.')}
@@ -141,7 +142,11 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
     <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/s/${slug}/checkout`} target="_blank">{dirty?'Preview saved checkout (unsaved edits not shown) ↗':'Preview checkout ↗'}</Link></p>
   </>)}
 
-  {problems.length>0&&<div className="error" role="alert" style={{marginTop:20}}>{problems.map(p=><p key={p} style={{margin:'2px 0'}}>⚠ {p}</p>)}</div>}
+  {/* Problems sit under their own fields above — listing them again
+      here said every problem twice. Result by the Save button tapped,
+      not at the top of this five-section form. */}
+  {msg&&<div className="success" role="status" style={{marginTop:20}}>{msg}</div>}
+  {err&&<div className="error" role="alert" style={{marginTop:20}}>{err}</div>}
   <div className="row" style={{marginTop:20,gap:12,alignItems:'center'}}>
    <button className="btn" style={{minHeight:44}} disabled={busy||!dirty||problems.length>0}>{busy?'Saving…':problems.length?'Fix the above to save':'Save checkout settings'}</button>
    <SaveStatus busy={busy} dirty={dirty}/>

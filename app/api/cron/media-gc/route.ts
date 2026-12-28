@@ -20,7 +20,7 @@ async function GETHandler(req:Request){
   .catch((e:any)=>{console.error('[cron/media-gc] blob sweep failed:',e?.code||'',e instanceof Error?e.message:e);
    return{markers:-1,purged:0,failed:1,undecryptable:0,listFailed:true}});
  let partial=!dryRun&&!!(blobPurge&&(blobPurge.failed||blobPurge.undecryptable||blobPurge.listFailed)
-  ||r.keptBlobDeleteFailed||r.skippedStores||r.listFailed||r.deleteFailed);
+  ||r.keptBlobDeleteFailed||r.skippedStores||r.listFailed||r.deleteFailed||r.deadlineExceeded);
  if(!dryRun&&!await recordCron('media-gc',partial?'partial':'ok',{...r,blobPurge}))partial=true;
  return NextResponse.json({ok:!partial,...r,blobPurge},{status:partial?500:200});
 },!dryRun);

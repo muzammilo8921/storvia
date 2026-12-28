@@ -138,7 +138,7 @@ export async function createStripeCheckoutSession(args:{
       body:body.toString(),signal:AbortSignal.timeout(15_000)});
     const d:any=await r.json().catch(()=>({}));
     if(!r.ok||!d.url)return{error:'Card payment could not start. Try another method.'};
-    try{const u=new URL(d.url);if(u.protocol!=='https:'||u.hostname!=='checkout.stripe.com'||u.username||u.password)throw 0}
+    try{const u=new URL(d.url);if(u.protocol!=='https:'||u.hostname!=='checkout.stripe.com'||u.port||u.username||u.password)throw 0} // :8443 on the right host is still a non-canonical destination
     catch{return{error:'Card payment could not start. Try another method.'}}
     return{url:d.url,id:d.id};
   }catch{return{error:'Card payment could not start. Try another method.'}}
@@ -157,7 +157,7 @@ export async function retrieveStripeCheckoutSession(secretKey:string,id:string):
     // Same destination pin as create: a retrieved session URL is only
     // ever reused as a redirect, so https+checkout.stripe.com or ''.
     let url='';try{const u=new URL(String(d.url||''));
-     if(u.protocol==='https:'&&u.hostname==='checkout.stripe.com'&&!u.username&&!u.password)url=u.toString()}catch{}
+     if(u.protocol==='https:'&&u.hostname==='checkout.stripe.com'&&!u.port&&!u.username&&!u.password)url=u.toString()}catch{}
     return{url,status:String(d.status||''),paymentStatus:String(d.payment_status||'')};
   }catch{return null}
 }

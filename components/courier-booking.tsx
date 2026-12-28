@@ -25,7 +25,9 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
     setFieldErr(f => ({ ...f, ...Object.fromEntries(Object.keys(patch).map(k => [k, ''])) })); };
   const [result, setResult] = useState<{zone:'book'|'status';text:string;ok?:boolean}|null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string,string>>({});
-  useUnsavedGuard(!!(form.trackingNumber.trim() || form.trackingUrl.trim() || form.note.trim() || form.fee !== ''), 'courier booking');
+  // Courier pick + shipped/email toggles alone are unsaved too — they used
+  // to vanish on a sidebar click with no guard.
+  useUnsavedGuard(!!(form.trackingNumber.trim() || form.trackingUrl.trim() || form.note.trim() || form.fee !== '' || form.courier !== 'tcs' || !form.markShipped || !form.notifyCustomer), 'courier booking');
   const [busy, setBusy] = useState(false);
   const [loadErr, setLoadErr] = useState('');
   const load = async () => {

@@ -24,11 +24,16 @@ const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
  *  conflict; domain changes are rare, so contention is irrelevant. */
 async function withDomainLock<T>(fn:(tx:any)=>Promise<T>):Promise<T>{
   return prisma.$transaction(async(tx:any)=>{
+    // Bounded lock wait + statement cap, same as lib withDomainClaimLock:
+    // contention fails fast retryable instead of holding a connection
+    // until the 20s tx timeout.
+    await tx.$executeRaw`SET LOCAL lock_timeout='10s'`;
+    await tx.$executeRaw`SET LOCAL statement_timeout='15s'`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:domain-claim'}))`;
     return fn(tx);
   },{maxWait:15_000,timeout:20_000});
 }
-const isLockTimeout=(e:any)=>['P2028','P2034'].includes(e?.code)||/transaction.*(timeout|timed out)|advisory/i.test(String(e?.message||''));
+const isLockTimeout=(e:any)=>['P2028','P2034','55P03'].includes(e?.code)||/transaction.*(timeout|timed out)|advisory|lock timeout|canceling statement due to lock/i.test(String(e?.message||''));
 /** Platform owner is not a store member, so requireStore 404'd them even
  *  though POST explicitly allows OWNER: load the store directly (verified
  *  platform owner only, via requireOwner) with owner role. */
@@ -47,25 +52,32 @@ async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<stri
   // Check+detach under the domain-claim lock: outside it, another
   // store could claim+verify the host between the orphan check and
   // the hosting detach, and the detach would take THEIR store offline.
+  let detachAttempted=false;
   try{return await withDomainClaimLock(async(tx)=>{
     const notes:string[]=[];
+    // ONE total budget for scan+detach under the global lock: the old
+    // 15s HTTP budget started only after an unbounded claim scan, so
+    // lock-hold was scan+15s and could pass the 30s tx timeout — the
+    // detach then HAD happened but the catch below claimed it had not.
+    const lockStart=Date.now();
     if(await claimedByOtherTx(tx,domain,exceptStoreId))return notes;
     const self=await tx.store.findUnique({where:{id:exceptStoreId},select:{settings:true}});
     const d=self?domainOf(self):null;
     if(d?.customDomain&&domainHosts(d.customDomain).some(h=>domainHosts(domain).includes(h))
        &&(d.domainStatus==='verified'||d.domainStatus==='live'))return notes;
-    // Detach budget: this holds the GLOBAL domain-claim lock, so
-    // total HTTP is capped at 15s with a fair share per host
-    // (lib/vercel-domains detachDomainHosts).
-    notes.push(...await detachDomainHosts(domainHosts(domain),15_000));
+    const left=15_000-(Date.now()-lockStart);
+    if(left<1_000){notes.push(`Could not detach ${domain} from hosting right now (detach budget exhausted by the claim check). Remove it in the Vercel project settings if it is still attached there.`);return notes}
+    detachAttempted=true;
+    notes.push(...await detachDomainHosts(domainHosts(domain),left));
     return notes;
   },30_000);}catch(e:any){
-    // Lock/DB failure: detach NOT attempted (claim state unknown) and
-    // the caller surfaces this warning instead of claiming success.
-    // Lock-wait timeout is named as such (batch62): it is retryable
-    // contention, not a claim-state failure.
+    // Honesty split: failure BEFORE the detach = not attempted (claim
+    // state unknown); failure AFTER (tx timeout on commit) = detach
+    // may have landed, say so — never claim either way unproven.
     console.error('[domains] detach lock failed:',e?.code||'',e instanceof Error?e.message:e);
-    return[`Could not detach ${domain} from hosting right now (${isLockTimeout(e)?'another domain change held the lock — lock wait timed out':'domain claim check failed'}). Remove it in the Vercel project settings if it is still attached there.`];
+    return[detachAttempted
+     ?`Detach of ${domain} was attempted but its result could not be confirmed (${isLockTimeout(e)?'lock/transaction timed out':'claim check failed after detach'}). Check the Vercel project settings and remove it there if still attached.`
+     :`Could not detach ${domain} from hosting right now (${isLockTimeout(e)?'another domain change held the lock — lock wait timed out':'domain claim check failed'}). Remove it in the Vercel project settings if it is still attached there.`];
   }
 }
 // One implementation (lib domainClaimedByOther, cursor-paginated): this
@@ -98,11 +110,28 @@ async function saveDomainIfStillClaimed(storeId:string,domain:string,token:strin
     return{settings:next};
   });}catch(e){if(isLockTimeout(e))return{error:'busy' as const};throw e}
 }
+/** One retry on lock-busy: verify attached hosting, then a contended
+ *  save answered 409 and (busy exempted from detach) left the host
+ *  attached with no claim state saved. Retry once after a short pause;
+ *  still busy -> caller detaches the orphan and answers honest 409. */
+async function saveDomainBusyRetry(storeId:string,domain:string,token:string,patch:Record<string,unknown>){
+  const first=await saveDomainIfStillClaimed(storeId,domain,token,patch);
+  if(first.settings||first.error!=='busy')return first;
+  await new Promise(r=>setTimeout(r,750));
+  return saveDomainIfStillClaimed(storeId,domain,token,patch);
+}
 /** After DNS verification: attach domain + www/apex twin to hosting so SSL
  *  provisions. Returns the settings patch for the resulting state. */
 async function provisionHosting(domain:string):Promise<Record<string,unknown>>{
   const results=[];
-  for(const host of domainHosts(domain))results.push(await attachDomain(host));
+  // One 25s budget across primary+twin: sequential unbounded attaches
+  // held verify open until the save below hit lock contention (409)
+  // with hosting already attached. Twin gets only the remainder.
+  const deadline=Date.now()+25_000;
+  for(const host of domainHosts(domain)){
+    const left=deadline-Date.now();
+    if(left<1_000){results.push({ok:false,sslStatus:'failed',detail:`Hosting setup for ${host} timed out. Press Verify DNS to retry.`});continue}
+    results.push(await attachDomain(host,left));}
   const primary=results[0];
   // The primary host decides Live; a still-provisioning www/apex twin is
   // noted, never blocks the primary from serving.
@@ -158,8 +187,8 @@ async function GETHandler(req:Request){
   // settings / provision hosting for a suspended store.
   if(ctx.store.status==='active'&&d.customDomain&&d.domainStatus==='verified'&&d.sslStatus==='provisioning'&&(await vercelDomainsConfigured())){
     const patch=await provisionHosting(d.customDomain);
-    const saved=await saveDomainIfStillClaimed(ctx.store.id,d.customDomain,d.domainToken||'',patch);
-    if(!saved.settings&&saved.error!=='busy'){const notes=await detachIfOrphaned(d.customDomain,ctx.store.id).catch(()=>['detach check failed']);if(notes.length)console.error('[domains] orphan detach incomplete:',ctx.store.slug,notes.join('; '))}
+    const saved=await saveDomainBusyRetry(ctx.store.id,d.customDomain,d.domainToken||'',patch);
+    if(!saved.settings){const notes=await detachIfOrphaned(d.customDomain,ctx.store.id).catch(()=>['detach check failed']);if(notes.length)console.error('[domains] orphan detach incomplete:',ctx.store.slug,notes.join('; '))}
     if(saved.settings)settings=saved.settings;
     else{const fresh=await prisma.store.findUnique({where:{id:ctx.store.id},select:{settings:true}}).catch(()=>null);
       if(fresh)settings=parseJSON<any>(fresh.settings,{});}
@@ -190,7 +219,7 @@ async function POSTHandler(req:Request){
     // my--store, -my-store-) is refused 400 with the rewrite as a
     // suggestion — rename must never silently move the store to an
     // address the seller did not type (create/check-slug rule).
-    const typedSlug=(p.data.slug||'').trim().toLowerCase();
+    const typedSlug=(p.data.slug||'').trim(); // case-exact consent
     if(typedSlug!==v.slug){
       // Suggestion checked free like create/check-slug: consenting to a
       // taken/reserved rewrite only to hit 409 next is a broken promise.
@@ -220,8 +249,12 @@ async function POSTHandler(req:Request){
       const outcome=await prisma.$transaction(async(tx:any)=>{
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:slug-claim'}))`;
         if(await slugReservedByOther(v.slug,store.id,storeOwner?.email||ctx.user.email,tx))return{kind:'reserved' as const};
-        if(await tx.store.findUnique({where:{slug:v.slug},select:{id:true}}))return{kind:'taken' as const};
+        const holder=await tx.store.findUnique({where:{slug:v.slug},select:{id:true}});
+        // Holder is THIS store (a concurrent rename already landed):
+        // that is success, not another store's 409.
+        if(holder&&holder.id!==store.id)return{kind:'taken' as const};
         const fresh=await tx.store.findUnique({where:{id:store.id},select:{settings:true,slug:true}});
+        if(fresh&&fresh.slug===v.slug)return{kind:'unchanged' as const};
         if(!fresh||fresh.slug!==store.slug)return{kind:'changed' as const};
         const cur=parseJSON<any>(fresh.settings,{});
         const hist=[...slugHistoryOf(fresh.settings).filter(h=>h.slug!==store.slug&&Date.now()-Date.parse(h.at)<SLUG_RESERVATION_MS),
@@ -239,6 +272,7 @@ async function POSTHandler(req:Request){
       },{maxWait:15_000,timeout:20_000});
       if(outcome.kind==='reserved')return err(`"${v.slug}" is reserved for its previous store for 30 days. Pick another address.`,409);
       if(outcome.kind==='taken')return err(`"${v.slug}" is already taken.`,409);
+      if(outcome.kind==='unchanged')return NextResponse.json({ok:true,slug:v.slug,unchanged:true});
       if(outcome.kind!=='ok')return err('Store address changed just now. Reload and try again.',409);
       return NextResponse.json({ok:true,slug:v.slug,path:`/s/${v.slug}`,subdomain:storeSubdomain(v.slug,await effectiveDomainConfig()),
         note:'Old /s/'+store.slug+' links stop working — share the new address. The old address stays reserved for your store for 30 days.'});}
@@ -310,7 +344,7 @@ async function POSTHandler(req:Request){
       // resolver failure must not take the store offline); the detail
       // warns the seller the records no longer check out.
       const keepLive=d.domainStatus==='live';
-      const saved=await saveDomainIfStillClaimed(store.id,domain,d.domainToken||'',{
+      const saved=await saveDomainBusyRetry(store.id,domain,d.domainToken||'',{
         domainStatus:keepLive?'live':r.ownership?'ownership-verified':'pending',
         domainDetail:keepLive?`Still live, but the latest DNS check failed: ${r.detail}`:r.detail});
       if(!saved.settings)return err(saved.error==='conflict'
@@ -322,12 +356,12 @@ async function POSTHandler(req:Request){
     const hosting=await provisionHosting(domain);
     // Re-check the claim under the lock before marking verified/live: a
     // concurrent claim/removal during the DNS+hosting round-trip must win.
-    const saved=await saveDomainIfStillClaimed(store.id,domain,d.domainToken||'',{
+    const saved=await saveDomainBusyRetry(store.id,domain,d.domainToken||'',{
       domainVerifiedAt:new Date().toISOString(),...hosting});
     if(!saved.settings){
       // Hosting was attached but the claim moved meanwhile: detach the
       // orphan unless another store (or this one, live) now holds it.
-      if(saved.error!=='busy')await detachIfOrphaned(domain,store.id).catch(()=>[]);
+      await detachIfOrphaned(domain,store.id).catch(()=>[]);
       return err(saved.error==='conflict'
       ?'That domain is now connected to another Storvia store.'
       :saved.error==='busy'?'Another domain change is in progress. Try again in a few seconds.'

@@ -1,4 +1,5 @@
 import { prisma } from './prisma';
+import { isPublicHttpUrl } from './url-guard';
 
 // Owner announcements. The Announcement table only has title/body/active, so
 // richer metadata (level, audience, CTA link, pin, schedule) is stored as a
@@ -36,15 +37,9 @@ export function safeLink(url: string): string {
   const u = String(url || '').trim();
   if (!u) return '';
   if (u.startsWith('/') && !u.startsWith('//') && !u.startsWith('/\\') && !/[\u0000-\u0020\u007f\\]/.test(u)) return u.slice(0, 500);
-  try { const p = new URL(u);
-    // Loopback strands the seller on their own machine / probes local
-    // services from the platform domain; userinfo disguises the host.
-    // Same set as redirects/delivery gates (next32).
-    const h = p.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-    const local = h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '::'
-      || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
-    return p.protocol === 'https:' && !!h && !local && !p.username && !p.password ? u.slice(0, 500) : ''; }
-  catch { return ''; }
+  // Shared guard: also catches mapped-IPv6 loopback ([::ffff:7f00:1])
+  // and integer/hex IPv4 forms the inline set here missed (next36).
+  return isPublicHttpUrl(u,{httpsOnly:true}) ? u.slice(0, 500) : '';
 }
 export function normalizeMeta(input: Partial<AnnouncementMeta> | any): AnnouncementMeta {
   const iso = (v: any) => { const d = v ? new Date(v) : null; return d && !isNaN(d.getTime()) ? d.toISOString() : ''; };

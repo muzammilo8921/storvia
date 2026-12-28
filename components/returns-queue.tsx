@@ -30,7 +30,15 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
   const [receive, setReceive] = useState<Record<string, Record<string, { r: number; s: number; d: number }>>>({});
   const [notes, setNotes] = useState<Record<string, string>>({}); // payout ref / instructions / decline reason, typed inline
   const [busy, setBusy] = useState('');
-  useUnsavedGuard(Object.values(notes).some(v => v.trim()) || Object.keys(receive).length > 0, 'return notes / quantities');
+  // Guard true changes only: deleting prefilled instructions counts, and
+  // quantities typed back to their starting values do not.
+  const notesDirty = !!data && [...(data.cases||[]), ...(data.pendingPayouts||[])].some((c:any) =>
+    c.id in notes && notes[c.id] !== (c.instructions ?? ''));
+  const receiveDirty = !!data && (data.cases||[]).some((c:any) => (c.lines||[]).some((l:any) => {
+    const v = receive[c.id]?.[l.id]; if (!v) return false;
+    return v.r !== (l.qtyReceived || l.qtyRequested) || v.s !== (l.qtyRestock || l.qtyRequested) || v.d !== (l.qtyDamaged || 0);
+  }));
+  useUnsavedGuard(notesDirty || receiveDirty, 'return notes / quantities');
   async function load() {
     try {
       const r = await fetch(`/api/dashboard/${slug}/returns${filter ? `?status=${filter}` : ''}`);
@@ -159,7 +167,7 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                       act(`/api/dashboard/${slug}/returns/${c.id}/approve`,
                         { instructions: text }, `Return ${c.number} approved.`, c.id); }}>Approve</button>
                     <button type="button" className="btn secondary small" style={B44} disabled={busy === c.id} onClick={async () => {
-                      const reason = (notes[c.id] || '').trim();
+                      const reason = (notes[c.id] ?? c.instructions ?? '').trim(); // box shows prefilled text — Decline must read what seller sees
                       if (!reason) { setFieldErr(f => ({ ...f, [c.id]: 'Type the reason in the message box first — the customer sees it.' })); document.getElementById(`ret-note-${c.id}`)?.focus(); return; }
                       if (!await confirmDialog({ title: `Decline return ${c.number}?`, description: `The customer will see: “${reason}”`, confirmLabel: 'Decline return', cancelLabel: 'Keep it open', danger: true })) return;
                       act(`/api/dashboard/${slug}/returns/${c.id}/decline`, { declineReason: reason }, `Return ${c.number} declined.`, c.id);
@@ -168,13 +176,13 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                   {fieldErr[c.id] && <p id={`ret-note-${c.id}-err`} role="alert" style={{ margin: '6px 0 0', color: '#b91c1c', fontWeight: 650, fontSize: 13.5 }}>{fieldErr[c.id]}</p>}
                 </div>)}
               {['approved', 'in_transit', 'received', 'inspected'].includes(c.status) && (() => {
-                const bad = c.lines.some((l: any) => { const v = receive[c.id]?.[l.id] || { r: l.qtyRequested, s: l.qtyRequested, d: 0 };
+                const bad = c.lines.some((l: any) => { const v = receive[c.id]?.[l.id] || { r: l.qtyReceived || l.qtyRequested, s: l.qtyRestock || l.qtyRequested, d: l.qtyDamaged || 0 };
                   return v.r < 0 || v.s < 0 || v.d < 0 || v.s + v.d > v.r || v.r > l.qtyRequested; });
                 return <>
                 {bad && <p role="alert" style={{ flex: '1 1 100%', margin: 0, color: '#92400e', fontWeight: 600 }}>Numbers cannot be below 0. Restock + Damaged cannot be more than Received, and Received cannot pass the requested quantity. Fix the numbers to save.</p>}
                 <button type="button" className="btn secondary small" style={B44} disabled={busy === c.id || bad} onClick={() =>
                   act(`/api/dashboard/${slug}/returns/${c.id}/receive`, {
-                    lines: c.lines.map((l: any) => { const v = receive[c.id]?.[l.id] || { r: l.qtyRequested, s: l.qtyRequested, d: 0 };
+                    lines: c.lines.map((l: any) => { const v = receive[c.id]?.[l.id] || { r: l.qtyReceived || l.qtyRequested, s: l.qtyRestock || l.qtyRequested, d: l.qtyDamaged || 0 };
                       return { lineId: l.id, qtyReceived: v.r, qtyRestock: v.s, qtyDamaged: v.d }; }),
                   }, `Items for ${c.number} received and restocked.`, c.id)}>Receive items</button></>; })()}
               {['approved', 'in_transit', 'received', 'inspected'].includes(c.status) && (

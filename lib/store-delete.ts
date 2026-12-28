@@ -170,21 +170,32 @@ export async function cleanupDeletedStore(
     // store claiming+verifying the host between check and detach
     // would be taken offline by this cleanup. Lock/DB failure means
     // detach is NOT attempted and the note says so (never success).
+    let detachAttempted = false;
     try {
       const detachNotes = await withDomainClaimLock(async tx => {
         const inner: string[] = [];
+        // One total scan+detach budget under the global lock (see
+        // app/api/domains detachIfOrphaned): scan time counts, so
+        // lock-hold cannot pass the 30s tx timeout after detaching.
+        const lockStart = Date.now();
         if (await domainClaimedByOther(cap.customDomain, cap.storeId, tx)) return inner;
-        // Detach budget under the global lock: 15s total HTTP, fair
-        // share per host, transient-only retries (detachDomainHosts).
-        inner.push(...await detachDomainHosts(domainHosts(cap.customDomain),15_000));
+        const left = 15_000 - (Date.now() - lockStart);
+        if (left < 1_000) {
+          inner.push(`domain ${cap.customDomain} detach not attempted (detach budget exhausted by the claim check) — remove it in the Vercel project settings if still attached`);
+          return inner;
+        }
+        detachAttempted = true;
+        inner.push(...await detachDomainHosts(domainHosts(cap.customDomain), left));
         return inner;
       }, 30_000);
       notes.push(...detachNotes);
     } catch (e:any) {
-      const lockTimeout=['P2028','P2034'].includes(e?.code)
-        ||/transaction.*(timeout|timed out)|advisory/i.test(String(e?.message||''));
+      const lockTimeout=['P2028','P2034','55P03'].includes(e?.code)
+        ||/transaction.*(timeout|timed out)|advisory|lock timeout/i.test(String(e?.message||''));
       console.error('[store-delete] detach lock failed:', e?.code||'', e instanceof Error ? e.message : e);
-      notes.push(`domain ${cap.customDomain} detach not attempted (${lockTimeout?'domain lock busy — lock wait timed out':'claim check failed'}) — remove it in the Vercel project settings if still attached`);
+      notes.push(detachAttempted
+        ? `domain ${cap.customDomain} detach attempted but result unconfirmed (${lockTimeout?'lock/transaction timed out':'claim check failed after detach'}) — check the Vercel project settings and remove it there if still attached`
+        : `domain ${cap.customDomain} detach not attempted (${lockTimeout?'domain lock busy — lock wait timed out':'claim check failed'}) — remove it in the Vercel project settings if still attached`);
     }
   }
   // Purge blob objects chunk by chunk from the encrypted markers

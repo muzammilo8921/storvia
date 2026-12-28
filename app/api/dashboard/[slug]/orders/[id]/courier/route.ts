@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireStore, logActivity } from '@/lib/auth';
 import { assertStoreWritable } from '@/lib/tenant';
-import { COURIERS, COURIER_STATUSES, trackingInfoText, courierLabel } from '@/lib/notifications-center';
+import { COURIERS, COURIER_STATUSES, trackingInfoText, courierLabel, safeTrackingUrl } from '@/lib/notifications-center';
 import { normalizeWhatsAppNumber, whatsappChatLink } from '@/lib/whatsapp';
 import { sendStoreTemplate } from '@/lib/email-templates';
 import {jsonRoute} from '@/lib/api-error';
@@ -68,8 +68,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const p = Post.safeParse(await readJsonCapped(req,1048576));
   if (!p.success) return NextResponse.json({ error: 'Invalid booking.' }, { status: 400 });
   const d = p.data;
-  if (d.trackingUrl && !/^https:\/\//i.test(d.trackingUrl))
-    return NextResponse.json({ error: 'Tracking link must start with https://' }, { status: 400 });
+  if (d.trackingUrl.trim() && !safeTrackingUrl(d.trackingUrl))
+    return NextResponse.json({ error: 'Tracking link must be a public https:// URL.' }, { status: 400 });
   if (['cancelled', 'refunded', 'returned', 'delivered'].includes(order!.status))
     return NextResponse.json({ error: `This order is ${order!.status} and cannot be booked.` }, { status: 409 });
   // Idempotent retry: same courier + tracking number already saved for this

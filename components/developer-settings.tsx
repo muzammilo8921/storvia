@@ -1,7 +1,6 @@
 'use client';
 // Settings → Developer: API keys (shown once) + signed webhooks + delivery log.
 import {useEffect,useState} from 'react';
-import {toast} from './toast';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {SaveStatus} from './save-status';
 import {useConfirm} from './modal-drawer';
@@ -13,19 +12,21 @@ export function DeveloperSettings({slug}:{slug:string}){
  const [d,setD]=useState<any>(null);const [err,setErr]=useState('');const [busy,setBusy]=useState('');
  const [once,setOnce]=useState('');const [name,setName]=useState('');const [scopes,setScopes]=useState<string[]>(['read:orders']);
  const [url,setUrl]=useState('');const [events,setEvents]=useState<string[]>(['order.created']);
+ const [result,setResult]=useState<{zone:string;id?:string;text:string;err?:boolean}|null>(null);
+ const [copyMsg,setCopyMsg]=useState('');
  const load=()=>fetch(api).then(async r=>{const j=await r.json().catch(()=>null);
    if(r.ok)setD(j);else setErr(humanError({status:r.status,server:j?.error,action:'Load',permissionFrom:'the store owner/admin',dataSafe:'Your existing keys and order updates are unchanged.'}))})
    .catch(()=>setErr(NETWORK_ERROR('Load')));
  useEffect(()=>{load()},[api]); // eslint-disable-line
- async function call(method:string,body?:any,qs=''){
-  setBusy(method+qs);setErr('');
+ async function call(method:string,body?:any,qs='',zone='keys',id?:string){
+  setBusy(method+qs);setErr('');setResult(null);
   try{const r=await fetch(api+qs,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
    const j=await r.json().catch(()=>({}));
-   if(!r.ok){const m=humanError({status:r.status,server:j.error,action:'Developer change',dataSafe:'Your existing keys and order updates are unchanged.'});setErr(m);toast.error(m);}
+   if(!r.ok){setResult({zone,id,err:true,text:humanError({status:r.status,server:j.error,action:'Developer change',dataSafe:'Your existing keys and order updates are unchanged.'})});}
    else{if(j.key){setOnce(`API key (copy now, shown once):\n${j.key}`);setName('');}
     if(j.secret){setOnce(`Order-updates signing secret (copy now, shown once):\n${j.secret}`);setUrl('');}
-    toast.success(j.message||'Done.');await load();}
-  }catch{setErr(NETWORK_ERROR('Developer change'))}
+    if(!j.key&&!j.secret)setResult({zone,id,text:j.message||'Done.'});await load();}
+  }catch{setResult({zone,id,err:true,text:NETWORK_ERROR('Developer change')})}
   setBusy('');
  }
  const toggle=(list:string[],set:(v:string[])=>void,v:string)=>set(list.includes(v)?list.filter(x=>x!==v):[...list,v]);
@@ -34,12 +35,13 @@ export function DeveloperSettings({slug}:{slug:string}){
  const dupKey=!!d&&!!name.trim()&&d.keys.some((k:any)=>!k.revokedAt&&k.name.trim().toLowerCase()===name.trim().toLowerCase());
  const dupHook=!!d&&!!url.trim()&&d.webhooks.some((w:any)=>w.url.trim().toLowerCase()===url.trim().toLowerCase()
    &&[...w.events].sort().join()=== [...events].sort().join());
+ const zoneResult=(zone:string,id?:string)=>result&&result.zone===zone&&result.id===id
+   ?<div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:10}}>{result.text}</div>:null;
  if(!d)return <div className="card" style={{marginTop:20}}>{err?<><div className="error" role="alert">{err}</div><button className="btn secondary" style={{minHeight:48,marginTop:10}} onClick={()=>{setErr('');load();}}>Try again</button></>:'Loading…'}</div>;
  return <div style={{}}>
-  {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
   {once&&<div className="card" style={{marginTop:16}}><pre style={{whiteSpace:'pre-wrap',wordBreak:'break-all',margin:0}}>{once}</pre>
-   <span className="row" style={{gap:8,marginTop:10,flexWrap:'wrap'}}><button className="btn secondary" style={{minHeight:48}} onClick={async()=>{try{await navigator.clipboard.writeText(once.split('\n')[1]||'');toast.success('Copied.');}catch{toast.error('Copy did not work on this device — select the text above and copy it yourself.');}}}>Copy</button>
-   <button className="btn secondary" style={{minHeight:48}} onClick={()=>setOnce('')}>Hide — I saved it</button></span></div>}
+   <span className="row" style={{gap:8,marginTop:10,flexWrap:'wrap'}}><button className="btn secondary" style={{minHeight:48}} onClick={async()=>{try{await navigator.clipboard.writeText(once.split('\n')[1]||'');setCopyMsg('Copied.');}catch{setCopyMsg('Copy did not work on this device — select the text above and copy it yourself.');}}}>Copy</button>
+   <button className="btn secondary" style={{minHeight:48}} onClick={()=>{setOnce('');setCopyMsg('');}}>Hide — I saved it</button>{copyMsg&&<span role="status" style={{alignSelf:'center',fontWeight:650,fontSize:13.5}}>{copyMsg}</span>}</span></div>}
 
   <section className="card" style={{marginTop:20}}>
    <h3 style={{marginTop:0}}>API keys</h3>
@@ -49,7 +51,7 @@ export function DeveloperSettings({slug}:{slug:string}){
    {!d.keys.length&&<p className="muted">No API key yet — most stores never need one. Create one only for a tool you trust.</p>}
    {d.keys.map((k:any)=><div key={k.id} className="row" style={{justifyContent:'space-between',gap:10,flexWrap:'wrap',padding:'8px 0',borderTop:'1px solid var(--border,#e5e7eb)'}}>
     <span><b>{k.name}</b> <code>{k.prefix}…</code><br/><span className="muted">{k.scopes.join(', ')}{k.revokedAt?' · revoked':k.lastUsedAt?` · last used ${new Date(k.lastUsedAt).toLocaleDateString()}`:' · never used'}</span></span>
-    {!k.revokedAt&&<button className="btn danger" style={{minHeight:44}} disabled={!!busy} onClick={()=>confirmAct(`Revoke key “${k.name}”?`,'Any tool using this key stops working immediately. This cannot be undone — create a new key if needed.','Revoke key',()=>call('DELETE',undefined,`?type=key&id=${k.id}`))}>Revoke</button>}
+    {!k.revokedAt&&<button className="btn danger" style={{minHeight:44}} disabled={!!busy} onClick={()=>confirmAct(`Revoke key “${k.name}”?`,'Any tool using this key stops working immediately. This cannot be undone — create a new key if needed.','Revoke key',()=>call('DELETE',undefined,`?type=key&id=${k.id}`,'keys',k.id))}>Revoke</button>}{zoneResult('keys',k.id)}
    </div>)}
    <div style={{marginTop:14,display:'grid',gap:10}}>
     <label htmlFor="dev-key-name">Key name</label>
@@ -60,8 +62,8 @@ export function DeveloperSettings({slug}:{slug:string}){
     <div className="row" style={{gap:12,flexWrap:'wrap'}}>{d.scopes.map((s:string)=>
      <label key={s} style={{display:'inline-flex',gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} checked={scopes.includes(s)} onChange={()=>toggle(scopes,setScopes,s)}/> {s}</label>)}</div>
     <div className="row" style={{gap:10}}><button className="btn" style={{minHeight:44}} disabled={!!busy||!name.trim()||!scopes.length||dupKey}
-     onClick={()=>call('POST',{kind:'key',name,scopes})}>Create API key</button>
-     {name.trim()&&<SaveStatus busy={!!busy} dirty dirtyLabel="Not created yet"/>}</div>
+     onClick={()=>call('POST',{kind:'key',name,scopes},'','keys')}>Create API key</button>
+     {name.trim()&&<SaveStatus busy={!!busy} dirty dirtyLabel="Not created yet"/>}</div>{zoneResult('keys')}
    </div>
   </section>
 
@@ -72,10 +74,10 @@ export function DeveloperSettings({slug}:{slug:string}){
    {d.webhooks.map((w:any)=><div key={w.id} className="row" style={{justifyContent:'space-between',gap:10,flexWrap:'wrap',padding:'8px 0',borderTop:'1px solid var(--border,#e5e7eb)'}}>
     <span style={{wordBreak:'break-all'}}><b>{w.url}</b><br/><span className="muted">{w.events.join(', ')} · {w.active?'active':'disabled'}{w.failureCount?` · ${w.failureCount} failures`:''}</span></span>
     <span className="row" style={{gap:8}}>
-     <button className="btn secondary" style={{minHeight:44}} disabled={!!busy||!w.active} onClick={()=>call('POST',{kind:'test',id:w.id})}>Send test</button>
-     <button className="btn secondary" style={{minHeight:44}} disabled={!!busy} onClick={()=>call('POST',{kind:'toggle',id:w.id,active:!w.active})}>{w.active?'Disable':'Enable'}</button>
-     <button className="btn danger" style={{minHeight:44}} disabled={!!busy} onClick={()=>confirmAct('Delete these order updates?','Storvia stops sending order updates to this address immediately. You can add it again later.','Delete',()=>call('DELETE',undefined,`?type=webhook&id=${w.id}`))}>Delete</button>
-    </span></div>)}
+     <button className="btn secondary" style={{minHeight:44}} disabled={!!busy||!w.active} onClick={()=>call('POST',{kind:'test',id:w.id},'','hooks',w.id)}>Send test</button>
+     <button className="btn secondary" style={{minHeight:44}} disabled={!!busy} onClick={()=>call('POST',{kind:'toggle',id:w.id,active:!w.active},'','hooks',w.id)}>{w.active?'Disable':'Enable'}</button>
+     <button className="btn danger" style={{minHeight:44}} disabled={!!busy} onClick={()=>confirmAct('Delete these order updates?','Storvia stops sending order updates to this address immediately. You can add it again later.','Delete',()=>call('DELETE',undefined,`?type=webhook&id=${w.id}`,'hooks',w.id))}>Delete</button>
+    </span>{zoneResult('hooks',w.id)}</div>)}
    <div style={{marginTop:14,display:'grid',gap:10}}>
     <label htmlFor="dev-webhook-url">Your server address</label>
     <input id="dev-webhook-url" className="input" type="url" inputMode="url" style={{minHeight:48,fontSize:16}} placeholder="https://your-server.com/webhooks/storvia" value={url} aria-invalid={dupHook} onChange={e=>setUrl(e.target.value)}/>{!!url.trim()&&!/^https:\/\/[^\s]+\.[^\s]+$/.test(url.trim())&&<span role="alert" style={{color:'#b91c1c',fontWeight:650}}>That address must start with https:// — order updates carry customer order details.</span>}
@@ -84,8 +86,8 @@ export function DeveloperSettings({slug}:{slug:string}){
     <div className="row" style={{gap:12,flexWrap:'wrap'}}>{d.events.filter((e:string)=>e!=='webhook.test').map((e:string)=>
      <label key={e} style={{display:'inline-flex',gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} checked={events.includes(e)} onChange={()=>toggle(events,setEvents,e)}/> {e}</label>)}</div>
     <div className="row" style={{gap:10}}><button className="btn" style={{minHeight:44}} disabled={!!busy||!/^https:\/\/[^\s]+\.[^\s]+$/.test(url.trim())||!events.length||dupHook}
-     onClick={()=>call('POST',{kind:'webhook',url,events})}>Add order updates</button>
-     {url.trim()&&<SaveStatus busy={!!busy} dirty dirtyLabel="Not added yet"/>}</div>
+     onClick={()=>call('POST',{kind:'webhook',url,events},'','hooks')}>Add order updates</button>
+     {url.trim()&&<SaveStatus busy={!!busy} dirty dirtyLabel="Not added yet"/>}</div>{zoneResult('hooks')}
    </div>
    {d.deliveries.length>0&&<><h4>Recent deliveries</h4>
     {d.deliveries.map((x:any)=><div key={x.id} className="muted" style={{padding:'4px 0'}}>

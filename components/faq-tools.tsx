@@ -17,14 +17,18 @@ export function FaqTools({ rootId }: { rootId: string }) {
     const still = root.querySelector<HTMLElement>('[data-faq-still]');
 
     const apply = () => {
-      const q = (search?.value ?? '').trim().toLowerCase();
+      // Typed "1499" must match printed "1,499" (and vice versa).
+      const q = (search?.value ?? '').trim().toLowerCase().replace(/(\d),(\d)/g, '$1$2');
       // Word-by-word, not exact phrase: "free month" / "pay plan" must
       // match answers that never contain that exact phrase. Stopwords
       // dropped and a trailing s stemmed, like support search:
       // "prices" / "how do I pay" must not return zero questions.
       const stop = new Set(['how', 'do', 'does', 'i', 'my', 'the', 'a', 'an', 'to', 'can', 'is', 'what', 'why', 'me', 'for', 'on', 'in', 'of',
         // Roman Urdu glue words: "band karna hai" / "sasta wala plan" must match on the content word.
-        'hai', 'ho', 'gaya', 'gayi', 'karna', 'karo', 'kar', 'ki', 'ka', 'ke', 'ko', 'se', 'mein', 'par', 'bhi', 'wala', 'wali', 'me', 'kya', 'kaise', 'mujhe', 'mera', 'meri', 'chahiye', 'hain', 'hoga', 'hogi', 'hua', 'hui', 'raha', 'rahi', 'lena', 'leni', 'dena', 'deni', 'pas', 'paas', 'aur', 'ya', 'nahi', 'nahin', 'abhi', 'phir', 'sirf', 'koi', 'kuch', 'sab', 'banana', 'banani', 'lagana', 'lagani', 'lagao', 'chalani', 'chalana', 'karni', 'karne', 'de', 'le', 'lo', 'ga', 'gi', 'ge', 'tha', 'thi', 'ne', 'liye']);
+        'hai', 'ho', 'gaya', 'gayi', 'karna', 'karo', 'kar', 'ki', 'ka', 'ke', 'ko', 'se', 'mein', 'par', 'bhi', 'wala', 'wali', 'me', 'kya', 'kaise', 'mujhe', 'mera', 'meri', 'chahiye', 'hain', 'hoga', 'hogi', 'hua', 'hui', 'raha', 'rahi', 'lena', 'leni', 'dena', 'deni', 'pas', 'paas', 'aur', 'ya', 'nahi', 'nahin', 'abhi', 'phir', 'sirf', 'koi', 'kuch', 'sab', 'banana', 'banani', 'lagana', 'lagani', 'lagao', 'chalani', 'chalana', 'karni', 'karne', 'de', 'le', 'lo', 'ga', 'gi', 'ge', 'tha', 'thi', 'ne', 'liye',
+        // Urdu-script glue words, same job as the Roman list above:
+        // "دکان کیسے بناؤں" must match on دکان/بناؤں, not dead-end.
+        'کیسے', 'ہے', 'کیا', 'میں', 'کو', 'سے', 'کا', 'کی', 'کے', 'ہوں', 'چاہیے', 'ملے', 'گا', 'گی', 'ہیں', 'ہو', 'کر', 'پر', 'بھی', 'اور', 'یا', 'نہیں', 'ابھی', 'پھر', 'صرف', 'کوئی', 'کچھ', 'سب', 'لیے', 'نے', 'تو']);
       // Urdu script (قیمت) is a word, not punctuation.
       const words = q.split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1 && !stop.has(w))
         .map(w => w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
@@ -38,13 +42,18 @@ export function FaqTools({ rootId }: { rootId: string }) {
       const hit = (text: string, w: string) => w.length <= 4 && /^[a-z0-9]+$/.test(w)
         ? new RegExp(`(?<![a-z0-9])${w}s?(?![a-z0-9])`).test(text) : text.includes(w);
       const scored = items.map(item => {
-        const text = `${item.textContent ?? ''} ${item.dataset.search ?? ''}`.toLowerCase();
+        const text = `${item.textContent ?? ''} ${item.dataset.search ?? ''}`.toLowerCase().replace(/(\d),(\d)/g, '$1$2');
         return { item, n: words.filter(w => hit(text, w)).length };
       });
       const inCat = scored.filter(s => cat === 'All' || s.item.dataset.cat === cat);
       const full = inCat.filter(s => !words.length || s.n === words.length);
       const need = words.length > 2 ? 2 : 1;
-      const hits = new Set((full.length ? full : inCat.filter(s => s.n >= need)).map(s => s.item));
+      // No full match: best score only, like support/apps search.
+      // Every >=need hit buried the answer ("raseed bhejni" showed
+      // 13 questions, invoice among them; "suspended band khata"
+      // listed billing first).
+      const best = inCat.reduce((m, s) => Math.max(m, s.n), 0);
+      const hits = new Set((full.length ? full : best >= need ? inCat.filter(s => s.n === best) : []).map(s => s.item));
       let shown = 0;
       for (const item of items) {
         item.hidden = !hits.has(item);

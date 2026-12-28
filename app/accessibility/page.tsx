@@ -7,7 +7,7 @@ import { buildMetadata } from '@/lib/seo';
 // the root layout template appends '· Storvia'.
 export const metadata = buildMetadata({
   title: 'Accessibility',
-  description: 'How Storvia supports keyboard, screen-reader, Urdu right-to-left and reduced-motion access, and how to report a barrier.',
+  description: 'Effective 26 December 2026. How Storvia supports keyboard, screen-reader, Urdu right-to-left and reduced-motion access, and how to report a barrier.',
   path: '/accessibility',
 });
 
@@ -27,6 +27,7 @@ export default function Page() {
    <main className="inner-container inner-main">
     <section className="inner-panel legal-body" style={{ maxWidth: 820, margin: '0 auto' }}>
     <h1 className="inner-title">Accessibility</h1>
+    <p className="inner-sub">Access for every seller and shopper. Effective <time dateTime="2026-12-26">26 December 2026</time>.</p>
     <p>Storvia aims to meet <b>WCAG 2.2 AA</b> for the platform itself — storefront,
       checkout, dashboard and owner panel — on phone and desktop, in English and
       <span lang="ur"> اردو</span> (right-to-left).</p>

@@ -12,6 +12,8 @@
 // selectors are scoped too and @keyframes names are namespaced per section;
 // a literal "<" can never survive, so "</style>" breakout is impossible.
 
+import {isPublicHttpUrl} from './url-guard';
+
 export const CUSTOM_HTML_MAX = 20000;
 export const CUSTOM_CSS_MAX = 10000;
 
@@ -78,7 +80,13 @@ function safeUrl(raw: string, opts: { image?: boolean } = {}): string | null {
   }
   const scheme = probe.match(/^([a-z][a-z0-9+.-]*):/);
   if (scheme && !['http', 'https', 'mailto', 'tel', 'sms'].includes(scheme[1])) return null;
-  return v; // http(s)/mailto/tel, protocol-relative, root/relative, #fragment
+  // Protocol-relative (//, /\, \/ — backslash counts as slash to the
+  // browser) loads off-site under the store's trust; loopback/userinfo
+  // http(s) probes shoppers' machines / phishes. Relative, root-relative
+  // and #fragment URLs stay allowed.
+  if (/^[/\\]{2}/.test(probe)) return null;
+  if (scheme && (scheme[1] === 'http' || scheme[1] === 'https') && !isPublicHttpUrl(v)) return null;
+  return v;
 }
 
 function safeSrcset(raw: string): string | null {

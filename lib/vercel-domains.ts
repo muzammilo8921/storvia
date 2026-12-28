@@ -33,39 +33,60 @@ async function call(method:string,path:string,body?:unknown,timeoutMs=10_000,
  });
  return{status:r.status,data:await r.json().catch(()=>null)};
 }
-const project=async()=>encodeURIComponent((await platformIntegrations()).vercelProjectId);
-
 export type DomainAttachResult={ok:boolean;sslStatus:SslStatus;detail:string};
+
+/** One config read raced against the caller's deadline (same pattern
+ *  as detachDomain): attach/status read config 3-5 times unbounded, so
+ *  a slow DB + sequential twin attach held verify open for minutes and
+ *  the eventual save hit lock contention (409) after hosting attached. */
+async function configWithin(deadline:number){
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ const c=await Promise.race([
+  platformIntegrationsStrict().catch((e:any)=>{
+   console.error('[vercel-domains] config read failed:',e?.code||'',e instanceof Error?e.message:e);return null}),
+  new Promise<null>(r=>{timer=setTimeout(()=>r(null),Math.max(1,deadline-Date.now()))}),
+ ]).finally(()=>clearTimeout(timer));
+ return c;
+}
 
 /** Attach a DNS-verified domain to the Vercel project (idempotent: already
  *  attached to this project is ok; attached to a DIFFERENT project is a
- *  plain failure, never silently claimed). */
-export async function attachDomain(domain:string):Promise<DomainAttachResult>{
- if(!(await vercelDomainsConfigured()))return{ok:false,sslStatus:'not-configured',detail:VERCEL_DOMAINS_HINT};
+ *  plain failure, never silently claimed). Total time bounded by
+ *  timeoutMs across config + attach + status. */
+export async function attachDomain(domain:string,timeoutMs=20_000):Promise<DomainAttachResult>{
+ const deadline=Date.now()+timeoutMs;
+ const c=await configWithin(deadline);
+ if(deadline-Date.now()<=0)return{ok:false,sslStatus:'failed',detail:`Could not attach ${domain} for hosting/SSL in time. Try Verify again.`};
+ if(!c?.vercelToken||!c.vercelProjectId)return{ok:false,sslStatus:'not-configured',detail:VERCEL_DOMAINS_HINT};
+ const proj=encodeURIComponent(c.vercelProjectId);
  try{
-  const r=await call('POST',`/v10/projects/${await project()}/domains`,{name:domain});
-  if(r.status>=200&&r.status<300)return domainHostingStatus(domain);
+  const r=await call('POST',`/v10/projects/${proj}/domains`,{name:domain},timeoutMs,c,deadline);
+  if(r.status>=200&&r.status<300)return domainHostingStatus(domain,Math.max(1,deadline-Date.now()));
   if(r.status===409){
-   const existing=await call('GET',`/v9/projects/${await project()}/domains/${encodeURIComponent(domain)}`);
-   if(existing.status===200)return domainHostingStatus(domain);
+   const existing=await call('GET',`/v9/projects/${proj}/domains/${encodeURIComponent(domain)}`,undefined,timeoutMs,c,deadline);
+   if(existing.status===200)return domainHostingStatus(domain,Math.max(1,deadline-Date.now()));
    return{ok:false,sslStatus:'failed',detail:`${domain} is already attached to a different Vercel project. Remove it there first.`};
   }
   const msg=r.data?.error?.message||`Vercel returned ${r.status}.`;
   return{ok:false,sslStatus:'failed',detail:`Could not attach ${domain} for hosting/SSL: ${msg}`};
- }catch{
+ }catch(e:any){
+  console.error('[vercel-domains] attach failed:',domain,e?.code||'',e instanceof Error?e.message:e);
   return{ok:false,sslStatus:'failed',detail:`Could not reach Vercel to attach ${domain}. Try Verify again.`};
  }
 }
 
 /** Live hosting state: attached + Vercel-verified + DNS config not
  *  misconfigured = SSL active. Anything less is 'provisioning' with the
- *  reason, never a dead "connected". */
-export async function domainHostingStatus(domain:string):Promise<DomainAttachResult>{
- if(!(await vercelDomainsConfigured()))return{ok:false,sslStatus:'not-configured',detail:VERCEL_DOMAINS_HINT};
+ *  reason, never a dead "connected". Bounded by timeoutMs total. */
+export async function domainHostingStatus(domain:string,timeoutMs=15_000):Promise<DomainAttachResult>{
+ const deadline=Date.now()+timeoutMs;
+ const c=await configWithin(deadline);
+ if(deadline-Date.now()<=0)return{ok:false,sslStatus:'failed',detail:`Hosting check for ${domain} timed out. Try Verify again.`};
+ if(!c?.vercelToken||!c.vercelProjectId)return{ok:false,sslStatus:'not-configured',detail:VERCEL_DOMAINS_HINT};
  try{
   const [proj,config]=await Promise.all([
-   call('GET',`/v9/projects/${await project()}/domains/${encodeURIComponent(domain)}`),
-   call('GET',`/v6/domains/${encodeURIComponent(domain)}/config`),
+   call('GET',`/v9/projects/${encodeURIComponent(c.vercelProjectId)}/domains/${encodeURIComponent(domain)}`,undefined,timeoutMs,c,deadline),
+   call('GET',`/v6/domains/${encodeURIComponent(domain)}/config`,undefined,timeoutMs,c,deadline),
   ]);
   if(proj.status===404)return{ok:false,sslStatus:'provisioning',detail:`${domain} is not attached to hosting yet. Press Verify DNS to attach it.`};
   if(proj.status!==200)return{ok:false,sslStatus:'failed',detail:`Hosting check for ${domain} failed (Vercel ${proj.status}).`};
@@ -75,7 +96,8 @@ export async function domainHostingStatus(domain:string):Promise<DomainAttachRes
   if(misconfigured)
    return{ok:false,sslStatus:'provisioning',detail:`Setting up SSL for ${domain}. If this lasts over an hour, check the DNS records below and that your CAA records allow letsencrypt.org.`};
   return{ok:false,sslStatus:'provisioning',detail:`Setting up SSL for ${domain} — this usually takes a few minutes.`};
- }catch{
+ }catch(e:any){
+  console.error('[vercel-domains] status failed:',domain,e?.code||'',e instanceof Error?e.message:e);
   return{ok:false,sslStatus:'failed',detail:`Could not reach Vercel to check ${domain}.`};
  }
 }

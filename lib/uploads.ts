@@ -21,6 +21,14 @@ import {verifyImage} from './image-verify';
 export const MAX_UPLOADS_PER_STORE=500;
 export const MAX_UPLOAD_BYTES_PER_STORE=200*1024*1024;
 
+/** Blob store id embedded in the token (vercel_blob_rw_<store>_<secret>).
+ *  Empty/malformed (batch63): the old prefix-only check called
+ *  'vercel_blob_rw_' / 'vercel_blob_rw__x' configured, blobUrl stayed
+ *  '', pre-PUT tracking was skipped, and a lost PUT response leaked an
+ *  untracked public orphan GC could never find. Shape or fail closed. */
+export function blobStoreIdOf(token:string):string{
+ const m=/^vercel_blob_rw_([A-Za-z0-9]+)_[A-Za-z0-9_-]+$/.exec(String(token||'').trim());
+ return m?m[1].toLowerCase():'';}
 export type StorageConfig={
  backend:'blob'|'db'|'unavailable';
  blobConfigured:boolean;
@@ -49,8 +57,8 @@ export async function storageConfig():Promise<StorageConfig>{
    detail:'Images database mein save hoti hain (UPLOAD_STORAGE=db).'};
  if(!token)return{backend:'db',blobConfigured:false,
   detail:'Images database mein save hoti hain. Owner panel > Settings > Integrations mein Blob token lagayein to nayi images object storage par jayengi.'};
- if(!token.startsWith('vercel_blob_rw_'))return{backend:'blob',blobConfigured:false,
-  detail:'Blob token sahi nahi lagta (vercel_blob_rw_ se start hota hai). Uploads ruke hain jab tak Owner panel > Settings > Integrations mein theek na ho.'};
+ if(!blobStoreIdOf(token))return{backend:'blob',blobConfigured:false,
+  detail:'Blob token sahi nahi lagta (vercel_blob_rw_<store>_<secret> shape hota hai). Uploads ruke hain jab tak Owner panel > Settings > Integrations mein theek na ho.'};
  return{backend:'blob',blobConfigured:true,detail:'Images Vercel Blob object storage mein save hoti hain.'};
 }
 
@@ -127,13 +135,17 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
   // on the pending row BEFORE the PUT, so if the PUT succeeds but the
   // response/ready-update is lost, the object is still tracked and GC /
   // cleanup can delete it instead of leaking an untracked orphan.
-  const blobStoreId=(token.split('_')[3]||'').toLowerCase();
-  if(blobStoreId)blobUrl=`https://${blobStoreId}.public.blob.vercel-storage.com/${pathname}`;
+  const blobStoreId=blobStoreIdOf(token);
+  // No store id = no deterministic URL = no pre-PUT tracking: abort
+  // BEFORE the PUT (reservation row is dropped by the catch below),
+  // never create an object no row points at.
+  if(!blobStoreId)throw new Error('Blob token sahi nahi lagta (vercel_blob_rw_<store>_<secret> shape hota hai). Uploads ruke hain jab tak Owner panel > Settings > Integrations mein theek na ho.');
+  blobUrl=`https://${blobStoreId}.public.blob.vercel-storage.com/${pathname}`;
   // Pre-PUT tracking write must land BEFORE the PUT (batch62): the old
   // swallow proceeded to create an object no row pointed at, so a lost
   // ready-update/crash leaked an untracked public orphan GC could not
   // find. Failure aborts before any object exists.
-  if(blobUrl)await (prisma as any).uploadedImage.update({where:{id},data:{url:blobUrl}})
+  await (prisma as any).uploadedImage.update({where:{id},data:{url:blobUrl}})
    .catch((e:any)=>{console.error('[upload] pre-PUT url tracking failed:',id,e?.code||'',e instanceof Error?e.message:e);
     throw new Error('Upload storage is unavailable right now. Try again in a few minutes.');});
   putAttempted=true;
@@ -202,7 +214,10 @@ export async function quarantineUpload(storeId:string,bytes:Uint8Array,sniffed:S
  *  gone (store deletion cascades uploadedImage) so public CDN copies of a
  *  deleted store's images do not live forever. Best-effort, reported. */
 export async function deleteBlobUrls(urls:string[]):Promise<boolean>{
- const list=[...new Set(urls.filter(u=>/^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\//.test(u)))];
+ // Exact blob host, no port/userinfo: 'https://x.public.blob…:8443/…'
+ // matched the old [^/]+ host and could read as deleted for an object
+ // at a non-canonical origin the delete API never touched.
+ const list=[...new Set(urls.filter(u=>/^https:\/\/[a-z0-9]+\.public\.blob\.vercel-storage\.com\/\S+$/.test(u)))];
  // Non-Blob/malformed URLs are NOT deleted by this call: claiming true
  // (batch62 delete-status honesty) let callers drop the tracking row/
  // marker for an object that may still exist elsewhere.
@@ -210,7 +225,7 @@ export async function deleteBlobUrls(urls:string[]):Promise<boolean>{
   console.error('[uploads] blob delete given non-blob url(s):',urls.length-list.length);
  if(!list.length)return urls.every(u=>!u);
  const token=(await platformIntegrations()).blobToken;
- if(!token.startsWith('vercel_blob_rw_'))return false;
+ if(!blobStoreIdOf(token))return false;
  let ok=list.length===new Set(urls.filter(Boolean)).size;
  for(let i=0;i<list.length;i+=100){
   try{
@@ -237,6 +252,11 @@ export async function deleteUpload(row:{id:string;storage:string;url:string},
  // report false, never null-as-success, so GC keeps the row and the
  // dashboard warns instead of claiming a clean delete.
  if(row.storage==='blob')blobDeleted=row.url?await deleteBlobUrls([row.url]):false;
+ // Unknown storage (legacy/imported 'local' etc.): an object may exist
+ // somewhere this code cannot delete — false, never null-as-success,
+ // and keepRowOnBlobFailure callers keep the tracking row.
+ else if(row.storage!=='db'){blobDeleted=false;
+  console.error('[uploads] deleteUpload unknown storage:',row.id,row.storage);}
  // GC passes keepRowOnBlobFailure: if the object-storage copy cannot be
  // deleted, keep the row so the next run retries instead of leaking an
  // untracked object nobody can find again.

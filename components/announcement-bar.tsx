@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import styles from './announcement-bar.module.css';
+import {isPublicHttpUrl,isSafeInternalPath} from '@/lib/url-guard';
 
 // Storefront announcement bar. Messages: theme.announcement may hold several
 // messages separated by "|" or newlines; they rotate every 4s with prev/next
@@ -39,7 +40,7 @@ export function AnnouncementBar({slug,theme}:{slug:string;theme:any}){
   ?{background:'#fff',color:theme.text,borderBottom:'1px solid #e5e5e5',textTransform:'uppercase',letterSpacing:'.18em',fontSize:11}
   :{background:(typeof theme.announcementBg==='string'&&theme.announcementBg)||theme.primary,color:typeof theme.announcementFg==='string'?theme.announcementFg:undefined};
  const link=String(theme.announcementLink||'').trim();
- const safeLink=link.startsWith('/')&&!link.startsWith('//')?link:(/^https:\/\//i.test(link)?link:'');
+ const safeLink=isSafeInternalPath(link)?link:(isPublicHttpUrl(link,{httpsOnly:true})?link:''); // dec28-next36: legacy loopback/userinfo dropped to plain text
  const cur=i%messages.length;const text=messages[cur];
  const step=(d:number)=>setI(v=>(v+d+messages.length)%messages.length);
  return <div className={`announce ${styles.bar}`} style={style} role="region" aria-label="Store ki khabar"

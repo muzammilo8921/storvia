@@ -1,6 +1,7 @@
 // Shared, dependency-free email HTML tools (client preview + server send).
 // Custom newsletter HTML is always sanitized here before preview AND before
 // sending: scripts/frames/forms/event handlers and unsafe URLs never ship.
+import {isPublicHttpUrl} from './url-guard';
 
 const BLOCKED_TAGS = ['script','iframe','object','embed','form','input','textarea','select','option','link','meta','base','title','noscript','svg','math','video','audio','source','canvas','frame','frameset','applet','button'];
 const ALLOWED_ATTRS = new Set(['href','src','alt','title','width','height','align','valign','bgcolor','color','border','cellpadding','cellspacing','colspan','rowspan','style','class','target','rel','role','aria-label']);
@@ -8,7 +9,11 @@ const ALLOWED_ATTRS = new Set(['href','src','alt','title','width','height','alig
 function safeUrl(v: string, isSrc: boolean): string | null {
   const t = v.trim().replace(/[\u0000-\u0020]/g, '');
   if (!t) return null;
-  if (/^(https?:\/\/|mailto:|tel:)/i.test(t)) return t;
+  // Public http(s) only: loopback links/images in a mailed newsletter
+  // probe each recipient's machine; userinfo hosts phish under a
+  // trusted-looking prefix.
+  if (/^https?:\/\//i.test(t)) return isPublicHttpUrl(t) ? t : null;
+  if (/^(mailto:|tel:)/i.test(t)) return t;
   if (isSrc && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(t)) return t;
   if (t.startsWith('#') || t.startsWith('{{')) return t;
   return null;
@@ -17,7 +22,7 @@ function safeStyle(v: string): string {
   return v.split(';').map(d => d.trim()).filter(d => {
     if (!d || /expression|javascript:|vbscript:|-moz-binding|behavior\s*:/i.test(d)) return false;
     const url = d.match(/url\(\s*['"]?([^'")]+)/i);
-    if (url && !/^(https?:\/\/|data:image\/)/i.test(url[1].trim())) return false;
+    if (url && !/^data:image\//i.test(url[1].trim()) && !isPublicHttpUrl(url[1].trim())) return false;
     return true;
   }).join('; ');
 }

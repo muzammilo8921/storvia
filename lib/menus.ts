@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {normalizeHeaderFooter,resolveHref,isExternal} from '@/lib/header-footer';
+import {normalizeHeaderFooter,resolveHref,isExternal,isSafeNavHref} from '@/lib/header-footer';
 /** Menus / navigation editor (complete100/078, FEATURE-PARITY §12).
  * Stored in Store.theme JSON as theme.menus — no schema migration, real DB
  * state. A menu has a handle, title, location (header|footer|mobile|custom)
@@ -16,7 +16,7 @@ import {normalizeHeaderFooter,resolveHref,isExternal} from '@/lib/header-footer'
 export const MENU_LOCATIONS=['header','footer','mobile','custom'] as const;
 export const MENU_LINK_TYPES=['home','shop','collections','collection','product','page','blog','post','policy','search','account','track','cart','wishlist','custom'] as const;
 export const TARGET_TYPES=['collection','product','page','post','policy'] as const;
-const href=z.string().max(500).refine(v=>!v||/^(https?:\/\/|mailto:|tel:|#|\/)/i.test(v.trim()),
+const href=z.string().max(500).refine(isSafeNavHref,
  {message:'Link must start with /, https://, mailto:, tel: or #.'});
 const itemBase={
  id:z.string().min(1).max(64),
@@ -71,7 +71,14 @@ const mk=(label:string,href:string):MenuItem=>({id:newId(),label,type:'custom',t
  * from the legacy header.nav / footer.columns so nothing changes visually.
  * Old 2-level menus parse fine (children get children:[]). */
 export function normalizeMenus(theme:any):Menu[]{
- const p=menusSchema.safeParse({menus:theme?.menus});
+ // Same legacy rule as header/footer: an unsafe stored href drops to
+ // '/' item-by-item instead of discarding every menu to the fallback.
+ const cleanItems=(items:any):any=>Array.isArray(items)
+  ?items.map((it:any)=>it&&typeof it==='object'
+    ?{...it,href:isSafeNavHref(String(it.href||''))?it.href:'/',children:cleanItems(it.children)}:it):items;
+ const rawMenus=Array.isArray(theme?.menus)
+  ?theme.menus.map((m:any)=>m&&typeof m==='object'?{...m,items:cleanItems(m.items)}:m):theme?.menus;
+ const p=menusSchema.safeParse({menus:rawMenus});
  if(p.success&&p.data.menus.length)return p.data.menus;
  const {header,footer}=normalizeHeaderFooter(theme);
  return [

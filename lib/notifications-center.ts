@@ -1,4 +1,5 @@
 import { prisma } from './prisma';
+import { safePublicHttpUrl } from './url-guard';
 import { SUPPRESSION_REASONS, isSuppressionReason, type SuppressionReason } from './marketing-core';
 export { SUPPRESSION_REASONS, isSuppressionReason, type SuppressionReason };
 
@@ -146,10 +147,15 @@ export const COURIERS = [
 export const COURIER_STATUSES = ['booked', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'returned', 'cancelled'] as const;
 export const courierLabel = (key: string) => COURIERS.find(c => c.key === key)?.label || 'Courier';
 
+/** Seller-pasted tracking link, shown/emailed to the customer: public
+ *  https only (loopback probes the customer's machine, userinfo phishes
+ *  under a courier-looking prefix). '' when unsafe/absent. */
+export const safeTrackingUrl = (raw: unknown) => safePublicHttpUrl(raw, { httpsOnly: true });
+
 /** One-line tracking text for the shipped email / WhatsApp message. */
 export function trackingInfoText(b: { courier: string; trackingNumber?: string; trackingUrl?: string } | null | undefined) {
   if (!b) return '';
-  const url = b.trackingUrl || COURIERS.find(c => c.key === b.courier)?.trackingPage || '';
+  const url = safeTrackingUrl(b.trackingUrl) || COURIERS.find(c => c.key === b.courier)?.trackingPage || '';
   const parts = [`Courier: ${courierLabel(b.courier)}`];
   if (b.trackingNumber) parts.push(`Tracking: ${b.trackingNumber}`);
   if (url) parts.push(`Track: ${url}`);

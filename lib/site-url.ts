@@ -1,3 +1,4 @@
+import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 /** Canonical public origin for sitemap.xml / robots.txt (no trailing slash).
  * Set NEXT_PUBLIC_APP_URL (or APP_URL / NEXT_PUBLIC_URL) in production,
  * e.g. https://storvia.example.com — falls back to localhost for dev. */
@@ -38,10 +39,7 @@ export function siteUrl(): string {
     // loopback host but dodged every check above (webhook/delivery
     // validators already strip it); 0/8 strands links like 0.0.0.0.
     const host = u.hostname.toLowerCase().replace(/\.+$/, '');
-    const loopback = host === 'localhost' || host.endsWith('.localhost')
-      || host === '[::1]' || host === '::1'
-      || /^0\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
-      || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+    const loopback = isLoopbackHost(host);
     if (process.env.NODE_ENV === 'production' && u.protocol === 'http:' && !loopback)
       u.protocol = 'https:';
     // Production loopback origin (https://localhost included) strands
@@ -49,6 +47,18 @@ export function siteUrl(): string {
     // billing already refuses it. Prefer the deployment's real host.
     if (process.env.NODE_ENV === 'production' && vercelHost && loopback)
       return `https://${vercelHost}`;
+    // Production nonstandard port (batch63): https://host:8443 as the
+    // canonical origin put every emailed token/billing link on a
+    // non-canonical origin (billing/payment gates already refuse it,
+    // so links disagreed with checkout). Prefer the deployment host;
+    // else canonicalise to the bare https origin. Dev loopback ports
+    // (localhost:3000) are untouched.
+    if (process.env.NODE_ENV === 'production' && u.port && !loopback) {
+      if (vercelHost) return `https://${vercelHost}`;
+      u.port = '';
+    }
+    // Userinfo in a configured origin is never legitimate in a link.
+    if (u.username || u.password) { u.username = ''; u.password = ''; }
     return u.origin;
   } catch {
     // Invalid configured origin in production: the deployment's own

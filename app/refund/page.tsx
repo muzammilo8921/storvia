@@ -4,7 +4,7 @@ import {Logo} from '@/components/ui';
 import {buildMetadata} from '@/lib/seo';
 
 export const dynamic='force-static';
-export const metadata=buildMetadata({title:'Refunds & cancellation',description:'How refunds and cancellation work on Storvia: customer refunds are handled by each store; plan billing questions go through support.',path:'/refund'});
+export const metadata=buildMetadata({title:'Refunds & cancellation',description:'Effective 26 December 2026. How refunds and cancellation work on Storvia: customer refunds are handled by each store; plan billing questions go through support.',path:'/refund'});
 
 const SECTIONS:[string,string][]=[
  ['Customer orders','Each store on Storvia sells its own products and collects its own payments (cash on delivery, bank transfer, or its own connected payment provider). Refunds, returns and exchanges for an order are handled by that store under its own policy — contact the store you ordered from, using the contact details on its storefront or your order confirmation.'],
@@ -22,8 +22,7 @@ export default function Page(){
   <main className="inner-container inner-main">
    <section className="inner-panel">
     <h1 className="inner-title">Refunds & cancellation</h1>
-    <p className="inner-sub">Customer refunds, plan billing and cancellation.</p>
-    <p className="legal-meta">Effective 26 December 2026</p>
+    <p className="inner-sub">Customer refunds, plan billing and cancellation. Effective <time dateTime="2026-12-26">26 December 2026</time>.</p>
     <div className="legal-layout">
      <nav className="legal-nav" aria-label="On this page">
      <a href="#customer-orders">Customer orders</a>

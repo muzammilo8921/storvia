@@ -8,7 +8,8 @@ import {WISH_MAX} from '@/lib/wishlist';
 import {jsonRoute} from '@/lib/api-error';
 import {sessionIsMember} from '@/lib/member-access';
 import {sharedRateLimited} from '@/lib/auth-guard';import {clientIp} from '@/lib/rate-limit';
-import {minPurchasablePrice,priceRangeOf,isBuyable} from '@/lib/catalog';
+import {minPurchasablePrice,priceRangeOf,isBuyable,bundleCap,headlineCompareAt} from '@/lib/catalog';
+import {attachBundleAvailability} from '@/lib/product-types-server';
 
 // Fresh-data resolver for the Wishlist app (mirrors recently-viewed).
 // The browser sends the product ids it saved; we return only live products
@@ -39,6 +40,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
      _count:{_all:true},_avg:{rating:true}}).catch(()=>[])
   :[];
  const ratingBy=new Map(ratingRows.map(r=>[r.productId,{count:r._count._all,avg:r._avg.rating||0}]));
+ await attachBundleAvailability(store.id,rows as any[]);
  const visible=(rows as any[]).some(r=>r.memberOnly)&&!(await sessionIsMember(store.id))
   ?rows.filter((r:any)=>!r.memberOnly):rows;
  const byId=new Map(visible.map(r=>{
@@ -58,9 +60,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // compare-at strike only beside a purchasable/no-variant price.
   const virtual=['digital','membership'].includes(r.kind)
    ||(!!r.preorderReleaseAt&&new Date(r.preorderReleaseAt)>new Date());
+  // dec28-next34: bundle cap from components (bucketed), not own stock.
+  const bc=bundleCap(r);
   return [r.id,{id:r.id,title:r.title,price:minPurchasablePrice(r),priceRange:priceRangeOf(r),kind:r.kind,preorderReleaseAt:r.preorderReleaseAt,preorderDepositPercent:r.preorderDepositPercent,requiresShipping:r.requiresShipping,weightKg:r.weightKg,
-   compareAt:priceRangeOf(r)||(!buyable&&(r.variants||[]).length)?null:r.compareAt,image:r.image,stock:buyable?99:0,
-   variants:(r.variants||[]).map((v:any)=>({...v,stock:virtual?99:!variantBuyable(v)?0:(v.trackStock===false||String(v.backorder||'').startsWith('allow')||v.stock>5)?99:v.stock})),reviewCount:agg?.count||0,
+   compareAt:headlineCompareAt(r),image:r.image,stock:bc!==undefined?bc:buyable?99:0,
+   variants:(r.variants||[]).map((v:any)=>({...v,stock:virtual?99:bc!==undefined?bc:!variantBuyable(v)?0:(v.trackStock===false||String(v.backorder||'').startsWith('allow')||v.stock>5)?99:v.stock})),reviewCount:agg?.count||0,
    ratingAverage:agg?.count?Math.round(agg.avg*10)/10:0}];
  }));
  return NextResponse.json({products:ids.map(id=>byId.get(id)).filter(Boolean)});

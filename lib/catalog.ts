@@ -46,12 +46,25 @@ export type CatalogFacetFilters={tag?:string;vendor?:string;type?:string;
 // "se shuru" range and sale/price filters missing the item entirely.
 export const isVirtualProduct=(p:any)=>['digital','membership'].includes(p?.kind)
  ||(!!p?.preorderReleaseAt&&new Date(p.preorderReleaseAt)>new Date());
-export const purchasableVariants=(p:any)=>(Array.isArray(p?.variants)?p.variants:[])
+// dec28-next34: bundle stock is DERIVED from components (cart/checkout
+// ignore the bundle's own stock/variant stock entirely), but discovery
+// read that own stock — a bundle with components in stock showed
+// "Sold out" everywhere (own stock 0), and one whose components ran
+// out kept selling until cart revalidation removed it. bundleAvailable
+// (attached server-side, rides publicProduct) is the truth: number =
+// sellable bundles, null = untracked components (unlimited),
+// undefined = not fetched (legacy fallback to own stock).
+export const bundleCap=(p:any):number|undefined=>
+ p?.kind!=='bundle'||p?.bundleAvailable===undefined?undefined
+ :p.bundleAvailable===null?99:Math.min(99,Math.max(0,Number(p.bundleAvailable)||0));
+export const purchasableVariants=(p:any)=>{const bc=bundleCap(p);
+ return (Array.isArray(p?.variants)?p.variants:[])
  .filter((v:any)=>v&&typeof v.price==='number'&&v.active!==false
-  &&(isVirtualProduct(p)||isPurchasable(v)));
-export const isBuyable=(p:any)=>isVirtualProduct(p)
- ||(Array.isArray(p?.variants)&&p.variants.length?purchasableVariants(p).length>0
-  :isPurchasable({stock:p?.stock??0,trackStock:p?.trackStock,backorder:p?.backorder} as any));
+  &&(isVirtualProduct(p)||(bc!==undefined?bc>0:isPurchasable(v))))};
+export const isBuyable=(p:any)=>{if(isVirtualProduct(p))return true;
+ const bc=bundleCap(p);if(bc!==undefined)return bc>0;
+ return Array.isArray(p?.variants)&&p.variants.length?purchasableVariants(p).length>0
+  :isPurchasable({stock:p?.stock??0,trackStock:p?.trackStock,backorder:p?.backorder} as any)};
 /** Cheapest price a shopper can actually pay. Nothing purchasable:
  *  cheapest variant (the card headline), never the base price nobody
  *  pays; base only when there are no variants at all. */
@@ -62,9 +75,42 @@ export const minPurchasablePrice=(p:any)=>{const vs=purchasableVariants(p);
  return all.length?Math.min(...all.map((v:any)=>v.price)):(p?.price??0)};
 export const priceRangeOf=(p:any)=>{const vs=purchasableVariants(p).map((v:any)=>v.price);
  return vs.length>1&&Math.max(...vs)>Math.min(...vs)};
-export const isOnSale=(p:any)=>{const vs=purchasableVariants(p);
- return vs.length?vs.some((v:any)=>!!v.compareAt&&v.compareAt>v.price)
-  :!!p?.compareAt&&p.compareAt>p.price};
+// dec28-next35: headline strike must belong to the price beside it.
+// Card/quick-view/product/search/wishlist printed product.compareAt
+// beside the cheapest purchasable VARIANT price whenever the range
+// collapsed (one size left / equal prices): a base compare-at invented
+// a sale that variant never had, and a real variant sale was hidden
+// when the base compare-at was empty — while the buy box (variant
+// compareAt, base only for a single variant) told the truth. Rule:
+// range or nothing buyable = no strike; purchasable variants all at
+// one price = strike only if EVERY one carries a compare-at above
+// it, at the smallest (saving every option really gives); a single
+// variant falls back to the base compare-at like the buy box; no
+// variants = base compare-at beside the base price.
+export const headlineCompareAt=(p:any):number|null=>{
+ if(!isBuyable(p)||priceRangeOf(p))return null;
+ const vs=purchasableVariants(p);
+ const price=minPurchasablePrice(p);
+ if(vs.length){
+  const all=Array.isArray(p?.variants)?p.variants.filter((v:any)=>v&&v.active!==false):[];
+  const cas=vs.map((v:any)=>v.compareAt??(all.length<=1?p?.compareAt:null));
+  if(cas.some((c:any)=>!(Number(c)>price)))return null;
+  return Math.min(...cas.map((c:any)=>Number(c)));}
+ return Number(p?.compareAt)>price?Number(p.compareAt):null};
+// dec28-next36: sale pairs follow the buy-box rule — a SINGLE variant
+// falls back to the base compare-at (headline/buy box show that strike),
+// but isOnSale/discount-sort read only variant.compareAt, so the sale
+// filter + count hid a product whose card promised a sale, and discount
+// sort ranked it 0%. Multi-variant: own compare-at only (base would
+// invent a sale). Sold out: no purchasable variant = no sale.
+export const salePairs=(p:any):[number,number][]=>{const vs=purchasableVariants(p);
+ const all=Array.isArray(p?.variants)?p.variants.filter((v:any)=>v&&v.active!==false):[];
+ if(vs.length)return vs.map((v:any)=>[v.price,v.compareAt??(all.length<=1?p?.compareAt:null)]);
+ if(bundleCap(p)!==undefined&&bundleCap(p)!>0&&!all.length)return [[p?.price,p?.compareAt]];
+ if(all.length)return [];
+ return [[p?.price,p?.compareAt]]};
+export const isOnSale=(p:any)=>salePairs(p).some(([pr,ca])=>!!ca&&ca>pr);
+export const saleDiscountRatio=(p:any)=>Math.max(0,...salePairs(p).map(([pr,ca])=>ca&&ca>pr?(ca-pr)/ca:0));
 export function filterCatalog<T extends Record<string,any>>(products:T[],f:CatalogFacetFilters):T[]{
  const tag=(f.tag||'').trim().toLowerCase(),vendor=(f.vendor||'').trim().toLowerCase(),
   type=(f.type||'').trim().toLowerCase();

@@ -3,6 +3,8 @@
 // /api/dashboard/[slug]/collections[/id] (slug auto-derived + de-duplicated
 // server-side) and product assignment to PATCH .../products/[id] {collectionId}
 // (Product.collectionId is single-valued in prisma/schema.prisma).
+import { isValidProductImageUrl } from './product-images';
+
 export type CollectionLike = {
   id: string; title: string; slug: string; description?: string; image?: string;
   seoTitle?: string; seoDescription?: string; ogImage?: string; noindex?: boolean;
@@ -35,8 +37,13 @@ export function validateCollectionForm(f: CollectionForm): string {
   if (t.length > 120) return 'Title must be 120 characters or less.';
   if (f.description.length > 5000) return 'Description is too long (max 5000 characters).';
   const img = f.image.trim();
-  if (img && !/^(https?:\/\/|\/)/i.test(img)) return 'Image must be an http(s) URL or an uploaded image path.';
+  // Mirror the server guard exactly: the old prefix regex passed
+  // //evil, https://localhost and https://trusted@evil in the form,
+  // then the server rejected the save the UI had just called valid.
+  if (img && !isValidProductImageUrl(img)) return 'Image must be an uploaded file, an http(s) image URL, or a path starting with /.';
   if (img.length > 2000) return 'Image URL is too long.';
+  const og = f.ogImage.trim();
+  if (og && !isValidProductImageUrl(og)) return 'Social image must be an uploaded file, an http(s) image URL, or a path starting with /.';
   return '';
 }
 export const collectionPayload = (f: CollectionForm) => ({

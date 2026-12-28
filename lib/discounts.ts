@@ -216,7 +216,7 @@ function scopeOf(d: DiscountDef) {
   return {
     productIds: idList(s.productIds), collectionIds: idList(s.collectionIds),
     excludeProductIds: idList(s.excludeProductIds), excludeSaleItems: !!s.excludeSaleItems,
-    perItem: !!s.perItem, emails: idList(s.emails).map(e => e.toLowerCase()),
+    perItem: !!s.perItem, emails: idList(s.emails).map(e => e.toLowerCase().replace(/\.+$/, '')), // a@gmail.com. / *@gmail.com. = same mailbox/domain
     firstOrderOnly: !!s.firstOrderOnly,
     // Name/alias -> ISO canonical. Unknown tokens are kept (uppercased),
     // never dropped: dropping all of them would widen the scope to every
@@ -258,7 +258,7 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
     return fail('per_customer_limit', `${name} can only be used ${d.perCustomerLimit} time${d.perCustomerLimit === 1 ? '' : 's'} per customer.`);
   const scope = scopeOf(d);
   if (scope.emails.length) {
-    const email = (ctx.email || '').trim().toLowerCase();
+    const email = (ctx.email || '').trim().toLowerCase().replace(/\.+$/, '');
     const allowed = scope.emails.some(e => e === email || (e.startsWith('*@') && email.endsWith(e.slice(1))));
     if (!allowed) return fail('not_eligible', `${name} is not available for this email.`);
   }
@@ -544,7 +544,7 @@ export function discountFromForm(f: any): { data: any } | { error: string } {
       productIds: idList(f.productIds), collectionIds: idList(f.collectionIds),
       excludeProductIds: idList(f.excludeProductIds), excludeSaleItems: !!f.excludeSaleItems,
       perItem: !!f.perItem, firstOrderOnly: !!f.firstOrderOnly,
-      emails: idList(f.eligibleEmails).map((e: string) => e.toLowerCase()), countries,
+      emails: idList(f.eligibleEmails).map((e: string) => e.toLowerCase().replace(/\.+$/, '')), countries,
     }),
     bxgy: JSON.stringify(kind === 'bxgy' ? {
       buyQty, getQty, getPercent,

@@ -60,13 +60,20 @@ const domainCache=new Map<string,{slug:string|null,expires:number}>();
 const liveDomainCache=new Map<string,{domain:string|null,exists:boolean|null,expires:number}>();
 function platformOrigin():string{
  const raw=process.env.NEXT_PUBLIC_APP_URL||process.env.APP_URL||process.env.NEXT_PUBLIC_URL||'';
- try{if(raw)return new URL(raw).origin}catch{}
+ try{if(raw){const u=new URL(raw);
+  // Canonical platform origin only: userinfo / nonstandard port in the
+  // configured URL must not become the redirect target for platform
+  // pages on custom domains (prod; dev localhost:3000 stays).
+  if(u.username||u.password)return '';
+  if(process.env.NODE_ENV==='production'&&u.port)return '';
+  return u.origin}}catch{}
  // Only trust the platform domain as origin when explicitly configured;
  // the storvia.app default may not be a real host yet.
  return process.env.NEXT_PUBLIC_PLATFORM_DOMAIN?`https://${process.env.NEXT_PUBLIC_PLATFORM_DOMAIN.toLowerCase()}`:'';
 }
 function isPlatformHost(host:string):boolean{
- const platform=(process.env.NEXT_PUBLIC_PLATFORM_DOMAIN||'storvia.app').toLowerCase();
+ const platform=(process.env.NEXT_PUBLIC_PLATFORM_DOMAIN||'storvia.app').toLowerCase().replace(/\.+$/,'');
+ host=host.replace(/\.+$/,''); // trailing-dot host is the same identity
  const origin=platformOrigin();
  let appHost='';try{appHost=origin?new URL(origin).hostname:''}catch{}
  return host==='localhost'||host.endsWith('.localhost')||host.endsWith('.vercel.app')

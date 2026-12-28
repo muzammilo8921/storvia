@@ -32,7 +32,11 @@ async function retry(req:Request,slug:string,orderNumber:string,authorized:boole
  if(!order||!authorized)return NextResponse.json({error:'Order not found.'},{status:404});
  // Seller-blocked customer: no payment retry under that email either
  // (checked only after authorization, so it is not an existence oracle).
- const blocked=await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:String(order.email||'').toLowerCase()}},select:{status:true} as any}).catch(()=>null);
+ // Fail closed: a failed blocklist read must not mint a payment
+ // session for a seller-blocked customer (was .catch(()=>null)).
+ let blocked:any;
+ try{blocked=await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:String(order.email||'').toLowerCase().replace(/\.+$/,'')}},select:{status:true} as any});}
+ catch{return NextResponse.json({error:'Payment could not start. Try again.'},{status:503});}
  if((blocked as any)?.status==='blocked')
   return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
  if(order.paymentStatus==='paid')
@@ -107,7 +111,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  if(raw===null)return NextResponse.json({error:'Request is too large.'},{status:413});
  let body:any=null;try{body=JSON.parse(raw)}catch{}
  const orderNumber=typeof body?.orderNumber==='string'?body.orderNumber.trim():'';
- const email=typeof body?.email==='string'?body.email.trim().toLowerCase():'';
+ const email=typeof body?.email==='string'?body.email.trim().toLowerCase().replace(/\.+$/,''):''; // trailing-dot = same mailbox
  if(!orderNumber||orderNumber.length>80||/[\u0000-\u001f\u007f]/.test(orderNumber)
   ||!email||email.length>200||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
   return NextResponse.json({error:'Enter your order number and email.'},{status:400});
@@ -134,7 +138,7 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  // person — exact-digit compare 404'd the real buyer. PK trunk/country
  // unified; other numbers still compare digit-for-digit.
  const orderPhone=normalizePhone(order?.phone);
- const authorized=!!order&&String(order.email||'').toLowerCase()===email
+ const authorized=!!order&&String(order.email||'').toLowerCase().replace(/\.+$/,'')===email
   &&orderPhone.length>=7&&normalizePhone(phone)===orderPhone;
  const r:any=await retry(req,slug,orderNumber,authorized);
  if(r instanceof NextResponse)return r;

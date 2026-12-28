@@ -3,6 +3,7 @@
 // merchant previews is exactly what customers see. Input is escaped first;
 // only the small formatting subset below can produce HTML.
 import {escapeHtml} from './utils';
+import {isPublicHttpUrl,isSafeInternalPath} from './url-guard';
 
 export const PAGE_BODY_MAX=50000; // matches dashboard API pages schema
 export const PAGE_TITLE_MAX=120;
@@ -12,12 +13,15 @@ export type StorePage={id:string;title:string;slug:string;body:string;published:
 
 function inline(s:string):string{
   let out=escapeHtml(s);
-  // images ![alt](url) — http(s) or site-relative only
+  // images/links: public http(s) or site-relative only. The old regex
+  // also matched '//evil' and '/\\evil' (protocol-relative) and loopback/
+  // userinfo hosts; unsafe targets render as their alt/link text.
+  const okUrl=(url:string)=>isSafeInternalPath(url)||isPublicHttpUrl(url.replace(/&amp;/g,'&'));
   out=out.replace(/!\[([^\]]{0,200})\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g,
-    (_m,alt,url)=>`<img src="${url.replace(/"/g,'%22')}" alt="${alt}" loading="lazy" decoding="async" style="max-width:100%;border-radius:14px;display:block;margin:14px auto">`);
-  // links [text](url) — only http(s), mailto, tel or site-relative targets
+    (_m,alt,url)=>okUrl(url)?`<img src="${url.replace(/"/g,'%22')}" alt="${alt}" loading="lazy" decoding="async" style="max-width:100%;border-radius:14px;display:block;margin:14px auto">`:alt);
   out=out.replace(/\[([^\]]{1,120})\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+|tel:[^\s)]+|\/[^\s)]*)\)/g,
-    (_m,text,url)=>`<a href="${url.replace(/"/g,'%22')}"${url.startsWith('http')?' target="_blank" rel="noopener noreferrer"':''}>${text}</a>`);
+    (_m,text,url)=>/^(mailto:|tel:)/i.test(url)||okUrl(url)
+      ?`<a href="${url.replace(/"/g,'%22')}"${url.startsWith('http')?' target="_blank" rel="noopener noreferrer"':''}>${text}</a>`:text);
   out=out.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
   out=out.replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<em>$2</em>');
   out=out.replace(/`([^`\n]+)`/g,'<code>$1</code>');

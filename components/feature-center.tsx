@@ -31,11 +31,17 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
   const [sortPins, setSortPins] = useState<string[]>([]);
   const [limit, setLimit] = useState(40);
   const searchRef = useRef<HTMLInputElement>(null);
-  const pinKey = `storvia-feature-pins-${audience}`;
+  /* Pins were per-audience only: a seller with two stores saw
+     store A's pins in store B (same browser). Key by store too;
+     the old shared key is read once as a fallback so existing
+     pins are not lost. */
+  const pinKey = `storvia-feature-pins-${audience}${slug ? `-${slug}` : ''}`;
+  const legacyPinKey = `storvia-feature-pins-${audience}`;
 
   useEffect(() => {
     try {
-      const saved: unknown = JSON.parse(localStorage.getItem(pinKey) || '[]');
+      const saved: unknown = JSON.parse(
+        localStorage.getItem(pinKey) ?? localStorage.getItem(legacyPinKey) ?? '[]');
       // Drop pins from older catalogues whose ids no longer exist.
       const valid = new Set(all.map(f => f.id));
       const loaded = Array.isArray(saved) ? saved.filter((id): id is string =>
@@ -417,6 +423,14 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     trending: ['featured', 'best-selling'], viral: ['featured', 'best-selling'],
     fail: ['failed'], symbol: ['currency'],
     url: ['url', 'slug', 'domain'],
+    /* next34 probe (~40 fresh queries): common typos found nothing
+       though the row exists; split compounds below in normQ. */
+    discout: ['discount'], discont: ['discount'], shiping: ['shipping'],
+    theem: ['theme'], payement: ['payment'], invoise: ['invoice'],
+    coupn: ['discount'], custmer: ['customer'], delivry: ['shipping', 'delivery'],
+    prodcut: ['product'], ordar: ['order'], reciept: ['invoice', 'receipt'],
+    adress: ['address'], pasword: ['password'],
+    ecommerce: ['set store name', 'upload store logo', 'see store status'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */
@@ -658,6 +672,78 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     'code nahi aya': ['otp'],
     'address galat': ['customer address', 'shipping address', 'store address'],
     'card fail': ['failed payment'], 'card failed': ['failed payment'],
+    /* next34: price numbers + starter phrases. "1499"/"month price"
+       found nothing; "online store/dukaan/website banana" returned
+       101-135 storefront rows led by Open product on storefront. */
+    '1499': ['compare growth and pro prices'],
+    '3499': ['compare growth and pro prices'],
+    'month price': ['compare growth and pro prices', 'billing plan'],
+    'online store': ['set store name', 'upload store logo', 'see store status', 'pause the store'],
+    'dukaan banana': ['set store name', 'upload store logo', 'see store status'],
+    'website banana': ['set store name', 'upload store logo', 'see store status'],
+    'store banana': ['set store name', 'upload store logo', 'see store status'],
+    'mera store': ['set store name', 'see store status', 'pause the store'],
+    /* next35 probe (~130 fresh queries; emi/installment/qist/udhaar,
+       age verify, dark mode, mailchimp/klaviyo, compare/quick-view/
+       recently-viewed, referral/affiliate, opening hours, appointment,
+       donation, alt text, image compress, speed, profit/expenses,
+       one-page/sticky/mini cart, product video/360/zoom stay honest
+       no-match — no such rows): category-label words returned the
+       whole 40-row category led by an unrelated row — "b2b" led by
+       Make a POS sale, "tax" by Add a market, "billing plan" by
+       Set store name, "email marketing"/"staff" the full category.
+       Name-only phrases return the rows themselves. */
+    b2b: ['wholesale', 'price list'],
+    tax: ['tax'],
+    staff: ['staff'],
+    'billing plan': ['billing plan', 'compare plans', 'pay subscription'],
+    'email marketing': ['newsletter', 'campaign'],
+    /* "seo"/"checkout" alone also matched their whole category
+       label (46 rows); name-only keeps the real rows first. */
+    seo: ['seo'], checkout: ['checkout'],
+    /* next36 probe: the same label trap for every other category
+       word — "apps" 48 led by Apply discount (app inside apply),
+       "markets" 81 led by Create newsletter campaign (market inside
+       Marketing label), "security"/"developer"/"fulfilment"/
+       "content"/"media" the whole 40-row category led by an
+       unrelated row, "store settings" 101 led by Open product on
+       storefront, "orders" 73 led by Manage preorders, and
+       "integrations" + US "fulfillment" found NOTHING though the
+       apps/shipping rows exist. Name-only phrases, like above.
+       ' app'/' order'/' page' (leading space) keep apply/whatsapp,
+       preorder/reorder and homepage out. */
+    app: [' app', 'apps'], apps: [' app', 'apps'],
+    integration: ['integration', 'browse apps', 'installed apps'],
+    integrations: ['integration', 'browse apps', 'installed apps'],
+    marketing: ['newsletter', 'campaign', 'popup', 'subscriber'],
+    content: [' page', 'pages', 'blog post', 'rich-text'],
+    page: [' page', 'pages'], pages: [' page', 'pages'],
+    taxes: ['tax'], market: ['market'], markets: ['market'],
+    media: ['image', 'gallery', 'media'],
+    theme: ['theme'], themes: ['theme'],
+    domain: ['domain'], domains: ['domain'],
+    email: ['email'], return: ['return'], returns: ['return'],
+    support: ['support'],
+    security: ['security', 'password', 'otp', 'session'],
+    developer: ['developer', 'api', 'webhook'],
+    storefront: ['storefront'],
+    fulfilment: ['shipping', 'courier', 'tracking', 'fulfilled'],
+    fulfillment: ['shipping', 'courier', 'tracking', 'fulfilled'],
+    variant: ['variant'], variants: ['variant'],
+    collection: ['collection'], collections: ['collection'],
+    discount: ['discount'], discounts: ['discount'],
+    payment: ['payment'], payments: ['payment'],
+    customer: ['customer'], customers: ['customer'],
+    location: ['location'], locations: ['location'],
+    inventory: ['stock', 'inventory'], shipping: ['shipping'],
+    product: ['product'], products: ['product'],
+    order: [' order'], orders: [' order'],
+    settings: ['set store name', 'set store email', 'set store address',
+      'see store status', 'see billing plan', 'set timezone'],
+    'store settings': ['set store name', 'set store email',
+      'set store address', 'see store status', 'see billing plan'],
+    'general settings': ['set store name', 'set store email',
+      'set store address', 'see store status', 'set timezone'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known
@@ -665,7 +751,17 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
      "how do i add…") — a filler word must not hide a real feature. */
   const normQ = q.trim().toLowerCase()
     .replace(/e-?mail/g, 'email').replace(/check-?out/g, 'checkout')
-    .replace(/sign-?up/g, 'signup').replace(/[^a-z0-9\s-]/g, ' ');
+    .replace(/sign-?up/g, 'signup')
+    /* Split compounds are how people type them: "jazz cash",
+       "easy paisa", "you tube", "insta gram", "linked in" and
+       "snap chat" all found nothing (whats/tik/face worked only
+       by substring luck). Join before word-splitting. */
+    .replace(/jazz\s+cash/g, 'jazzcash').replace(/easy\s+paisa/g, 'easypaisa')
+    .replace(/whats\s+app/g, 'whatsapp').replace(/tik\s+tok/g, 'tiktok')
+    .replace(/face\s+book/g, 'facebook').replace(/you\s+tube/g, 'youtube')
+    .replace(/insta\s+gram/g, 'instagram').replace(/linked\s+in/g, 'linkedin')
+    .replace(/snap\s+chat/g, 'snapchat').replace(/e[\s-]commerce/g, 'ecommerce')
+    .replace(/[^a-z0-9\s-]/g, ' ');
   const phraseKey = normQ.replace(/\s+/g, ' ').trim();
   /* 'and/from/with/your/all' too: "question and answer", "import
      from shopify" and "all products" each had a filler killer word. */
@@ -704,10 +800,14 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     /* next32 filler killers: "free delivery above 2000" (above,
        like over), "password yaad nahi / login nahi ho raha",
        "madad chahiye", "dukaan kholna" (verb, like karna). */
-    'above', 'nahi', 'yaad', 'raha', 'chahiye', 'kholna',
+    'above', 'nahi', 'yaad', 'raha', 'chahiye', 'kholna', 'mera', 'meri', 'lagi', 'laga',
     /* next33: "free home delivery" — home was the killer word
        (homepage one-word still matches itself). */
-    'home']);
+    'home',
+    /* next35: "seo settings" / "checkout settings" / "theme
+       settings" found nothing though the rows exist — settings is
+       where sellers think the control lives, not a feature word. */
+    'settings', 'setting']);
   const rawWords = normQ.split(/[\s-]+/).filter(Boolean);
   const keptWords = rawWords.filter(w => !STOP.has(w));
   /* Phrase lookup ran on the raw query, so a filler word killed the
@@ -715,7 +815,20 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
      karna" all fell back to word-wise AND and found nothing/wrong
      rows. Retry the phrase on the stopword-stripped query. */
   const phrase = PHRASES[phraseKey] || PHRASES[keptWords.join(' ')];
+  /* Symbol/Urdu-script-only search ("★★★", "ڈسکاؤنٹ") stripped to
+     zero words, and words.every() on [] matched ALL 800 — the
+     seller read "Showing 40 of 800" for a search that matched
+     nothing. No Latin words = honest no-match (hint below). */
+  const noLatinWords = !!q.trim() && rawWords.length === 0;
+  /* Filler-only search ("the", "how do i", "please", "karna"): the
+     fallback to rawWords substring-matched junk — "the" returned
+     45 rows led by Pick a theme preset (the inside theme), "how
+     do i" an unexplained 0. No feature word typed = honest
+     no-match with the hint below, like the symbol-only case. */
+  const fillerOnly = !!q.trim() && rawWords.length > 0
+    && keptWords.length === 0 && !phrase;
   const words = phrase ? [phrase]
+    : (noLatinWords || fillerOnly) ? [['\u0000no-match']]
     : (keptWords.length ? keptWords : rawWords)
     .map(w => SYNONYMS[w] || SYNONYMS[singular(w)] || [w, singular(w)]);
   /* Phrase searches match the feature NAME only: matching the category
@@ -773,7 +886,9 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
       <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '4px 0 12px'}}>
         <input ref={searchRef} className="input" type="search" aria-label="Search features"
           placeholder="Search…" title="Search — e.g. discount, shipping, theme"
-          value={q} onChange={e => { setQ(e.target.value); setHighlight(''); }}
+          /* Cap like initialQ (80): a pasted paragraph rode into
+             the URL sync below on every keystroke. */
+          value={q} onChange={e => { setQ(e.target.value.slice(0, 80)); setHighlight(''); }}
           style={{flex: '2 1 100px', minWidth: 0, minHeight: 48, margin: 0, fontSize: 16}} />
         {q && <button type="button" className="btn secondary" aria-label="Clear search"
           /* Clearing unmounts this button: keyboard focus fell to
@@ -816,6 +931,10 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
             ? `Your ${pinnedElsewhere} pinned feature${pinnedElsewhere === 1 ? ' is' : 's are'} in other categories. Show all to see ${pinnedElsewhere === 1 ? 'it' : 'them'}.`
             : elsewhere > 0
             ? `“${q.trim()}” exists, just not in ${pinnedOnly ? 'Pinned' : cats.find(c => c.id === cat)?.label || 'this category'}. Show all to see ${elsewhere === 1 ? 'it' : 'them'}.`
+            : fillerOnly
+            ? 'Type a feature word — e.g. discount, shipping, theme.'
+            : noLatinWords
+            ? 'Search in English or Roman Urdu — e.g. discount, shipping, theme.'
             : 'Try a shorter search, another category, or turn Pinned off. Nothing is broken.'}</p>
         <button type="button" className="btn secondary" style={{minHeight: 44}}
           onClick={() => { setQ(''); setCat('all'); setPinnedOnly(false); setHighlight('');

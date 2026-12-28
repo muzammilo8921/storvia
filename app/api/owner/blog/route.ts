@@ -3,6 +3,7 @@ import {readJsonCapped} from '@/lib/capped-body';
 import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/lib/auth';
 import {slugify} from '@/lib/utils';
+import {isValidProductImageUrl} from '@/lib/product-images';
 import {jsonRoute} from '@/lib/api-error';
 export const dynamic='force-dynamic';
 // Owner blog manager: platform posts shown on public /blog.
@@ -30,13 +31,22 @@ async function POSTHandler(req:Request){
  const stale=await assertOwnerFresh(owner);
  if(stale)return NextResponse.json({error:stale.error},{status:stale.status});
  if(body?.action==='delete'){
-  await (prisma as any).platformPost.delete({where:{id:String(body.id||'')}}).catch(()=>null);
+  // Honest delete: was .catch(()=>null) + ok:true, so a missing/failed
+  // delete still claimed "Post deleted." and audit-logged it.
+  const del=await (prisma as any).platformPost.deleteMany({where:{id:String(body.id||'')}});
+  if(!del.count)return NextResponse.json({error:'Post not found — nothing was deleted.'},{status:404});
   await logActivity(owner.email,'blog.delete',String(body.id||''));
   return NextResponse.json({ok:true,message:'Post deleted.'});
  }
  const p=Input.safeParse(body);
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Invalid post.'},{status:400});
  const d=p.data;
+ // Image renders as <img src> on the public blog: same public-image
+ // guard as product/collection images (loopback/userinfo/protocol-
+ // relative/javascript: were stored verbatim — owner-only door, but
+ // the stored value is shopper-facing).
+ if(d.image&&!isValidProductImageUrl(d.image))
+  return NextResponse.json({error:'Image must be an uploaded file, an http(s) image URL, or a path starting with /.'},{status:400});
  let slug=slugify(d.slug||d.title);
  const clash=await (prisma as any).platformPost.findUnique({where:{slug}});
  if(clash&&clash.id!==d.id)slug=`${slug}-${Math.random().toString(36).slice(2,6)}`;

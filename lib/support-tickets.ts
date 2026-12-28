@@ -42,6 +42,16 @@ export function ensureSupportTables(): Promise<void> {
 // Delegate exists after `prisma generate` (run by the build script).
 export const tickets = () => (prisma as any).supportTicket;
 export const ticketMessages = () => (prisma as any).supportMessage;
+/** Ticket + first message in ONE transaction: separate creates left a
+ *  body-less ticket (owner sees an empty thread) when the message write
+ *  failed, and the caller's retry duplicated the ticket (next36). */
+export async function createTicketWithMessage(ticketData:any,messageData:(ticket:any)=>any){
+  return prisma.$transaction(async(tx:any)=>{
+    const ticket=await tx.supportTicket.create({data:ticketData});
+    await tx.supportMessage.create({data:messageData(ticket)});
+    return ticket;
+  });
+}
 
 export const clean = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 export const oneOf = <T extends readonly string[]>(v: unknown, list: T, fallback: T[number]): T[number] =>

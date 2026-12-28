@@ -24,6 +24,7 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
   const [snap,setSnap]=useState(()=>JSON.stringify({biz:biz0,markets:markets0}));
   const dirty=JSON.stringify({biz,markets})!==snap;
   useUnsavedGuard(dirty,'market settings');
+  useEffect(()=>{if(dirty)setMsg('')},[dirty]); // stale "live" banner over unsaved edits
   const eligible=providersForBusinessCountry(biz);
   const patch=(i:number,p:Partial<Market>)=>setMarkets(ms=>ms.map((m,k)=>k===i?{...m,...p}:m));
   const major=(m:Market,minor:number|null)=>minor==null?'':String(minor/10**currencyExponent(m.currency));
@@ -201,6 +202,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
   const [sel,setSel]=useState<ProviderRow|null>(null);
   const [creds,setCreds]=useState<Record<string,string>>({});const [mode,setMode]=useState<'test'|'live'>('live');
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');
+  const [msgAt,setMsgAt]=useState('online'); // 'cod' | provider id | 'online'
   const [addrCopied,setAddrCopied]=useState(false);const [addrShown,setAddrShown]=useState(false);
   // COD + bank transfer: ONE home, here in Payments (was duplicated in General).
   const [cb,setCb]=useState<CodBank>(codBank);
@@ -240,13 +242,13 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
   const savedCb:CodBank=JSON.parse(cbSnap);
   const codEnabled=savedCb.codEnabled,bankTransferEnabled=savedCb.bankTransferEnabled;
   const bankReady=!!savedCb.bankDetails.trim();
-  const setCbField=(k:keyof CodBank,v:any)=>setCb(p=>({...p,[k]:v}));
+  const setCbField=(k:keyof CodBank,v:any)=>{if(msgAt==='cod'){setMsg('');setErr('')}setCb(p=>({...p,[k]:v}));};
   const cbNeg=[['COD fee',cb.codFee],['COD minimum',cb.codMinOrder],['COD maximum',cb.codMaxOrder]]
     .filter(([,v])=>Number(v)<0).map(([n])=>n);
   const cbBankBlank=cb.bankTransferEnabled&&!cb.bankDetails.trim();
   const cbInvalid=cbNeg.length>0||cbBankBlank||(Number(cb.codMinOrder)>0&&Number(cb.codMaxOrder)>0&&Number(cb.codMinOrder)>Number(cb.codMaxOrder));
   async function saveCodBank(){
-    if(busy||cbInvalid)return;setBusy('codbank');setMsg('');setErr('');
+    if(busy||cbInvalid)return;setBusy('codbank');setMsgAt('cod');setMsg('');setErr('');
     try{
       const {currency:_c,...payments}=cb;
       const r=await fetch(`/api/dashboard/${slug}/settings-section`,{method:'POST',
@@ -268,7 +270,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
     if(action==='disconnect'&&!force&&!(await confirmDialog({title:`Disconnect ${PROVIDER_META[provider].label}?`,danger:true,
       description:'Shoppers will no longer see this method at checkout. Cash on Delivery and bank transfer are not changed. You can reconnect later with your keys.',
       confirmLabel:'Disconnect',cancelLabel:'Keep it'})))return;
-    if(busy)return;setBusy(provider);setMsg('');setErr('');
+    if(busy)return;setBusy(provider);setMsgAt(provider);setMsg('');setErr('');
     try{
       const r=await fetch(`/api/dashboard/${slug}/payments`,{method:'POST',
         headers:{'Content-Type':'application/json'},
@@ -296,9 +298,9 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
   }
   const connected=providers.filter(p=>p.hasCredentials);
   const list=providers.filter(p=>(showAll||!p.keysUnavailableReason)&&p.label.toLowerCase().includes(q.trim().toLowerCase()));
+  const zoneResult=(zone:string)=>(msg||err)&&msgAt===zone
+    ?<div className={err?'error':'success'} role={err?'alert':'status'} style={{marginTop:10}}>{err||msg}</div>:null;
   return <div>
-    {msg&&<div className="success">{msg}</div>}
-    {err&&<div className="error" role="alert">{err}</div>}
     <section className="card" style={card} aria-label="How customers can pay you">
       <h3 style={{marginTop:0}}>How customers can pay you</h3>
       {cbDirty&&<p role="status" style={{margin:'0 0 4px',color:'#b45309',fontWeight:700}}>Checkout still uses the saved setup until you tap Save COD &amp; bank.</p>}
@@ -362,6 +364,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
           <p className="muted" style={{fontSize:12,margin:'2px 0 6px'}}>Shown to customers at checkout. Double-check the account/IBAN — wrong digits send money to the wrong account.</p>
           <textarea className="input" rows={3} maxLength={2000} placeholder={'Bank name\nAccount title\nAccount / IBAN number'} id="pay-bank-details" value={cb.bankDetails} onChange={e=>setCbField('bankDetails',e.target.value)}/>
           {cbBankBlank&&<p className="error" role="alert">Bank transfer is on but the bank details are blank — customers would have nowhere to send money. Add the details, or turn bank transfer off, to save.</p>}</>}
+        {zoneResult('cod')}
         <div className="row" style={{gap:12,alignItems:'center',flexWrap:'wrap',marginTop:14}}>
           {(cbDirty||busy==='codbank')&&<button type="button" className="btn" style={{minHeight:48}} disabled={!!busy||cbInvalid} onClick={saveCodBank}>{busy==='codbank'?'Saving…':'Save COD & bank'}</button>}
           <SaveStatus busy={busy==='codbank'} dirty={cbDirty}/>
@@ -372,6 +375,8 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
         <button type="button" className="btn" style={{minHeight:44}} onClick={()=>{setBox(true);setSel(null);setQ('');}}>+ Add method</button>
       </div>
       <p className="muted">Live: Safepay · PayFast · Stripe (where available). Others: keys only — not at checkout yet.</p>
+      {zoneResult('online')}
+      {(msg||err)&&msgAt!=='cod'&&msgAt!=='online'&&!connected.some(p=>p.provider===msgAt)&&zoneResult(msgAt)}
       <div style={{display:'grid',gap:8}}>
         {connected.map(p=><div key={p.provider} className="row between" style={{flexWrap:'wrap',gap:8,padding:'10px 0',borderTop:'1px solid rgba(101,163,13,.18)'}}>
           <span style={{flex:'1 1 220px',minWidth:0,overflowWrap:'anywhere'}}><b>{p.label}</b> <span className="muted">{p.lastVerifiedAt?`Connected · verified ${new Date(p.lastVerifiedAt).toLocaleDateString()}`:p.mode==='test'?'Set · Not tested — test keys, not at checkout':p.liveCheckout?'Set · Not tested — offer in Markets, first verified payment proves it':'Set · Not tested — checkout not live yet'}</span></span>
@@ -379,7 +384,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
             <button type="button" className="btn secondary small" style={{flex:'1 1 auto',minHeight:44,justifyContent:'center'}} onClick={()=>{setSel(p);setBox(true);setCreds({});setAddrCopied(false);setAddrShown(false);setMode(p.mode==='test'?'test':'live');}}>Update keys</button>
             <button type="button" className="btn secondary small" style={{flex:'1 1 auto',minHeight:44,justifyContent:'center'}} disabled={busy===p.provider} onClick={()=>act(p.provider,'test')}>Test</button>
             <button type="button" className="btn secondary small" style={{flex:'1 1 auto',minHeight:44,justifyContent:'center',color:'#b91c1c',borderColor:'#fca5a5'}} disabled={busy===p.provider} onClick={()=>act(p.provider,'disconnect')}>Disconnect</button>
-          </span></div>)}
+          </span>{zoneResult(p.provider)}</div>)}
         {!connected.length&&<p className="muted" style={{margin:0}}>No online method yet.</p>}
       </div>
     </section>

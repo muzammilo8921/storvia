@@ -120,7 +120,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    .osb h4{margin:18px 12px 6px;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:#7d8f66;font-weight:750}
    .osb nav{display:grid;gap:3px}
    @keyframes osb-in{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
-   .osb nav a,.osb .osb-foot a{position:relative;overflow:hidden;animation:osb-in .5s cubic-bezier(.22,1,.36,1) both;display:flex;align-items:center;gap:11px;padding:10px 13px;border-radius:999px;
+   .osb nav a,.osb .osb-foot a{position:relative;overflow:hidden;animation:osb-in .5s cubic-bezier(.22,1,.36,1) both;display:flex;align-items:center;gap:11px;min-height:44px;padding:10px 13px;border-radius:999px;
     color:#33431f;font-weight:550;font-size:14.5px;border:1px solid transparent;transition:background .18s,color .18s,border-color .18s,transform .18s;white-space:nowrap}
    .osb nav a svg,.osb .osb-foot a svg{flex:none;color:#65a30d}
    .osb nav a::before,.osb .osb-foot a::before{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,rgba(255,255,255,.75) 50%,transparent 70%);transform:translateX(-120%);transition:transform .55s ease;pointer-events:none}

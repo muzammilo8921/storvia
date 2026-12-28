@@ -48,8 +48,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     const card = await prisma.giftCard.findFirst({ where: { storeId: store.id, code } });
     const ev = evaluateGiftCard(card, p.data.total);
     if (!ev.ok)
+      // Uniform refusal: distinct inactive/expired/empty vs not-found
+      // confirmed a guessed seller-chosen code exists (discount-preview
+      // oracle class; checkout already answers uniformly). Balance is
+      // only ever revealed for a live card the caller already holds.
       return NextResponse.json(
-        { ok: false, code, status: ev.status, balance: 0, applied: 0, currency: settings.currency, error: ev.message },
+        { ok: false, code, status: 'not_found', balance: 0, applied: 0, currency: settings.currency, error: 'Gift card is not valid.' },
         { status: 400 },
       );
     cards.push(card);

@@ -8,6 +8,7 @@ import {StoreSearch} from '@/components/store-search';
 import {MarketSelector} from '@/components/market-selector';
 import LanguageToggle from '@/components/language-toggle';
 import {t,translateChromeLabel,type Locale} from '@/lib/i18n';
+import {isPublicHttpUrl} from '@/lib/url-guard';
 /** Storefront header/footer rendered from theme.header / theme.footer
  * (complete100/050). Defaults reproduce the old hardcoded chrome. */
 /** Chrome must never 500 the store: malformed stored theme/settings
@@ -23,7 +24,7 @@ function NavLink({slug,link,locale='en'}:{slug:string;link:{label:string;href:st
   ? <a href={href} target="_blank" rel="noreferrer">{translateChromeLabel(link.label,locale)}</a>
   : <Link href={href}>{translateChromeLabel(link.label,locale)}</Link>;
 }
-export function StoreHeader({slug,storeName,theme:rawTheme,wishlistEnabled,freeOver,codEnabled,bankTransferEnabled,markets:rawMarkets,locale='en',languages:rawLanguages=['en','ur-Latn','ur'],menuTargets,showCartNote}:{slug:string;storeName:string;theme:any;wishlistEnabled?:boolean;freeOver?:number;codEnabled?:boolean;bankTransferEnabled?:boolean;markets?:{country:string;currency:string;label:string;isDefault?:boolean;exchangeRate?:number}[];locale?:Locale;languages?:Locale[];menuTargets?:MenuTargets;showCartNote?:boolean}){
+export function StoreHeader({slug,storeName,theme:rawTheme,wishlistEnabled,freeOver,codEnabled,bankTransferEnabled,markets:rawMarkets,locale='en',languages:rawLanguages=['en','ur-Latn','ur'],menuTargets,showCartNote,minOrderAmount}:{slug:string;storeName:string;theme:any;wishlistEnabled?:boolean;freeOver?:number;codEnabled?:boolean;bankTransferEnabled?:boolean;markets?:{country:string;currency:string;label:string;isDefault?:boolean;exchangeRate?:number}[];locale?:Locale;languages?:Locale[];menuTargets?:MenuTargets;showCartNote?:boolean;minOrderAmount?:number}){
  const theme=asTheme(rawTheme);
  const markets=Array.isArray(rawMarkets)?rawMarkets.filter(m=>m&&typeof m==='object'):undefined;
  const languages=(Array.isArray(rawLanguages)?rawLanguages:['en','ur-Latn','ur']) as Locale[];
@@ -84,7 +85,7 @@ export function StoreHeader({slug,storeName,theme:rawTheme,wishlistEnabled,freeO
     <LanguageToggle initialLocale={locale} enabled={languages} fg={fg}/>
     <StoreSearch slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} fg={fg}/>
     <Link href={`/s/${slug}/account`} style={{color:fg,fontWeight:600,minHeight:52,display:'inline-flex',alignItems:'center',padding:'4px 6px'}} aria-label={t('account',locale)}>{t('account',locale)}</Link>
-    {header.showCart&&<CartDrawer slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} freeOver={freeOver} codEnabled={codEnabled} bankTransferEnabled={bankTransferEnabled} markets={markets} showCartNote={showCartNote}/>}
+    {header.showCart&&<CartDrawer slug={slug} currency={theme.currency||'Rs'} accent={theme.accent} freeOver={freeOver} codEnabled={codEnabled} bankTransferEnabled={bankTransferEnabled} markets={markets} showCartNote={showCartNote} minOrderAmount={minOrderAmount}/>}
    </div>
    {mobileMenu&&liveMenuItems(mobileMenu.items,menuTargets).length>0&&<>
     <style>{`.sv-mobile-menu{display:none}@media(max-width:900px){.sv-mobile-menu{display:block}}.sv-mobile-menu a{display:inline-flex;align-items:center;min-height:52px;padding:4px 6px;overflow-wrap:anywhere}`}</style>
@@ -160,7 +161,7 @@ export function StoreFooter({slug,store:rawStore,theme:rawTheme,settings:rawSett
     <Link href="/accessibility">{t('accessibility',locale)}</Link>
    </p>
    {footer.showSocial&&socials.length>0&&<div className="row">
-    {socials.filter(([k])=>typeof settings[k]==='string'&&/^https:\/\//.test(settings[k])).map(([k,label])=><a key={k} href={settings[k]} target="_blank" rel="noreferrer">{label}</a>)}
+    {socials.filter(([k])=>isPublicHttpUrl(settings[k],{httpsOnly:true})).map(([k,label])=><a key={k} href={String(settings[k]).trim()} target="_blank" rel="noreferrer">{label}</a>) /* dec28-next36: legacy loopback/userinfo socials dropped */}
    </div>}
    <p style={{marginTop:28}}>{footer.copyright||`© ${new Date().getFullYear()} ${store.name}`}
     {footer.showPoweredBy&&<> · {t('poweredBy',locale)} <Link href="/" style={{color:footer.textColor||'#fff',fontWeight:700}}>Storvia</Link></>}

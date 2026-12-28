@@ -8,6 +8,7 @@ import {ProductCard} from '@/components/product-card';
 import {normalizeSections} from '@/lib/sections';
 import {listedProductWhere} from '@/lib/products';
 import {publicProduct} from '@/lib/public-product';
+import {attachBundleAvailability} from '@/lib/product-types-server';
 import {sanitizeColorsFonts} from '@/lib/theme-editor';
 export const dynamic='force-dynamic';
 /**
@@ -101,6 +102,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
   boundSlugs.length?homeProducts(store.id,{collection:{slug:{in:boundSlugs}}})
    :Promise.resolve([] as any[]),
  ]);
+ await attachBundleAvailability(store.id,[...products,...boundProducts] as any[]);
  const productList=products.map(p=>publicProduct(p));
  const collectionList=collections.map(c=>({id:c.id,title:c.title,slug:c.slug,
   description:c.description,image:c.image,count:c._count?.products??0}));
