@@ -6,6 +6,7 @@ import { PanelPagination } from './panel-pagination';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 import { useUnsavedGuard } from './use-unsaved-guard';
 import { useConfirm } from './modal-drawer';
+import { SaveStatus } from './save-status';
 
 const plain=(s:string)=>String(s||'').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
 const STATUS_LABEL: Record<string, string> = {
@@ -61,11 +62,14 @@ export function NotificationsCenter({ slug }: { slug: string }) {
       <h3 style={{ marginTop: 0 }}>Email send log</h3>
       <p className="muted">Every store email attempt — sent, failed, skipped or suppressed.
         {Object.entries(data.counts || {}).map(([k, v]: any) => ` ${STATUS_LABEL[k] || k}: ${v}.`).join('')}</p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+      {/* One row of filters at every width. Flex, not inline grid:
+          responsive.css forces inline grid-template-columns to 1fr on
+          phones, which stacked these five full-width. */}
+      <div style={{ display: 'flex', flexWrap: 'nowrap', gap: 6, marginBottom: 10 }}>
         {['', 'sent', 'failed', 'skipped', 'suppressed'].map(s =>
-          <button key={s || 'all'} className="btn small" disabled={busy} aria-pressed={filter===s}
-            style={{minHeight:44,...(filter === s ? { fontWeight: 800 } : {})}}
-            onClick={() => { setFilter(s); setPage(1); load(s, 1, per); }}>{s ? STATUS_LABEL[s] : 'All'}</button>)}
+          <button key={s || 'all'} className="btn small" disabled={busy} aria-pressed={filter===s} aria-label={s ? STATUS_LABEL[s] : 'All'}
+            style={{minHeight:44,minWidth:0,flex:'1 1 0',padding:'6px 4px',fontSize:11.5,whiteSpace:'nowrap',justifyContent:'center',...(filter === s ? { fontWeight: 800 } : {})}}
+            onClick={() => { setFilter(s); setPage(1); load(s, 1, per); }}>{s === 'suppressed' ? 'Blocked' : s ? plain(s) : 'All'}</button>)}
       </div>
       {data.log.length === 0 ? <p className="muted">{filter ? `No ${STATUS_LABEL[filter] || filter} emails — try All.` : 'No emails yet. Order and newsletter emails will appear here.'}</p> :
         <div style={{ overflowX:'visible' }}><table style={{width:'100%',tableLayout:'fixed',overflowWrap:'anywhere'}}><colgroup><col style={{width:'22%'}}/><col style={{width:'30%'}}/><col style={{width:'26%'}}/><col style={{width:'22%'}}/></colgroup>
@@ -125,14 +129,11 @@ export function NotificationsCenter({ slug }: { slug: string }) {
       <div className="row" style={{ marginTop: 16, gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
         <button className="btn" disabled={busy || !dirty}
           onClick={() => post({ action: 'messaging', ...m }, 'Preferences saved. Nothing will send until a provider is connected.')}>
-          {busy ? 'Saving…' : dirty ? 'Save preferences' : 'Saved ✓'}</button>
-        <span role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 650 }}>
-          <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 99, background: busy || dirty ? '#f59e0b' : '#22c55e' }} />
-          {busy ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
+          {busy ? 'Saving…' : 'Save preferences'}</button>
+        <SaveStatus dirty={dirty} busy={busy} />
       </div>
-      <p style={{display:'flex',gap:8,flexWrap:'wrap',margin:'14px 0 0'}}>
-        <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${slug}/apps#app-whatsapp`}>WhatsApp Chat in Apps →</a>
-        <a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${slug}/email-templates`}>Email templates &amp; store mail →</a></p>
+      {/* No duplicate doors here: WhatsApp lives in Apps, templates in the
+          sidebar — both already one tap away in panel nav. */}
     </section>
   </div>;
 }

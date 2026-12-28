@@ -11,7 +11,7 @@ import {shopperError,reorderReasonRoman} from '@/lib/shopper-error';
 /** Storefront customer account (complete100/087): email-OTP sign-in/register,
  * order history with items/status, loyalty points, editable profile/address. */
 type Item={id:string;productId?:string|null;title:string;variant:string;variantOptions?:string[];price:number;quantity:number};
-type Wish={productId:string;title:string;price:number;savedPrice:number;image:string;stock:number;variantId?:string;variantTitle?:string};
+type Wish={productId:string;title:string;price:number;priceRange?:boolean;savedPrice:number;image:string;stock:number;variantId?:string;variantTitle?:string};
 type Download={orderItemId:string;orderNumber:string;title:string;fileName:string;downloadsUsed:number;downloadLimit:number;remaining:number|null;expiresAt:string|null;expired:boolean;canDownload:boolean};
 type Order={id:string;number:string;status:string;paymentMethod:string;paymentStatus?:string;currency?:string;total:number;discount:number;shipping:number;tax?:number;discountCode?:string|null;createdAt:string;items:Item[]};
 type Customer={name:string;email:string;phone:string;address:string;city:string;points:number};
@@ -242,7 +242,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    <div style={{display:'grid',gap:10}}>
     {wishlist.map(w=><div key={w.productId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{w.title}</b>{w.variantTitle&&<span className="muted"> · {w.variantTitle}</span>}{w.stock<=0&&<span className="pill" style={{marginLeft:8}}>Stock khatam (sold out)</span>}<br/>
-      <span className="muted">{money(w.price)}{w.savedPrice>w.price?` · qeemat kam hui hai, pehle ${money(w.savedPrice)} thi`:''}</span></span>
+      <span className="muted">{money(w.price)}{w.priceRange?' se shuru':''}{w.savedPrice>w.price?` · qeemat kam hui hai, pehle ${money(w.savedPrice)} thi`:''}</span></span>
      <span className="row" style={{gap:6}}>
       <Link className={`btn small ${styles.ghost}`} style={{minHeight:52}} href={`/s/${slug}/product/${w.productId}`}>Dekhein</Link>
       <button className="btn small" style={{minHeight:52}} disabled={w.stock<=0} onClick={()=>wishMove(w)}>Cart mein dalein</button>

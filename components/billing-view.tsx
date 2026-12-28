@@ -82,7 +82,12 @@ export function BillingView({storeSlug,planLine,businessCountry,hosted,
       tense already — say what paying does now. */}
   <span className="muted" style={{fontWeight:400}}>{pending?' Wait for confirmation — do not pay again.'
    :paused?' Pay a plan to go Live again.'
-   :ended?' Pay a plan to keep your store Live.':' Cancel anytime; your store stays Live until the paid period ends.'}</span></p>
+   :ended?' Pay a plan to keep your store Live.'
+   /* Cannot buy at all (card off, not subscribed): "Cancel anytime"
+      under the prices read as if a paid plan were already running
+      and cancellable — the Pakistan/no-payment card above is the
+      honest line for this state, so add nothing here. */
+   :!hosted&&!subscribed?'':' Cancel anytime; your store stays Live until the paid period ends.'}</span></p>
   <div className="grid" style={{marginTop:18,gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),420px))'}}>
    {(['growth','pro'] as const).map(planId=>(
     <div className="card" key={planId}>

@@ -25,6 +25,18 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
  const [variantId,setVariantId]=useState(defaultVariant(variants)?.id||'');
  const [qty,setQty]=useState(1);
  const [msg,setMsg]=useState('');const addLock=useRef(0);
+ const [typeInfo,setTypeInfo]=useState<any>(null);const [planId,setPlanId]=useState('');
+ // dec28-next25: mirror AddToCart kind/preorder-deposit/plans — sticky
+ // said "Stock khatam" + disabled for digital/membership/preorder at
+ // stock 0, showed full price for deposit preorders, dropped plan/kind.
+ useEffect(()=>{let live=true;
+  fetch(`/api/s/${slug}/product-types?productId=${product.id}`).then(r=>r.ok?r.json():null)
+   .then(d=>{if(live&&d)setTypeInfo(d)}).catch(()=>{});
+  return()=>{live=false}},[slug,product.id]);
+ useEffect(()=>{const onPlan=(e:Event)=>{const d=(e as CustomEvent).detail;
+   if(d&&d.productId===product.id)setPlanId(d.planId||'')};
+  window.addEventListener('storvia-plan-select',onPlan);
+  return()=>window.removeEventListener('storvia-plan-select',onPlan)},[product.id]);
  const [visible,setVisible]=useState(false);
  const [dismissed,setDismissed]=useState(false);
  const [barH,setBarH]=useState(96);
@@ -69,8 +81,18 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
   return()=>window.removeEventListener('storvia-variant-select',onSync);
  });
  const variant=variants.find((v:any)=>v.id===variantId);
- const price=variant?variant.price:product.price;
- const stock=variant?variant.stock:product.stock;const buyable=variant?isPurchasable(variant):stock>0;const capQty=variant?purchasableCap(variant):Math.min(99,Math.max(0,stock));
+ const kind=typeInfo?.kind||product.kind||'physical';
+ const preorderAt=typeInfo?.preorderReleaseAt||product.preorderReleaseAt;
+ const isPreorder=!!preorderAt&&new Date(preorderAt)>new Date();
+ const virtual=['digital','membership'].includes(kind)||isPreorder;
+ const plan=(typeInfo?.plans||[]).find((pl:any)=>pl.id===planId&&(!pl.variantId||pl.variantId===variantId))||null;
+ const basePrice=variant?variant.price:product.price;
+ const price=plan?(plan.trialDays>0?0:Math.round(basePrice*(1-Math.min(90,plan.discountPercent||0)/100)*100)/100)
+  :isPreorder&&typeInfo?.preorderDepositPercent!=null?Math.round(basePrice*typeInfo.preorderDepositPercent)/100
+  :basePrice;
+ const stock=variant?variant.stock:product.stock;
+ const buyable=virtual?true:(variant?isPurchasable(variant):stock>0);
+ const capQty=virtual?99:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
  const compareAtRaw=variant?.compareAt??product.compareAt;const compareAt=compareAtRaw&&compareAtRaw>price?compareAtRaw:null;
  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
 
@@ -78,17 +100,22 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
   if(!buyable)return;
   const now=Date.now();if(now-addLock.current<700)return;addLock.current=now; // double-tap dedupe, same as AddToCart
   const items=getCart(slug);
-  const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId);
+  const found=items.find(i=>i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(plan?.id||''));
   const cap=Math.max(1,capQty);
   const already=found?found.quantity:0;
   if(already>=cap){setMsg('Available sab cheezein pehle hi cart mein hain.');return}
   const added=Math.min(qty,cap-already);
   if(found)found.quantity=already+added;
-  else items.push({productId:product.id,variantId:variantId||undefined,title:product.title,
-   variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:added});
+  else items.push({productId:product.id,variantId:variantId||undefined,
+   sellingPlanId:plan?.id||undefined,
+   planLabel:plan?`Har ${plan.intervalCount} ${plan.interval} baad subscription${plan.trialDays?` · ${plan.trialDays} din free trial`:''}`:undefined,
+   kind,title:product.title,
+   variant:realVariants?(variant?.title||''):'',price,image:variant?.image||featuredImage(product),quantity:added,
+   weightKg:['digital','membership'].includes(kind)?0:(variant?.weightKg>0?variant.weightKg:(product.weightKg||0)),
+   requiresShipping:!['digital','membership'].includes(kind)&&variant?.requiresShipping!==false&&product.requiresShipping!==false});
   setCart(slug,items);
   setMsg(added<qty?`Sirf ${added} aur dal sakay — stock itna hi hai, cart mein kul ${already+added} ho gaye.`:'Cart mein dal diya.');
-  if(goCheckout){const others=items.some(i=>!(i.productId===product.id&&(i.variantId||'')===variantId));
+  if(goCheckout){const others=items.some(i=>!(i.productId===product.id&&(i.variantId||'')===variantId&&(i.sellingPlanId||'')===(plan?.id||'')));
    router.push(`/s/${slug}/${others?'cart':'checkout'}`)}
  }
 
@@ -113,7 +140,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
     <span className="row" style={{gap:8,flexWrap:'wrap'}}>
      <b style={accent?{color:accent}:undefined}>{fmt(price)}</b>
      {compareAt&&<s className="muted">{fmt(compareAt)}</s>}
-     <span className="muted">{buyable?'Stock mein hai':'Stock khatam hai'}</span>
+     <span className="muted">{!buyable?'Stock khatam hai':isPreorder?'Pre-order hai':kind==='digital'?'Foran download':kind==='membership'?'Membership':'Stock mein hai'}{plan?' · subscription':''}</span>
     </span>
     {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:52}}>Cart dekhein</Link></span>}
    </div>
@@ -123,8 +150,8 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
       window.dispatchEvent(new CustomEvent('storvia-variant-select',{detail:{productId:product.id,variantId:e.target.value}}));
       const v=variants.find((x:any)=>x.id===e.target.value);
       window.dispatchEvent(new CustomEvent('storvia-variant-image',{detail:{image:v?.image||'',variantTitle:v?.title||''}}));}}>
-    {variants.map((v:any)=><option key={v.id} value={v.id} disabled={!isPurchasable(v)}>
-     {v.title} — {fmt(v.price)}{!isPurchasable(v)?' (stock khatam)':''}</option>)}
+    {variants.map((v:any)=><option key={v.id} value={v.id} disabled={!virtual&&!isPurchasable(v)}>
+     {v.title} — {fmt(v.price)}{!virtual&&!isPurchasable(v)?' (stock khatam)':''}</option>)}
    </CustomSelect>}
    <div className="row" style={{gap:6,alignItems:'center'}}>
     <button type="button" className="btn secondary" style={{minWidth:52,minHeight:52,justifyContent:'center',padding:'8px 0'}} aria-label="Quantity kam karein"

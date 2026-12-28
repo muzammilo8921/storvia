@@ -25,8 +25,11 @@ async function handle(req:Request){
    pruned:total.pruned+r.pruned,pending:r.pending};
   if(r.due<Math.min(200,Math.max(1,limit)))break;
  }
- await recordCron('email-outbox','ok',total);
- return NextResponse.json({ok:true,...total});
+ // dead = mail permanently failed this run; pending=-1 = count
+ // query failed. Either recorded ok before (cron honesty).
+ const partial=total.dead>0||total.pending<0;
+ await recordCron('email-outbox',partial?'partial':'ok',total);
+ return NextResponse.json({ok:!partial,...total},{status:partial?500:200});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(handle);

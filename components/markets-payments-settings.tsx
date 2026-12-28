@@ -75,14 +75,12 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
       const d=await r.json().catch(()=>({}));
       // Snapshot the server's canonical values (business country is
       // normalised server-side) so "Saved" never hides a difference.
-      if(r.ok){const savedBiz=d.businessCountry||biz;setBiz(savedBiz);setMarkets(d.markets);setSnap(JSON.stringify({biz:savedBiz,markets:d.markets}));setMsg('Saved — markets are live at checkout.');router.refresh();}
+      if(r.ok){const savedBiz=d.businessCountry||biz;setBiz(savedBiz);setMarkets(d.markets);setSnap(JSON.stringify({biz:savedBiz,markets:d.markets}));setMsg('Markets are live at checkout.');router.refresh();}
       else setErr(humanError({status:r.status,server:d.error}));
     }catch{setErr(NETWORK_ERROR())}
     setBusy(false);
   }
   return <div>
-    {msg&&<div className="success" style={{}}>{msg}</div>}
-    {err&&<div className="error" style={{}} role="alert">{err}</div>}
     <section className="card" style={card}>
       <h3 style={{marginTop:0}}>Business country</h3>
       <div style={{maxWidth:360}}>
@@ -177,6 +175,8 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
         <p className="muted" style={{marginBottom:0}}>Live at checkout in {countryName(biz)}: {eligible.map(p=>PROVIDER_META[p].label).join(', ')}. Other methods are keys-ready in Payments — not offered here until checkout is live. PayFast: PKR only. Safepay: PKR/USD only.</p>
       </div>
     </section>)}
+    {msg&&<div className="success" role="status" style={{marginTop:20}}>{msg}</div>}
+    {err&&<div className="error" role="alert" style={{marginTop:20}}>{err}</div>}
     <div className={`row${dirty||busy?' set-savebar':''}`} style={{marginTop:20,gap:12,flexWrap:'wrap',alignItems:'center',padding:'10px 14px',borderRadius:16,background:'rgba(255,255,255,.92)',border:'1px solid rgba(132,204,22,.45)',boxShadow:'0 12px 30px rgba(80,110,40,.16)',backdropFilter:'blur(10px)'}}>
       <button type="button" className="btn secondary" style={{minHeight:48}} onClick={addMarket}>Add market</button>
       <button type="button" className="btn" style={{minHeight:48}} disabled={busy||!dirty||marketProblems.length>0||markets.some(m=>!isValidExchangeRate(m.exchangeRate??1))} onClick={save}>{busy?'Saving…':'Save markets'}</button>
@@ -208,11 +208,19 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
   const boxRef=useRef<HTMLDivElement>(null);const returnFocus=useRef<Element|null>(null);
   // Typed keys never linger after the dialog closes, whichever way it closes.
   const closeBox=()=>{setBox(false);setSel(null);setCreds({});setAddrCopied(false);setAddrShown(false);};
+  const credsRef=useRef(creds);credsRef.current=creds;
+  const keysTyped=()=>Object.values(credsRef.current).some(v=>String(v||'').trim());
+  const requestClose=async()=>{if(keysTyped()&&!(await confirmDialog({title:'Discard typed keys?',danger:true,
+    description:'The keys you typed have not been saved. Closing discards them — your saved payment setup is unchanged.',
+    confirmLabel:'Discard keys',cancelLabel:'Keep typing'})))return;closeBox();};
+  const requestBack=async()=>{if(keysTyped()&&!(await confirmDialog({title:'Discard typed keys?',danger:true,
+    description:'The keys you typed have not been saved. Going back discards them — your saved payment setup is unchanged.',
+    confirmLabel:'Discard keys',cancelLabel:'Keep typing'})))return;setSel(null);setCreds({});};
   useEffect(()=>{ // Add-method dialog: Esc closes, Tab stays inside, focus returns.
     if(!box)return;returnFocus.current=document.activeElement;
     const t=setTimeout(()=>(boxRef.current?.querySelector<HTMLElement>('input:not([disabled])')||boxRef.current?.querySelector<HTMLElement>('button:not([disabled])'))?.focus(),30);
     const onKey=(e:KeyboardEvent)=>{
-      if(e.key==='Escape'){e.preventDefault();closeBox();return;}
+      if(e.key==='Escape'){e.preventDefault();requestClose();return;}
       if(e.key!=='Tab'||!boxRef.current)return;
       const els=[...boxRef.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])')]
         .filter(el=>el.getClientRects().length>0);
@@ -251,7 +259,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
       // form must show the saved 0, not a blank under a green dot.
       if(r.ok){const saved={...cb,codFee:Math.max(0,Number(cb.codFee)||0),
         codMinOrder:Math.max(0,Number(cb.codMinOrder)||0),codMaxOrder:Math.max(0,Number(cb.codMaxOrder)||0)};
-        setCb(saved);setCbSnap(JSON.stringify(saved));setMsg('Saved. Checkout now uses these values.');router.refresh();}
+        setCb(saved);setCbSnap(JSON.stringify(saved));setMsg('Checkout now uses these values.');router.refresh();}
       else setErr(humanError({status:r.status,server:d.error}));
     }catch{setErr(NETWORK_ERROR())}
     setBusy('');
@@ -293,7 +301,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
     {err&&<div className="error" role="alert">{err}</div>}
     <section className="card" style={card} aria-label="How customers can pay you">
       <h3 style={{marginTop:0}}>How customers can pay you</h3>
-      {cbDirty&&<p role="status" style={{margin:'0 0 4px',color:'#b45309',fontWeight:700}}>Unsaved changes below — checkout still uses the saved setup until you tap Save COD &amp; bank.</p>}
+      {cbDirty&&<p role="status" style={{margin:'0 0 4px',color:'#b45309',fontWeight:700}}>Checkout still uses the saved setup until you tap Save COD &amp; bank.</p>}
       <p role="status" style={{margin:'0 0 4px',fontWeight:700}}>
         {(()=>{const ways=[codEnabled?'Cash on Delivery':null,
           bankTransferEnabled&&bankReady?'Bank transfer':null,
@@ -379,13 +387,13 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
     {box&&<div role="dialog" aria-modal="true" aria-label="Add payment method"
       style={{position:'fixed',inset:0,zIndex:120,background:'rgba(20,30,20,.45)',backdropFilter:'blur(6px)',
         display:'flex',alignItems:'center',justifyContent:'center',padding:16}}
-      onClick={closeBox}>
+      onClick={requestClose}>
       <div ref={boxRef} className="card" style={{width:'min(860px,100%)',maxHeight:'88vh',overflowY:'auto',overflowX:'clip',margin:0}}
         onClick={e=>e.stopPropagation()}>
         {!sel?<>
           <div className="row between" style={{flexWrap:'wrap',gap:10}}>
             <h3 style={{margin:0}}>Add payment method</h3>
-            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={closeBox}>Close</button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={requestClose}>Close</button>
           </div>
           <div className="row" style={{gap:8,flexWrap:'wrap',marginTop:12}}>
             <input className="input" style={{flex:'1 1 240px'}} placeholder="Search payment methods…"
@@ -406,7 +414,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
         </>:<>
           <div className="row between" style={{flexWrap:'wrap',gap:10}}>
             <h3 style={{margin:0}}>Connect {sel.label}</h3>
-            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>setSel(null)}>← All methods</button>
+            <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={requestBack}>← All methods</button>
           </div>
           {sel.fields.map(f=><div key={f.key} style={{marginTop:10}}>
             <label htmlFor={`pay-cred-${f.key}`}>{f.label}</label>
@@ -427,7 +435,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
           <div className="row" style={{gap:10}}>
             <button type="button" className="btn" style={{minHeight:44}} disabled={busy===sel.provider||(!sel.hasCredentials&&sel.fields.some(f=>!String(creds[f.key]||'').trim()))}
               onClick={()=>act(sel.provider,'save')}>{busy===sel.provider?'Saving…':'Save keys'}</button>
-            <button type="button" className="btn secondary" style={{minHeight:44}} onClick={closeBox}>Cancel</button>
+            <button type="button" className="btn secondary" style={{minHeight:44}} onClick={requestClose}>Cancel</button>
           </div>
         </>}
       </div>

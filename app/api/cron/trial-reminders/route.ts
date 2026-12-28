@@ -27,7 +27,7 @@ async function GETHandler(req:Request){
   if(batch.length<1000)break;
   cursor=batch[batch.length-1].id;
  }
- let sent=0,paused=0;
+ let sent=0,paused=0,mailFailed=0;
  for(const store of stores as any[]){
   // Legacy rows without trial dates: backfill from launch, never instant-pause.
   // Paid-plan legacy rows stay paid (+30d) — never downgrade to trialing.
@@ -82,9 +82,11 @@ async function GETHandler(req:Request){
    `<div style="font-family:sans-serif"><p>${escapeHtml(text)}</p></div>`,text).catch(()=>null);
   await (prisma as any).auditLog.updateMany({where:{id:claim.id},
    data:{detail:JSON.stringify({day:today,sent:!!(mail as any)?.sent,daysLeft:access.daysLeft,graceDaysLeft:access.graceDaysLeft})}}).catch(()=>{});
-  if((mail as any)?.sent)sent++;
+  if((mail as any)?.sent)sent++;else mailFailed++;
  }
- return NextResponse.json({ok:true,stores:stores.length,sent,paused});
+ const partial=mailFailed>0;
+ await recordCron('trial-reminders',partial?'partial':'ok',{stores:stores.length,sent,paused,mailFailed});
+ return NextResponse.json({ok:!partial,stores:stores.length,sent,paused,mailFailed},{status:partial?500:200});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

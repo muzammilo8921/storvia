@@ -8,6 +8,7 @@ import { listedProductWhere } from '@/lib/products';
 import {jsonRoute} from '@/lib/api-error';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {clientIp} from '@/lib/rate-limit';
+import {publicProduct} from '@/lib/public-product';
 
 // Fresh-data resolver for the Recently Viewed app. The browser sends the ids
 // it remembers (newest first); we return only products that still exist, are
@@ -38,7 +39,17 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // in the rail just because the shopper once had the direct link.
   const rows = await prisma.product.findMany({
     where: { storeId: store.id, ...listedProductWhere(), id: { in: ids } },
-    select: { id: true, title: true, price: true, compareAt: true, image: true, stock: true, reviewsEnabled: true },
+    // dec28-next24: full public DTO fields — base price + product.stock
+    // alone promised the cheapest sold-out price and showed variant-only /
+    // untracked / backorder / digital / preorder items as "Stock khatam".
+    select: { id: true, slug: true, title: true, price: true, compareAt: true, image: true, stock: true,
+      media: true, options: true, kind: true, preorderReleaseAt: true, shortDescription: true,
+      description: true, vendor: true, productType: true, weightKg: true, requiresShipping: true,
+      status: true, visibility: true, publishAt: true, memberOnly: true, reviewsEnabled: true,
+      variants: { where: { active: true }, orderBy: { position: 'asc' },
+        select: { id: true, title: true, price: true, compareAt: true, stock: true, image: true,
+          optionValues: true, weightKg: true, trackStock: true, backorder: true,
+          requiresShipping: true, active: true, isDefault: true, position: true } } },
   });
   // Rating summary via DB aggregate: loading every approved review row
   // per product made a popular product an unbounded public payload.
@@ -51,8 +62,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     { count: r._count._all, avg: r._avg.rating || 0 }]));
   const byId = new Map(rows.map(r => {
     const agg = (r as any).reviewsEnabled!==false ? ratingBy.get(r.id) : undefined;
-    return [r.id, { id: r.id, title: r.title, price: r.price, compareAt: r.compareAt,
-      image: r.image, stock: r.stock>0?99:0, reviewCount: agg?.count || 0,
+    return [r.id, { ...publicProduct(r), reviewCount: agg?.count || 0,
       ratingAverage: agg?.count ? Math.round(agg.avg * 10) / 10 : 0 }];
   }));
   const products = ids.map(id => byId.get(id)).filter(Boolean);

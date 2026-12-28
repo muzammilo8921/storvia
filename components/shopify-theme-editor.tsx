@@ -1744,8 +1744,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       :activeId?`Draft autosaved${savedAt?' · '+savedAt:''} — not Live`
       :'Live — shoppers see this'}</small></span>
     {dirty&&<span className={styles.dot} role="status" aria-label="Unsaved changes"/>}
-    <span className={`${styles.badge} ${(activeId||detached)?styles.badgeDraft:''}`}>
-     {(activeId||detached)?'Draft':'Live'}</span>
+    {/* Draft badge only: clean-Live already says it twice here
+        ("Live — shoppers see this" + the "Live ✓" pill at right),
+        so a third "Live" badge was pure repetition. */}
+    {(activeId||detached)&&<span className={`${styles.badge} ${styles.badgeDraft}`}>Draft</span>}
    </div>
    <span className={styles.spacer}/>
    <button type="button" className={`${styles.btn} ${styles.btnGhost}`}

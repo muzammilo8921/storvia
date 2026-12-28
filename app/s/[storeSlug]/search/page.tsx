@@ -61,8 +61,10 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  const paged=paginate(filtered,page,perPage);
  const products=paged.items;const correctedQuery=found.correctedQuery;
  const suggestion=q.trim()&&filtered.length===0?await suggestQuery(store.id,rq):null;
+ // dec28-next25: popular fallback cards need variants (same false
+ // sold-out/base-price trap as related cards).
  const popular=q.trim()&&filtered.length===0
-  ?await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere()},orderBy:[{featured:'desc'},{createdAt:'desc'}],take:8}):[];
+  ?await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere()},orderBy:[{featured:'desc'},{createdAt:'desc'}],take:8,include:{variants:{where:{active:true},orderBy:{position:'asc'},take:200,select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}}}):[];
  const pill:React.CSSProperties={display:'inline-flex',alignItems:'center',minHeight:52,padding:'8px 16px',touchAction:'manipulation',WebkitTapHighlightColor:'transparent',
   borderRadius:999,fontSize:13.5,fontWeight:600,textDecoration:'none',
   background:'rgba(255,255,255,.65)',border:'1px solid rgba(17,24,39,.09)',color:'#374151',

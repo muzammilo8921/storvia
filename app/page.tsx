@@ -121,9 +121,13 @@ export default function Home(){
   {/* 2 PROOF (honest counts, from real catalogs) */}
   <section className="sv-proof" aria-label="Made for every seller"><div className="sv-wrap">
    <MarqueeStrip cats={cats}/>
+   {/* No data-reveal on the counts (same as Features/Pricing): the
+       reveal gate (opacity:0 + 1.05s) left a blank gap on fast scroll /
+       screenshot, so the FEATURES eyebrow below read as stray text
+       after counts only a text extraction could see. */}
    <div className="sv-stats">
     {[[THEME_PRESETS.length,'Themes'],[SECTION_TYPES.length,'Theme sections'],[APP_CATALOG.length,'Apps'],[STORE_CATEGORY_OPTIONS.length,'Store categories']]
-     .map(([n,label],i)=><div className="sv-stat" key={label as string} data-reveal style={d(i*110)}>
+     .map(([n,label])=><div className="sv-stat" key={label as string}>
       <b>{n as number}</b><span>{label}</span></div>)}
    </div>
   </div></section>

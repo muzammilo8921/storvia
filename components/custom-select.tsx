@@ -128,7 +128,10 @@ export default function CustomSelect(props:Props){
  };
  return <span className="sv-select-wrap" style={props.style}>
   {props.name&&<input type="hidden" name={props.name} value={value}/>}
+  {/* dec28-next25: caller minHeight/fontSize must reach the button —
+      style went to the wrapper span, so shopper selects stayed 44px. */}
   <button type="button" ref={btnRef} id={props.id} title={props.title}
+   style={{minHeight:props.style?.minHeight,height:props.style?.height,fontSize:props.style?.fontSize}}
    className={`sv-select-btn ${props.className||''}`} disabled={props.disabled}
    aria-haspopup="listbox" aria-expanded={open} aria-controls={`sv-menu-${uid}`}
    aria-label={props['aria-label']?`${props['aria-label']}: ${selected?.label??''}`:undefined}

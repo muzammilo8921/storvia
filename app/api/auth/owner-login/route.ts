@@ -88,27 +88,32 @@ async function POSTHandler(req:Request){
   // and pin the exact row snapshot (id+email+role+tokenVersion). A row
   // promoted to OWNER, reset, or re-setup meanwhile is never demoted,
   // unverified, or password-overwritten by this stale write.
+  let setupReason='';
   const pinned=await prisma.$transaction(async tx=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'platform-owners'},0))`;
-   if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}}))return 0;
+   if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}})){setupReason='owner-exists';return 0}
    if(user){
     const r=await tx.user.updateMany({where:{id:user.id,email:owner,role:{not:'OWNER'},
      tokenVersion:(user as any).tokenVersion} as any,data:{
      name:p.data.name||user.name,passwordHash,role:'USER',status:'active',
      emailVerifiedAt:null,ownerBootstrapPendingAt:new Date(),tokenVersion:{increment:1}} as any});
-    if(!r.count)return 0;
+    if(!r.count){setupReason='pin-lost';return 0}
    }else{
     try{
      await tx.user.create({data:{name:p.data.name||'Owner',email:owner,passwordHash,role:'USER',ownerBootstrapPendingAt:new Date()} as any});
-    }catch(e:any){if(e?.code==='P2002')return 0;throw e}
+    }catch(e:any){if(e?.code==='P2002'){setupReason='create-race';return 0}throw e}
    }
    // Burn outstanding platform codes in the SAME tx as the pin: after
    // commit there was a gap where a pre-setup code could still verify
    // against the just-overwritten password/pending state.
-   await tx.otpCode.updateMany({where:{email:owner,purpose:{in:['verify','login','reset']},usedAt:null},data:{usedAt:new Date()}});
+   const purged=await tx.otpCode.updateMany({where:{email:owner,purpose:{in:['verify','login','reset']},usedAt:null},data:{usedAt:new Date()}});
+   setupReason=`pinned purge=${purged.count}`;
    return 1;
-  }).catch((e:any)=>{if(e?.code==='P2002')return 0;throw e});
-  if(!pinned)return NextResponse.json({error:'Owner setup is not available.'},{status:403});
+  }).catch((e:any)=>{if(e?.code==='P2002'){setupReason='create-race';return 0}
+   console.error('[owner-login] bootstrap setup failed:',e?.name||'Error',e?.code||'',e instanceof Error?e.message:e);throw e});
+  if(!pinned){console.error('[owner-login] bootstrap setup not applied:',setupReason||'unknown');
+   return NextResponse.json({error:'Owner setup is not available.'},{status:403});}
+  console.log('[owner-login] bootstrap setup:',setupReason);
   await logActivity(owner,'owner.setup','Owner bootstrap started, awaiting email verification');
   return sendCode(owner);
  }
@@ -125,14 +130,14 @@ async function POSTHandler(req:Request){
   const proof=pendingBootstrap&&user
    ?await proveOtp(owner,'verify',p.data.code,requestIp(req)):null;
   if(!proof||!user)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
-  let promotedCount=0;
+  let promotedCount=0;let promoteReason='';
   try{
    promotedCount=await prisma.$transaction(async tx=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'platform-owners'},0))`;
     // Re-check under the same lock owner-admin uses: another owner minted
     // while setup was pending closes bootstrap, even mid-verify.
-    if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}}))return 0;
-    if(!(await consumeOtpProof(tx,proof)))return 0;
+    if(await tx.user.findFirst({where:{role:'OWNER'},select:{id:true}})){promoteReason='owner-exists';return 0}
+    if(!(await consumeOtpProof(tx,proof))){promoteReason='code-consume-lost';return 0}
     // Pin tokenVersion + the exact pending timestamp: a re-setup
     // (new password, tv bump, fresh pending stamp) between code proof
     // and promotion must not be promoted by the old code. Bump tv on
@@ -148,17 +153,25 @@ async function POSTHandler(req:Request){
     // Purge pin atomic: burn every other outstanding platform code in
     // the SAME tx as promotion (setup already did) — a pre-bootstrap
     // login/reset code must not survive into the owner era.
-    await tx.otpCode.updateMany({where:{email:owner,
+    const purged=await tx.otpCode.updateMany({where:{email:owner,
      purpose:{in:['verify','login','reset']},usedAt:null},data:{usedAt:new Date()}});
+    promoteReason=`promoted purge=${purged.count}`;
     return r.count;
    });
-  }catch(e){
-   console.error('[owner-login] bootstrap promotion failed, code not burned:',e instanceof Error?e.message:e);
+  }catch(e:any){
+   // Exact error server-side only (name+Prisma code+message): the client
+   // answer stays the generic invalid below, no validity oracle, and
+   // the code is not burned (tx rolled back) so retry can succeed.
+   console.error('[owner-login] bootstrap promotion failed, code not burned:',
+    e?.name||'Error',e?.code||'',e instanceof Error?e.message:e);
    await clearOtpBudget(proof).catch(()=>{});
    return NextResponse.json({error:'Invalid or expired code.'},{status:400});
   }
   await clearOtpBudget(proof).catch(()=>{});
-  if(!promotedCount)return NextResponse.json({error:'Invalid or expired code.'},{status:400});
+  if(!promotedCount){
+   console.error('[owner-login] bootstrap promotion not applied:',promoteReason||'unknown');
+   return NextResponse.json({error:'Invalid or expired code.'},{status:400});}
+  console.log('[owner-login] bootstrap complete:',promoteReason);
   const verified=await prisma.user.findUnique({where:{id:user.id}}).catch(()=>null);
   if(!verified||verified.role!=='OWNER')
    return NextResponse.json({error:'Owner setup finished. Sign in with your password.'},{status:409});

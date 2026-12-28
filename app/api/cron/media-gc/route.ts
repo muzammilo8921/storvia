@@ -15,9 +15,13 @@ async function GETHandler(req:Request){
  const r=await collectOrphanedMedia({dryRun});
  // Deleted-store Blob purge markers: retry failed chunks daily so a
  // failed cleanup cannot leak CDN objects forever (never on dryRun).
- const blobPurge=dryRun?undefined:await sweepBlobPurgeMarkers().catch(()=>({markers:-1,purged:0,failed:1,undecryptable:0}));
- if(!dryRun)await recordCron('media-gc','ok',{...r,blobPurge});
- return NextResponse.json({ok:true,...r,blobPurge});
+ const blobPurge=dryRun?undefined:await sweepBlobPurgeMarkers()
+  .catch((e:any)=>{console.error('[cron/media-gc] blob sweep failed:',e?.code||'',e instanceof Error?e.message:e);
+   return{markers:-1,purged:0,failed:1,undecryptable:0,listFailed:true}});
+ const partial=!dryRun&&!!(blobPurge&&(blobPurge.failed||blobPurge.undecryptable||blobPurge.listFailed)
+  ||r.keptBlobDeleteFailed||r.skippedStores);
+ if(!dryRun)await recordCron('media-gc',partial?'partial':'ok',{...r,blobPurge});
+ return NextResponse.json({ok:!partial,...r,blobPurge},{status:partial?500:200});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

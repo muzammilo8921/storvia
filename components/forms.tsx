@@ -12,6 +12,7 @@ import {LoginPasswordField} from './login-password-field';
 import {intentQuery,onboardingPath,planName,themeName,type AuthIntent} from '@/lib/auth-intent';
 import {safeInternalPath} from '@/lib/sanitize';
 import {STORE_CATEGORY_OPTIONS} from '@/lib/store-categories';
+import {PLAN_CATALOGUE,isPlanId} from '@/lib/plan-catalogue';
 
 async function post(url:string,body:any){
  try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));return{r,d}}
@@ -33,7 +34,7 @@ const CODE_HINT='Expires in 10 minutes. Check spam/junk if it is not in your inb
 function IntentChip({intent}:{intent:AuthIntent}){
  const parts:string[]=[];const t=themeName(intent.theme);const p=planName(intent.plan);
  if(t)parts.push(`${t} theme`);
- if(p&&intent.plan!=='free')parts.push(`${p} plan`);
+ if(p&&intent.plan!=='free')parts.push(isPlanId(intent.plan)?`${p} plan · Rs ${(PLAN_CATALOGUE[intent.plan].amountMinor/100).toLocaleString('en-PK')}/month`:`${p} plan`);
  if(!parts.length&&!p)return null;
  // The free-month line rides on the chip itself: picking Growth/Pro
  // must never read as "pay now" (was a vague "plan noted" banner with

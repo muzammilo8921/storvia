@@ -9,7 +9,7 @@ import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
-import {STORE_CATEGORIES,normalizeStoreSettings,parseStoreSettings,validateStoreSettings,redactStoreSettings,SECRET_SETTINGS_KEYS,isSecretSettingsKey} from '@/lib/store-settings';
+import {STORE_CATEGORIES,normalizeStoreSettings,parseStoreSettings,validateStoreSettings,redactStoreSettings,scrubSecretSettingsKeys} from '@/lib/store-settings';
 import {jsonRoute} from '@/lib/api-error';
 import {updateStoreSettingsCas} from '@/lib/store-settings-cas';
 import {mergeSettingsBlob} from '@/lib/tenant';
@@ -47,10 +47,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // partial), and the write compare-and-swaps on the previous blob so a
  // concurrent save is re-merged, never clobbered.
  const r=await updateStoreSettingsCas(c!.store.id,({store:fresh,settings:stored})=>{
-  const incoming={...(p.data.settings as any)};
-  // Secret-shaped keys are never writable through the general form
-  // (dedicated routes own them, encrypted + reauth-gated).
-  for(const k of Object.keys(incoming))if(isSecretSettingsKey(k))delete incoming[k];
+  // Secret-shaped keys (any depth) are never writable through the
+  // general form (dedicated routes own them, encrypted + reauth-gated).
+  const incoming=scrubSecretSettingsKeys({...p.data.settings as any});
   delete incoming.metaPixelId;
   // Keys owned by dedicated routes (each with its own validation/reauth)
   // are dropped here: presence-merge keeps the stored value, so the

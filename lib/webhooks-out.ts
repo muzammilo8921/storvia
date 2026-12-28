@@ -181,16 +181,27 @@ export async function retryDueWebhooks(limit=50){
    {status:'pending',createdAt:{lt:new Date(now.getTime()-5*60_000)}},
    {status:'sending',updatedAt:{lt:new Date(now.getTime()-10*60_000)}},
   ]},include:{subscription:true},
-  orderBy:{nextAttemptAt:'asc'},take:limit}).catch(()=>[]);
- let delivered=0;
- for(const d of due){if(!d.subscription.active)continue;if(await attempt(d,d.subscription))delivered++}
+  orderBy:{nextAttemptAt:'asc'},take:limit})
+  // List failure is NOT "nothing due": cron recorded ok retried=0
+  // while every delivery sat unsent (same class media-gc fixed).
+  .catch((e:any)=>{console.error('[webhooks] retry list failed:',e?.code||'',e instanceof Error?e.message:e);return null;});
+ let delivered=0;const listFailed=due===null;
+ for(const d of due||[]){if(!d.subscription.active)continue;if(await attempt(d,d.subscription))delivered++}
  const stale=await (prisma as any).webhookDelivery.findMany({
   where:{status:{in:['delivered','dead']},
    createdAt:{lt:new Date(now.getTime()-90*24*3600_000)}},
-  select:{id:true},take:1000}).catch(()=>[]);
- if(stale.length)await (prisma as any).webhookDelivery.deleteMany({
-  where:{id:{in:stale.map((s:any)=>s.id)}}}).catch(()=>{});
- return{retried:due.length,delivered,pruned:stale.length};
+  select:{id:true},take:1000})
+  .catch((e:any)=>{console.error('[webhooks] prune list failed:',e?.code||'',e instanceof Error?e.message:e);return null;});
+ // pruned = rows actually deleted, not rows listed: a failed delete
+ // claimed the PII payloads were gone when they were not.
+ let pruned=0,pruneFailed=stale===null;
+ if(stale?.length){
+  const del=await (prisma as any).webhookDelivery.deleteMany({
+   where:{id:{in:stale.map((s:any)=>s.id)}}})
+   .catch((e:any)=>{console.error('[webhooks] prune delete failed:',e?.code||'',e instanceof Error?e.message:e);return null;});
+  if(del)pruned=del.count;else pruneFailed=true;
+ }
+ return{retried:(due||[]).length,delivered,pruned,listFailed,pruneFailed};
 }
 export const orderWebhookData=(o:any)=>({id:o.id,number:o.number,status:o.status,paymentStatus:o.paymentStatus,
  paymentMethod:o.paymentMethod,currency:o.currency,subtotal:o.subtotal,discount:o.discount,shipping:o.shipping,

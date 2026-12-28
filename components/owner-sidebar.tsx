@@ -101,7 +101,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
     background:linear-gradient(165deg,rgba(255,255,255,.86),rgba(255,255,255,.62));
     backdrop-filter:blur(20px) saturate(1.25);-webkit-backdrop-filter:blur(20px) saturate(1.25);
     border:1px solid rgba(255,255,255,.92);box-shadow:0 24px 55px rgba(101,163,13,.16),inset 0 1px 0 rgba(255,255,255,.95);z-index:20;transition:padding .38s cubic-bezier(.22,1,.36,1),box-shadow .3s;scrollbar-width:thin;scrollbar-color:rgba(132,204,22,.45) transparent}
-   .osb .osb-logo{display:flex;align-items:center;gap:10px;color:#16240d;font-weight:800;font-size:20px;padding:4px 8px}
+   .osb .osb-logo{display:flex;align-items:center;min-height:44px;gap:10px;color:#16240d;font-weight:800;font-size:20px;padding:4px 8px}
    .osb .osb-logo img{width:34px;height:34px;border-radius:9px;flex:none}
    .osb-badge-owner{margin:14px 2px 4px;padding:12px 14px;border-radius:18px;background:linear-gradient(135deg,#ede9fe,#f5f3ff);
     border:1px solid #c4b5fd;box-shadow:inset 0 1px 0 #fff,0 8px 20px rgba(124,58,237,.14)}
@@ -143,9 +143,9 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    .osb.osb-collapsed .osb-count-alert{display:block;position:absolute;top:6px;right:10px;width:9px;height:9px;padding:0;margin:0;font-size:0;border-radius:50%}
    .osb-foot{margin-top:22px;padding-top:16px;border-top:1px solid rgba(190,242,100,.6);display:grid;gap:3px}
    .osb-toggle{width:100%;margin-top:12px;background:rgba(255,255,255,.78);color:#3f6212;border:1px solid rgba(190,242,100,.85);
-    border-radius:999px;padding:9px;cursor:pointer;font-weight:600}
+    border-radius:999px;padding:9px;min-height:44px;cursor:pointer;font-weight:600}
    .osb-toggle:hover{background:#ecfccb;color:#16240d}
-   .osb .osb-foot>button:not(.osb-toggle){width:100%;display:flex;align-items:center;justify-content:flex-start;gap:11px;
+   .osb .osb-foot>button:not(.osb-toggle){width:100%;min-height:44px;display:flex;align-items:center;justify-content:flex-start;gap:11px;
     padding:10px 13px;border-radius:999px;background:transparent;color:#33431f;font-weight:550;font-size:14.5px;
     border:1px solid transparent;cursor:pointer;white-space:nowrap;overflow:hidden;
     transition:background .18s,color .18s,transform .18s,box-shadow .18s}
@@ -222,7 +222,8 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
    </nav>
   </div>)}
   <div className="osb-foot">
-   <Link href="/" title={collapsed?'View site':undefined}><Icon name="globe" size={18}/><span className="osb-label">View site</span></Link>
+   {/* No second "View site" door: the logo above already opens "/"
+       (mobile More sheet keeps its own, logo is hidden there). */}
    <LogoutButton/>
    <button type="button" className="osb-toggle" onClick={toggle} aria-expanded={!collapsed}
      aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} title="Toggle sidebar ( [ )">{collapsed?'›':'‹ Collapse'}</button>

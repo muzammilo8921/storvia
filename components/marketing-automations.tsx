@@ -7,6 +7,8 @@ import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import { useRouter } from 'next/navigation';
 import { FLOW_DEFS, type MarketingConfig, type FlowKey } from '@/lib/marketing-shared';
 import { useConfirm } from './modal-drawer';
+import { SaveStatus } from './save-status';
+import { useUnsavedGuard } from './use-unsaved-guard';
 
 export function MarketingAutomations({ slug, initial }: { slug: string; initial: MarketingConfig }) {
   const router = useRouter(); const confirm = useConfirm();
@@ -17,6 +19,8 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
   const [password, setPassword] = useState('');
   const [snap, setSnap] = useState(() => JSON.stringify(initial));
   const dirty = JSON.stringify(cfg) !== snap;
+  // Flow edits + typed password used to vanish on any sidebar click.
+  useUnsavedGuard(dirty || !!password, 'automation changes');
   const set = (key: FlowKey, patch: Partial<MarketingConfig[FlowKey]>) =>
     setCfg(c => ({ ...c, [key]: { ...c[key], ...patch } }));
 
@@ -33,19 +37,21 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
     finally { setBusy(''); }
   }
 
-  const problem = FLOW_DEFS.map(def => { const f = cfg[def.key]; if (!f.enabled) return '';
+  // Per-flow problem, shown inside that flow — one line at the top of the
+  // card left the seller hunting which of four flows was wrong.
+  const problemFor = (def: (typeof FLOW_DEFS)[number]) => { const f = cfg[def.key]; if (!f.enabled) return '';
     const dv = def.key === 'winback' ? f.delayHours / 24 : f.delayHours;
     if (def.key !== 'welcome' && !(dv >= def.minDelay && dv <= def.maxDelay))
-      return `${def.label}: ${def.delayLabel.toLowerCase()} must be between ${def.minDelay} and ${def.maxDelay}.`;
+      return `${def.delayLabel} must be between ${def.minDelay} and ${def.maxDelay}.`;
     if ((def.key === 'winback' || def.key === 'postPurchase') && (!f.subject.trim() || !f.body.trim()))
-      return `${def.label}: subject and message cannot be blank — customers would get an empty email.`;
-    return ''; }).find(Boolean) || '';
+      return 'Subject and message cannot be blank — customers would get an empty email.';
+    return ''; };
+  const problem = FLOW_DEFS.map(problemFor).find(Boolean) || '';
   return <section className="card" style={{ marginTop: 20 }} aria-label="Automations">
     <h3 style={{ marginTop: 0 }}>Automations</h3>
     <p className="muted">Flows run on a daily sweep (and when you tap Run now). One marketing email per person per day, unsubscribed people are never emailed.</p>
     {msg && <div className="success" role="status">{msg}</div>}
     {err && <div className="error" role="alert">{err}</div>}
-    {problem && <p role="alert" style={{color:'#b91c1c',fontWeight:650}}>{problem}</p>}
     {FLOW_DEFS.map(def => {
       const f = cfg[def.key];
       const isDays = def.key === 'winback';
@@ -73,6 +79,7 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
             onChange={e => set(def.key, { body: e.target.value })} />
           <p className="muted" style={{ fontSize: 12 }}>{'Variables: {{customer_name}}, {{store_name}}'}{def.key === 'postPurchase' ? ', {{order_number}}' : ''}</p>
         </>}
+        {problemFor(def) && <p role="alert" style={{color:'#b91c1c',fontWeight:650,margin:'8px 0 0'}}>{problemFor(def)}</p>}
       </div>;
     })}
     <label htmlFor="flow-password" style={{ display: 'block', marginTop: 14 }}>
@@ -85,8 +92,8 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
         title={!password ? 'Enter your password above first' : !dirty ? 'Nothing to save' : undefined}
         onClick={async () => {
         const d = await post({ action: 'save', automations: cfg, password }, 'save');
-        if (d) { setCfg(d.automations); setSnap(JSON.stringify(d.automations)); setPassword(''); setMsg('Automations saved.'); router.refresh(); }
-      }}>{busy === 'save' ? 'Saving…' : dirty ? 'Save automations' : 'Saved ✓'}</button>
+        if (d) { setCfg(d.automations); setSnap(JSON.stringify(d.automations)); setPassword(''); setMsg('Flows are live on the daily sweep.'); router.refresh(); }
+      }}>{busy === 'save' ? 'Saving…' : 'Save automations'}</button>
       <button className="btn secondary" style={{minHeight:48}} disabled={!!busy || dirty || !password || !!problem}
         title={dirty ? 'Save first — Run uses your saved settings' : !password ? 'Enter your password above first' : undefined}
         onClick={async () => {
@@ -95,8 +102,9 @@ export function MarketingAutomations({ slug, initial }: { slug: string; initial:
         if (d) { const r = d.result; const total = (r.abandoned||0) + (r.winback||0) + (r.postPurchase||0);
           setMsg(total ? `Sent ${total} email${total===1?'':'s'}: ${r.abandoned} abandoned-cart, ${r.winback} win-back, ${r.postPurchase} thank-you.` : 'Ran just now — nobody was due an email, so nothing was sent.'); }
       }}>{busy === 'run' ? 'Running…' : 'Run flows now'}</button>
-      <span role="status" style={{alignSelf:'center',fontSize:13.5,fontWeight:650}}>
-        {problem ? 'Fix the flow above first' : dirty ? '● Unsaved changes — save before running' : !password ? 'Enter your password to save or run' : '✓ Saved'}</span>
+      <SaveStatus dirty={dirty} busy={busy === 'save'}
+        dirtyLabel={problem ? 'Fix the marked flow first' : 'Unsaved changes — save before running'} />
+      {!dirty && !password && <span role="status" style={{alignSelf:'center',fontSize:13.5,fontWeight:650}}>Enter your password to run</span>}
     </div>
   </section>;
 }

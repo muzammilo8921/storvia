@@ -12,7 +12,12 @@ export function WishlistButton({slug,product}:{slug:string;product:any}){
   f();window.addEventListener('storvia-wishlist',f);
   return()=>window.removeEventListener('storvia-wishlist',f)},[slug,product.id]);
  return <button type="button" className="btn secondary" style={{minHeight:52}} aria-pressed={on} onClick={()=>{
-  const r=toggleWishItem(getWishlist(slug) as any,product);
+  // dec28-next25: digital/membership/preorder variants are purchasable
+  // at stock 0 — savedPrice must not fall back to base for them.
+  const virtual=['digital','membership'].includes(product.kind)
+   ||(!!product.preorderReleaseAt&&new Date(product.preorderReleaseAt)>new Date());
+  const vs=(product.variants||[]).filter((v:any)=>v.active!==false&&(virtual||v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow')));
+  const r=toggleWishItem(getWishlist(slug) as any,{...product,price:vs.length?Math.min(...vs.map((v:any)=>v.price)):product.price});
   localStorage.setItem(wishKey(slug),JSON.stringify(r.list));
   window.dispatchEvent(new Event('storvia-wishlist'));setOn(r.on);
  }}>{on?'♥ Wishlist mein saved hai':'♡ Wishlist mein dalein'}</button>

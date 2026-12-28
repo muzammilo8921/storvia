@@ -18,14 +18,21 @@ async function POSTHandler(req:Request){const o=await requireOwner();if(!o)retur
  try{
   let result:any;
   if(job==='webhooks'){const {retryDueWebhooks}=await import('@/lib/webhooks-out');result=await retryDueWebhooks(50);}
-  else if(job==='marketing'){const {runMarketingFlows}=await import('@/lib/marketing');const {processDueCampaigns}=await import('@/lib/newsletter-campaigns');result={flows:await runMarketingFlows(),ownerCampaigns:await processDueCampaigns('owner').catch((e:any)=>({error:String(e?.message||e)}))};}
+  else if(job==='marketing'){const {runMarketingFlows}=await import('@/lib/marketing');const {processDueCampaigns}=await import('@/lib/newsletter-campaigns');let campaignFailed=false;const ownerCampaigns=await processDueCampaigns('owner').catch((e:any)=>{campaignFailed=true;console.error('[owner/cron] campaigns failed:',e?.code||'',e instanceof Error?e.message:e);return 0});result={flows:await runMarketingFlows(),ownerCampaigns,campaignFailed};}
   else if(job==='abandoned-cart'){const {sendDueRecoveryEmails}=await import('@/lib/abandoned-cart');result=await sendDueRecoveryEmails({});}
   else if(job==='subscriptions'){const {runProductTypeSweeps}=await import('@/lib/product-types-server');const {siteUrl}=await import('@/lib/site-url');result=await runProductTypeSweeps(100,siteUrl());}
   else if(job==='payment-reservations'){const {releaseExpiredReservations}=await import('@/lib/payment-reservation');let released=0;for(let i=0;i<10;i++){const n=await releaseExpiredReservations({limit:100});released+=n;if(n<100)break;}result={released};}
   else if(job==='email-outbox'){const {drainEmailOutbox}=await import('@/lib/email-outbox');result=await drainEmailOutbox(100);}
   else return NextResponse.json({error:'This job runs on schedule only.'},{status:400});
-  await recordCron(job,'ok',result,'owner');
-  return NextResponse.json({ok:true,result,jobs:await cronStatuses()});
- }catch(e:any){await recordCron(job,'failed',{error:String(e?.message||e)},'owner');return NextResponse.json({error:String(e?.message||'Job failed.')},{status:502});}
+  // Same honesty as the cron routes: a job result carrying failures
+  // (abandoned failed, outbox dead, webhook list/prune, sweep failed)
+  // must not record ok just because the owner pressed the button.
+  const partial=!!(result?.campaignFailed||result?.listFailed||result?.pruneFailed
+   ||(result?.failed||0)>0||(result?.dead||0)>0||(typeof result?.pending==='number'&&result.pending<0));
+  await recordCron(job,partial?'partial':'ok',result,'owner');
+  return NextResponse.json({ok:!partial,result,jobs:await cronStatuses()},{status:partial?502:200});
+ }catch(e:any){console.error('[owner/cron] job failed:',job,e?.code||'',e instanceof Error?e.message:e);
+  await recordCron(job,'failed',{error:'Job failed. See server logs.'},'owner');
+  return NextResponse.json({error:'Job failed. See server logs.'},{status:502});}
 }
 export const GET=jsonRoute(GETHandler);export const POST=jsonRoute(POSTHandler);

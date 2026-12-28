@@ -22,14 +22,16 @@ async function handle(req: Request) {
   // honestly (ok:false + 500 so the scheduler retries) — the old code
   // returned {ok:true} when campaigns failed, and a flows throw meant
   // due campaigns never ran at all. Both halves are idempotent.
-  let flows:any=null, flowError='';
+  let flows:any=null, flowError=false;
   try { flows = await runMarketingFlows(); }
-  catch (e:any) { flowError=String(e?.message||e); }
-  let campaignError='';const ownerCampaigns = await processDueCampaigns('cron').catch((e:any) => {campaignError=String(e?.message||e);return 0;});
-  const failed=!!(flowError||campaignError);
+  catch (e:any) { flowError=true;console.error('[cron/marketing] flows failed:',e?.code||'',e instanceof Error?e.message:e); }
+  let campaignError=false;const ownerCampaigns = await processDueCampaigns('cron')
+   .catch((e:any) => {campaignError=true;console.error('[cron/marketing] campaigns failed:',e?.code||'',e instanceof Error?e.message:e);return 0;});
+  const failed=flowError||campaignError;
   await recordCron('marketing',failed?'partial':'ok',{flows,ownerCampaigns,flowError,campaignError});
   return NextResponse.json({ ok: !failed, flows, ownerCampaigns,
-    ...(flowError?{flowError}:{}), ...(campaignError?{campaignError}:{}) },
+    ...(flowError?{flowError:'Marketing flows failed. See server logs.'}:{}),
+    ...(campaignError?{campaignError:'Owner campaigns failed. See server logs.'}:{}) },
     { status: failed?500:200, headers:{'Cache-Control':'no-store'} });
 }
 

@@ -22,8 +22,11 @@ export function FaqTools({ rootId }: { rootId: string }) {
       // match answers that never contain that exact phrase. Stopwords
       // dropped and a trailing s stemmed, like support search:
       // "prices" / "how do I pay" must not return zero questions.
-      const stop = new Set(['how', 'do', 'does', 'i', 'my', 'the', 'a', 'an', 'to', 'can', 'is', 'what', 'why', 'me', 'for', 'on', 'in', 'of']);
-      const words = q.split(/[^a-z0-9]+/).filter(w => w.length > 1 && !stop.has(w))
+      const stop = new Set(['how', 'do', 'does', 'i', 'my', 'the', 'a', 'an', 'to', 'can', 'is', 'what', 'why', 'me', 'for', 'on', 'in', 'of',
+        // Roman Urdu glue words: "band karna hai" / "sasta wala plan" must match on the content word.
+        'hai', 'ho', 'gaya', 'gayi', 'karna', 'karo', 'kar', 'ki', 'ka', 'ke', 'ko', 'se', 'mein', 'par', 'bhi', 'wala', 'wali']);
+      // Urdu script (قیمت) is a word, not punctuation.
+      const words = q.split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1 && !stop.has(w))
         .map(w => w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
       const cat = select?.value ?? 'All';
       // dec27-next17: natural queries ("code not received") matched no

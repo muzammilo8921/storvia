@@ -25,17 +25,21 @@ async function POSTHandler(req:Request){
     if(text.length>8192){await reader.cancel().catch(()=>{});return new NextResponse(null,{status:204});}}}
   const body=JSON.parse(text||'{}');
   // report-uri: {csp-report:{...}}; report-to: [{type,body:{...}}]
-  const r=Array.isArray(body)
-   ?(body.find((x:any)=>x?.type==='csp-violation')?.body||{})
-   :(body['csp-report']||body);
+  const reports=Array.isArray(body)?body.filter((x:any)=>x?.type==='csp-violation'):[];
+  const r=Array.isArray(body)?(reports[0]?.body||{}):(body['csp-report']||body);
   const directive=String(r['violated-directive']||r.effectiveDirective||'unknown')
    .replace(/[^a-z0-9-]/gi,'').slice(0,80)||'unknown';
   let blocked='unknown';
-  try{blocked=new URL(String(r['blocked-uri']||r.blockedURL||'')).origin}catch{/* never log raw: may carry tokens */}
+  try{const u=new URL(String(r['blocked-uri']||r.blockedURL||''));
+   // data:/blob:/javascript: origins serialise as "null" — log the
+   // scheme only, never the raw value (may carry tokens/payload).
+   blocked=u.origin&&u.origin!=='null'?u.origin:`${u.protocol.replace(/:$/,'')}:`;
+  }catch{/* never log raw: may carry tokens */}
   // directive= prefix: bare `${directive} …` let an unauthenticated caller
   // set directive=<victim-slug> and inject a row into that seller's
   // activity log (legacy scope matches detail starting '<slug> ').
-  await logActivity('csp','csp.violation',`directive=${directive} blocked=${blocked}`);
+  await logActivity('csp','csp.violation',
+   `directive=${directive} blocked=${blocked}${reports.length>1?` extra=${reports.length-1}`:''}`);
  }catch{/* malformed report: drop silently */}
  return new NextResponse(null,{status:204});
 }

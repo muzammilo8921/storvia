@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {humanError} from '@/lib/human-status';
 import CustomSelect from './custom-select';
 import {useConfirm} from './modal-drawer';
+import {SaveStatus} from './save-status';
+import {useUnsavedGuard} from './use-unsaved-guard';
 import {NETWORK_ERROR} from '@/lib/human-status';
 
 /** Merchant loyalty admin: liability, tiers, rules, manual adjust, ledger.
@@ -22,6 +24,10 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
     } catch { setLoadErr(NETWORK_ERROR('Loading loyalty points')); }
   }, [slug]);
   useEffect(() => { load(); }, [load]);
+  const cfgDirty0 = !!cfg && cfgSnap !== '' && JSON.stringify(cfg) !== cfgSnap;
+  // Rule edits + a half-typed points adjustment used to vanish on any
+  // sidebar click (no guard at all on this panel).
+  useUnsavedGuard(cfgDirty0 || !!(adjust.customerId || adjust.delta || adjust.reason), 'loyalty changes');
   if (!data) return loadErr ? <section className="card" style={{ marginTop: 24 }} aria-label="Loyalty points">
     <h2 style={{ marginTop: 0 }}>Loyalty points</h2>
     <div className="error" role="alert">{loadErr}</div>
@@ -39,16 +45,22 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
     } catch { setErr(NETWORK_ERROR('Loyalty update') + ' No points were changed.'); return false; }
     finally { setBusy(false); }
   }
-  const num = (k: string, label: string) => (
+  const cfgDirty = cfgDirty0;
+  // Error belongs under its own field, not in one line under the grid
+  // where five numbers make the culprit a guessing game.
+  const cfgBad: { k: string; msg: string } | null = !cfg ? null :
+    !(Number(cfg.earnPer) >= 1) ? { k: 'earnPer', msg: 'Must be at least 1 — blank or 0 would give points away.' } :
+    !(Number(cfg.pointValue) >= 0.01) ? { k: 'pointValue', msg: 'Must be more than 0, or points are worth nothing at checkout.' } :
+    !(Number(cfg.minRedeem) >= 1) ? { k: 'minRedeem', msg: 'Must be at least 1.' } :
+    !(Number(cfg.maxRedeemPercent) >= 1 && Number(cfg.maxRedeemPercent) <= 100) ? { k: 'maxRedeemPercent', msg: 'Must be between 1 and 100.' } :
+    !(Number(cfg.reviewPoints) >= 0) ? { k: 'reviewPoints', msg: 'Cannot be blank or below 0 (0 = off).' } : null;
+  const cfgProblem = cfgBad?.msg || '';
+  const num = (k: string, label: string) => (<>
     <input className="input" aria-label={label} type="number" step="any" min={0}
-      value={cfg?.[k] ?? ''} style={{minHeight:48,fontSize:16}} onChange={e => setCfg({ ...cfg, [k]: e.target.value === '' ? '' : Number(e.target.value) })} />);
-  const cfgDirty = !!cfg && cfgSnap !== '' && JSON.stringify(cfg) !== cfgSnap;
-  const cfgProblem = !cfg ? '' :
-    !(Number(cfg.earnPer) >= 1) ? 'Spend to earn 1 point must be at least 1 — blank or 0 would give points away.' :
-    !(Number(cfg.pointValue) >= 0.01) ? 'Value of 1 point must be more than 0, or points are worth nothing at checkout.' :
-    !(Number(cfg.minRedeem) >= 1) ? 'Minimum points to redeem must be at least 1.' :
-    !(Number(cfg.maxRedeemPercent) >= 1 && Number(cfg.maxRedeemPercent) <= 100) ? 'Max % of order payable in points must be between 1 and 100.' :
-    !(Number(cfg.reviewPoints) >= 0) ? 'Points for a verified review cannot be blank or below 0 (0 = off).' : '';
+      aria-invalid={cfgBad?.k === k || undefined} aria-describedby={cfgBad?.k === k ? `loy-err-${k}` : undefined}
+      value={cfg?.[k] ?? ''} style={{minHeight:48,fontSize:16}} onChange={e => setCfg({ ...cfg, [k]: e.target.value === '' ? '' : Number(e.target.value) })} />
+    {cfgBad?.k === k && <p id={`loy-err-${k}`} role="alert" style={{color:'#b91c1c',fontWeight:650,margin:'6px 0 0',fontSize:13.5}}>{cfgBad.msg}</p>}
+  </>);
   return (
     <section className="card" style={{ marginTop: 24 }} aria-label="Loyalty points">
       <h2 style={{ marginTop: 0 }}>Loyalty points</h2>
@@ -67,12 +79,11 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
         <div><label>Max % of order payable in points</label>{num('maxRedeemPercent','Max percent of order payable in points')}</div>
         <div><label>Points for a verified review (0 = off)</label>{num('reviewPoints','Points for a verified review')}</div>
       </div>
-      {cfgProblem && <p role="alert" style={{color:'#b91c1c',fontWeight:650,margin:'10px 0 0'}}>{cfgProblem}</p>}
       <div className="row" style={{gap:10,marginTop:12,alignItems:'center',flexWrap:'wrap'}}>
       <button className="btn" style={{ minHeight: 48 }} disabled={busy || !cfgDirty || !!cfgProblem}
-        onClick={() => post({ action: 'config', config: cfg }, 'Loyalty rules saved.')}>
-        {cfgDirty ? 'Save rules' : 'Saved ✓'}</button>
-      <span role="status" style={{fontSize:13.5,fontWeight:650}}>{cfgProblem ? 'Fix the rule above first' : cfgDirty ? '● Unsaved rule changes' : '✓ Saved'}</span>
+        onClick={() => post({ action: 'config', config: cfg }, 'Rules are live for new orders.')}>
+        {busy ? 'Saving…' : 'Save rules'}</button>
+      <SaveStatus dirty={cfgDirty} busy={busy} dirtyLabel={cfgProblem ? 'Fix the marked rule first' : 'Unsaved rule changes'} />
       </div>
       {data.top?.length > 0 && <>
         <h3>Top balances</h3>
@@ -102,6 +113,8 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
             if (await post({ customerId: adjust.customerId, delta, reason: adjust.reason }, 'Points adjusted.')) setAdjust({ customerId: '', delta: '', reason: '' });
           }}>
           Adjust points</button>
+        {!busy && (!adjust.customerId || !Number(adjust.delta)) &&
+          <span role="status" style={{marginLeft:10,fontSize:13.5,fontWeight:650}}>{!adjust.customerId ? 'Choose a customer first' : 'Enter points to give (+) or take back (−)'}</span>}
       </>}
       {data.ledger?.length > 0 && <>
         <h3>Recent points activity</h3>

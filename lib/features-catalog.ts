@@ -154,15 +154,15 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     'Edit announcement bar','Add a homepage section','Remove a homepage section',
     'Reorder homepage sections','Edit product section','Edit collection section',
     'Edit newsletter section','Add custom section','Save a section for reuse',
-    'Restore a theme snapshot','Take a theme snapshot','Duplicate a theme',
+    'Restore a theme snapshot','Undo a theme edit','Duplicate a theme',
     'Import a theme','Export theme settings','Set store colours','Set store fonts',
     ['Edit header','header-footer'],['Edit footer','header-footer'],
     ['Upload store logo','settings'],['Edit navigation menu','menus'],
     'Edit featured collection section','Edit testimonials section','Edit FAQ section',
     'Edit countdown section','Edit gallery section','Edit video section',
-    'Edit rich-text section','Edit banner section','Set free-shipping bar',
+    'Edit rich-text section','Edit banner section','Delete a theme draft',
     'Preview storefront on mobile','Get theme preview link','See live theme name',
-    'Reset theme to default','Edit section heading','Edit section button text',
+    'Rename a theme draft','Edit section heading','Edit section button text',
     'Hide a section without deleting']},
   {id:'content',label:'Content & Blog',icon:'📝',audience:'seller',route:'content',items:[
     ['Add a page','pages'],['Edit page content','pages'],['Set page slug','pages'],
@@ -347,9 +347,15 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     ['Reset a user password','/owner/users'],['See user store count','/owner/users'],
     'Approve a store','Flag a store for review','See deleted stores','Restore a store']},
   {id:'owner-billing',label:'Billing & Plans',icon:'💰',audience:'owner',route:'/owner/billing',items:[
-    ['See all plans','/owner/plans'],['Edit Growth plan price','/owner/plans'],
-    ['Edit Pro plan price','/owner/plans'],['Set plan features','/owner/plans'],
-    ['Assign a plan to a store','/owner/plans'],'Set trial period length',
+    /* next25 truth pass: Growth/Pro price+features are fixed in
+       lib/plan-catalogue.ts (identical features, no limits, no
+       hide/show, trial/free-month not owner-editable) — the Plans
+       page itself says there is no edit form, so "Edit/Set/Hide a
+       plan" entries named controls that exist nowhere. Replaced
+       1-for-1 with real outcomes so 40/1000 stays. */
+    ['See all plans','/owner/plans'],['See Growth plan price','/owner/plans'],
+    ['See Pro plan price','/owner/plans'],['See identical plan features','/owner/plans'],
+    ['Assign a plan to a store','/owner/plans'],['See free-first-month terms','/owner/plans'],
     'See subscriptions','See subscription payments','See failed subscription payments','See invoices',
     'Download an invoice',['Connect Stripe billing','/owner/settings?tab=payments'],
     ['See Stripe connection status','/owner/settings?tab=payments'],
@@ -357,10 +363,11 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     'Refund a subscription','Cancel a subscription','Extend a trial','End a trial early',
     'See stores expiring soon','See plan mix','See upgrades','See downgrades',
     'See churned stores','Export billing records','Search invoices','Filter by plan',
-    'See trial conversions','Set free-first-month offer','See unpaid invoices',
+    'See trial conversions','See pending plan payments','See unpaid invoices',
     'Retry a failed payment','See billing email per store','Change a store plan',
     'See next billing dates','See total collected','See refunds issued',
-    'Set plan limits','Hide a plan','Show a plan']},
+    'Verify a pending plan payment','Reject a pending plan payment',
+    'See billing audit log']},
   {id:'owner-content',label:'Content & Campaigns',icon:'📣',audience:'owner',route:'/owner/blog',items:[
     'Write platform blog post','Edit platform blog post','Publish platform blog post',
     'Unpublish platform blog post','See all platform posts','Set blog post slug',
@@ -408,11 +415,26 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     ['Remove an app from catalogue','/owner/apps'],
     ['Connect Stripe for subscriptions','/owner/settings?tab=payments'],
     'Set platform name','Set platform support email','See mail configured status',
-    'See connected providers count','Review security alerts','See failed OTP attempts',
-    'Set OTP expiry','Set login rate limit','See rate-limit hits','Block an abusive IP',
-    'Unblock an IP','See webhook events','Retry a webhook','See system status',
-    'Run data integrity check','See backup status','Export platform data',
-    'Set announcement banner','See platform version','Review suspended accounts']},
+    /* next24 truth pass: the old tail (security alerts, OTP expiry,
+       rate limits, IP block, webhooks, integrity/backup/version)
+       named controls that do not exist anywhere in the owner panel.
+       Replaced 1-for-1 with real owner outcomes (cron, integrations,
+       password, previews) so the 40/1000 count stays honest. */
+    ['See scheduled jobs','/owner/settings?tab=cron'],
+    ['Run a scheduled job now','/owner/settings?tab=cron'],
+    ['See scheduled job last run','/owner/settings?tab=cron'],
+    ['See integration status','/owner/settings?tab=integrations'],
+    ['Connect Vercel domains','/owner/settings?tab=integrations'],
+    ['Connect image storage','/owner/settings?tab=integrations'],
+    ['Set site URL','/owner/settings?tab=integrations'],
+    ['Set platform domain','/owner/settings?tab=integrations'],
+    ['Turn store subdomains on/off','/owner/settings?tab=integrations'],
+    ['Change my owner password','/owner/settings?tab=password'],
+    ['Save Stripe keys','/owner/settings?tab=payments'],
+    ['See owner verified status','/owner/settings?tab=owners'],
+    ['See primary owner','/owner/settings?tab=owners'],
+    'Preview announcement bar','Preview maintenance message',
+    'Set announcement banner','See signups open status']},
 ];
 
 export const FEATURES: Feature[] = FEATURE_CATEGORIES.flatMap(cat =>

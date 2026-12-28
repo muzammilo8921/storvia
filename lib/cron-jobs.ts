@@ -15,7 +15,10 @@ export async function recordCron(id:string,status:string,result:unknown,trigger=
  await prisma.platformSetting.upsert({where:{key:`cron:last:${id}`},create:{key:`cron:last:${id}`,value},update:{value}}).catch(()=>{});
 }
 export async function cronStatuses(){
- const rows=await prisma.platformSetting.findMany({where:{key:{startsWith:'cron:last:'}}}).catch(()=>[] as any[]);
+ // DB failure is UNKNOWN, not "never ran".
+ let unknown=false;
+ const rows=await prisma.platformSetting.findMany({where:{key:{startsWith:'cron:last:'}}})
+  .catch((e:any)=>{unknown=true;console.error('[cron] status read failed:',e?.code||'',e instanceof Error?e.message:e);return[] as any[]});
  const by=Object.fromEntries(rows.map((r:any)=>[r.key.replace('cron:last:',''),r.value]));
- return CRON_JOBS.map(j=>{let last=null;try{last=by[j.id]?JSON.parse(by[j.id]):null}catch{}return{...j,last,secretConfigured:(process.env.CRON_SECRET||'').length>=16&&!isUnusableSecretValue('CRON_SECRET',process.env.CRON_SECRET)};});
+ return CRON_JOBS.map(j=>{let last=null;try{last=by[j.id]?JSON.parse(by[j.id]):null}catch{}return{...j,last,lastUnknown:unknown,secretConfigured:(process.env.CRON_SECRET||'').length>=16&&!isUnusableSecretValue('CRON_SECRET',process.env.CRON_SECRET)};});
 }

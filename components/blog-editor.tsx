@@ -3,6 +3,7 @@ import {useMemo,useRef,useState} from 'react';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
 import {SaveStatus} from './save-status';
+import {useUnsavedGuard} from './use-unsaved-guard';
 const B44={minHeight:44} as const;
 import {useRouter} from 'next/navigation';
 import {renderBlogBody,autoExcerpt,readingMinutes,postDate} from '@/lib/blog';
@@ -35,7 +36,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
  const [authorName,setAuthorName]=useState('');const [tags,setTags]=useState('');
  const [seo,setSeo]=useState<SeoValue>(emptySeo);
  const [pub,setPub]=useState<PublishValue>({published:true,publishAt:''});
- const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const [err,setErr]=useState('');const [titleErr,setTitleErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  const [selected,setSelected]=useState<Set<string>>(new Set());
  const taRef=useRef<HTMLTextAreaElement>(null);
  const filtered=useMemo(()=>posts.filter(p=>
@@ -43,6 +44,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   (p.title+' '+p.slug+' '+(p.tags||'')).toLowerCase().includes(query.toLowerCase())),[posts,query,filter]);
  const words=body.trim()?body.trim().split(/\s+/).length:0;
  const dirty=open&&(!editing?!!(title||body||excerpt||image||imageAlt||authorName||tags||seo.slug||seo.seoTitle||seo.seoDescription||seo.ogImage||seo.noindex||!pub.published||pub.publishAt):editing.title!==title||editing.body!==body||editing.excerpt!==excerpt||editing.image!==image||(editing.imageAlt||'')!==imageAlt||(editing.authorName||'')!==authorName||(editing.tags||'')!==tags||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
+ useUnsavedGuard(dirty,'blog post edits');
  async function discardGuard(){
   return !dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this post have not been saved yet. Discarding loses them — the saved post stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true});
  }
@@ -55,7 +57,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   setSeo(post?{slug:post.slug,seoTitle:post.seoTitle||'',seoDescription:post.seoDescription||'',
    ogImage:post.ogImage||'',noindex:!!post.noindex}:emptySeo);
   setPub({published:post?post.published:true,publishAt:toLocalInput(post?.publishAt)});
-  setErr('');setMsg('');setOpen(true);
+  setErr('');setTitleErr('');setMsg('');setOpen(true);
  }
  function applyTool(tool:typeof TOOLS[number]){
   const ta=taRef.current;if(!ta)return;
@@ -77,8 +79,8 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   requestAnimationFrame(()=>{ta.focus();ta.setSelectionRange(selStart,selEnd)});
  }
  async function save(){
-  if(!title.trim()){setErr('Give the post a title.');return}
-  setBusy(true);setErr('');
+  if(!title.trim()){setTitleErr('Give the post a title — shoppers see it as the headline.');document.getElementById('post-title')?.focus();return}
+  setBusy(true);setErr('');setTitleErr('');
   const payload={title:title.trim(),excerpt,body,image,imageAlt,authorName,tags,
    published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo};
   let r:Response;try{r=await fetch(editing?`/api/dashboard/${slug}/posts/${editing.id}`:`/api/dashboard/${slug}/posts`,
@@ -165,12 +167,11 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   </div>}
   {open&&<div className="card" style={{marginBottom:20}}>
    <div className="row between" style={{flexWrap:'wrap',gap:8}}>
-    <h3 style={{margin:0,display:'inline-flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>{editing?'Edit post':'New post'}<SaveStatus busy={busy} dirty={dirty}/></h3>
-    {editing&&<a className="btn secondary small" style={B44} href={`/s/${slug}/blog/${editing.slug}`} target="_blank" rel="noreferrer" title={statusOf(editing)==='Live'?'':'Not live yet — customers cannot open this link'}>{statusOf(editing)==='Live'?'View on store ↗':'View '+statusOf(editing).toLowerCase()+' ↗'}</a>}
+    <h3 style={{margin:0,display:'inline-flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>{editing?'Edit post':'New post'}{(editing||dirty)&&<SaveStatus busy={busy} dirty={dirty}/>}</h3>
    </div>
-   {err&&<div className="error" role="alert" style={{marginTop:12}}>{err}</div>}
    <label htmlFor="post-title" style={{display:'block',marginTop:14}}>Title</label>
-   <input id="post-title" className="input" value={title} maxLength={200} placeholder="Post title" onChange={e=>setTitle(e.target.value)}/>
+   <input id="post-title" className="input" value={title} maxLength={200} placeholder="Post title" aria-invalid={!!titleErr} aria-describedby={titleErr?'post-title-err':undefined} onChange={e=>{setTitle(e.target.value);if(e.target.value.trim())setTitleErr('')}}/>
+   {titleErr&&<p id="post-title-err" role="alert" style={{color:'#b91c1c',fontWeight:700,margin:'6px 0 0',fontSize:13}}>{titleErr}</p>}
    <div className="form-grid" style={{marginTop:12}}>
     <div><label htmlFor="post-author">Author</label><input id="post-author" className="input" value={authorName} maxLength={80}
      placeholder="Blank = store name" onChange={e=>setAuthorName(e.target.value)}/></div>
@@ -206,6 +207,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    <PublishFields value={pub} onChange={setPub}/>
    <SeoFields value={seo} onChange={setSeo} fallbackTitle={title}
     fallbackDescription={autoExcerpt({excerpt,body},155)} urlPrefix={`/s/${slug}/blog/`}/>
+   {err&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
    <div className="row" style={{marginTop:16,gap:8}}>
     <button className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save post'}</button>
     <button className="btn secondary" style={B44} onClick={async()=>{if(await discardGuard()){setOpen(false);setEditing(null)}}}>Cancel</button>

@@ -234,10 +234,13 @@ export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: st
   // orders/mail/expiry in other tenants.
   const scope = storeId ? {storeId} : {};
   const now = new Date();
-  let renewed = 0, skippedStock = 0, released = 0, expiredMemberships = 0;
+  let renewed = 0, skippedStock = 0, released = 0, expiredMemberships = 0, failed = 0;
   const due = await db.customerSubscription.findMany({
     where: {...scope, status: {in: ['active', 'trialing']}, nextRenewalAt: {lte: now}},
-    orderBy: {nextRenewalAt: 'asc'}, take: limit}).catch(() => []);
+    orderBy: {nextRenewalAt: 'asc'}, take: limit})
+    // List failure is NOT "nothing due": cron recorded ok while
+    // renewals/preorders/memberships never ran (media-gc class).
+    .catch((e: any) => { failed++; console.error('[subscriptions] renewal list failed:', e?.code || '', e instanceof Error ? e.message : e); return []; });
   for (const sub of due) {
     if (sub.cancelAtPeriodEnd) {
       await db.customerSubscription.updateMany({where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt}, data: {status: 'cancelled'}});
@@ -323,7 +326,8 @@ export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: st
     }
   }
   const preorders = await db.preorderReservation.findMany({
-    where: {...scope, status: 'reserved', releaseAt: {lte: now}}, take: limit}).catch(() => []);
+    where: {...scope, status: 'reserved', releaseAt: {lte: now}}, take: limit})
+    .catch((e: any) => { failed++; console.error('[subscriptions] preorder list failed:', e?.code || '', e instanceof Error ? e.message : e); return []; });
   for (const r of preorders) {
     const store = await prisma.store.findUnique({where: {id: r.storeId}});
     const prod = await prisma.product.findFirst({where: {id: r.productId, storeId: r.storeId}});
@@ -339,7 +343,8 @@ export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: st
       store.id);
   }
   const exp = await db.membership.updateMany({
-    where: {...scope, status: 'active', endsAt: {lte: now}}, data: {status: 'expired'}}).catch(() => ({count: 0}));
+    where: {...scope, status: 'active', endsAt: {lte: now}}, data: {status: 'expired'}})
+    .catch((e: any) => { failed++; console.error('[subscriptions] membership expiry failed:', e?.code || '', e instanceof Error ? e.message : e); return {count: 0}; });
   expiredMemberships = exp.count || 0;
-  return {renewed, skippedStock, released, expiredMemberships};
+  return {renewed, skippedStock, released, expiredMemberships, failed};
 }

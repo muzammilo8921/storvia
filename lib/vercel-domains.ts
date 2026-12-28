@@ -14,13 +14,21 @@ export async function vercelDomainsConfigured():Promise<boolean>{
 }
 export const VERCEL_DOMAINS_HINT='Owner panel > Settings > Integrations mein Vercel token aur project ID save karein, phir verified domains aur SSL khud lag jayega. Tab tak domain Vercel project mein haath se add karein.';
 
-async function call(method:string,path:string,body?:unknown,timeoutMs=10_000):Promise<{status:number;data:any}>{
- const c=await platformIntegrations();
+async function call(method:string,path:string,body?:unknown,timeoutMs=10_000,
+ cfg?:Awaited<ReturnType<typeof platformIntegrations>>,deadline?:number):Promise<{status:number;data:any}>{
+ const c=cfg||await platformIntegrations();
  const team=c.vercelTeamId;
+ // Deadline-aware: config reads above count against the caller's total
+ // budget. The old Math.max(500,…) floor started a fresh >=500ms fetch
+ // even when the budget was already spent on DB reads, so a detach
+ // attempt could overshoot its fair share (and the domain-claim lock
+ // budget) by config+fetch+retry. Past the deadline: no fetch at all.
+ const budget=deadline?deadline-Date.now():timeoutMs;
+ if(budget<=0)throw Object.assign(new Error('detach budget exhausted'),{code:'BUDGET'});
  const r=await fetch(`${API}${path}${team?`${path.includes('?')?'&':'?'}teamId=${encodeURIComponent(team)}`:''}`,{
   method,
   headers:{authorization:`Bearer ${c.vercelToken}`,'content-type':'application/json'},
-  signal:AbortSignal.timeout(Math.max(500,Math.min(10_000,timeoutMs))),
+  signal:AbortSignal.timeout(Math.max(1,Math.min(10_000,budget))),
   ...(body!==undefined?{body:JSON.stringify(body)}:{}),
  });
  return{status:r.status,data:await r.json().catch(()=>null)};
@@ -74,18 +82,28 @@ export async function domainHostingStatus(domain:string):Promise<DomainAttachRes
 
 export type DetachResult={ok:boolean;detail:string;retryable?:boolean};
 export async function detachDomain(domain:string,timeoutMs=10_000):Promise<DetachResult>{
+ // One config read, counted against the deadline: the old path read
+ // config three times (configured? + call + project()) with no budget
+ // accounting, then fetched with a 500ms floor — total detach time
+ // was config×3 + fetch per attempt, past the shared total budget.
+ const deadline=Date.now()+timeoutMs;
+ const c=await platformIntegrations().catch(()=>null);
  // Unconfigured is not success: callers only surface !ok notes, so
  // ok:true here silently orphaned the host+cert on the project.
- if(!(await vercelDomainsConfigured()))return{ok:false,detail:'Hosting detach skipped (Vercel API not configured); remove the domain from the Vercel project by hand if it was added there.'};
+ if(!c?.vercelToken||!c.vercelProjectId)return{ok:false,detail:'Hosting detach skipped (Vercel API not configured); remove the domain from the Vercel project by hand if it was added there.'};
+ if(deadline-Date.now()<=0)
+  return{ok:false,retryable:true,detail:`Could not detach ${domain} from hosting (detach budget exhausted before the request). Remove it in the Vercel project settings.`};
  try{
-  const r=await call('DELETE',`/v9/projects/${await project()}/domains/${encodeURIComponent(domain)}`,undefined,timeoutMs);
+  const r=await call('DELETE',`/v9/projects/${encodeURIComponent(c.vercelProjectId)}/domains/${encodeURIComponent(domain)}`,undefined,timeoutMs,c,deadline);
   if(r.status===200||r.status===404)return{ok:true,detail:`${domain} detached from hosting.`};
   // Only transient failures earn a retry inside the caller's budget:
   // retrying a 4xx (bad project/token) just starved the twin host.
   return{ok:false,retryable:r.status===429||r.status>=500,
    detail:`Could not detach ${domain} from hosting (Vercel ${r.status}). Remove it in the Vercel project settings.`};
- }catch{
-  return{ok:false,retryable:true,detail:`Could not reach Vercel to detach ${domain}. Remove it in the Vercel project settings.`};
+ }catch(e:any){
+  return{ok:false,retryable:true,detail:e?.code==='BUDGET'
+   ?`Could not detach ${domain} from hosting (detach budget exhausted before the request). Remove it in the Vercel project settings.`
+   :`Could not reach Vercel to detach ${domain}. Remove it in the Vercel project settings.`};
  }
 }
 
@@ -95,7 +113,10 @@ export async function detachDomain(domain:string,timeoutMs=10_000):Promise<Detac
  *  and the www/apex twin was never even attempted. Retryable failures
  *  retry with short backoff only while that host's share remains;
  *  a budget-skipped host is a note, never success. */
-export async function detachDomainHosts(hosts:string[],totalMs=15_000):Promise<string[]>{
+export async function detachDomainHosts(rawHosts:string[],totalMs=15_000):Promise<string[]>{
+ // Case/space-insensitive dedupe: 'Example.com' + 'example.com' each
+ // burned a fair share of the total budget on the same host.
+ const hosts=[...new Set(rawHosts.map(h=>String(h||'').trim().toLowerCase()).filter(Boolean))];
  const notes:string[]=[];const deadline=Date.now()+totalMs;
  const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
  for(let i=0;i<hosts.length;i++){
@@ -103,16 +124,20 @@ export async function detachDomainHosts(hosts:string[],totalMs=15_000):Promise<s
   const share=Math.floor((deadline-Date.now())/(hosts.length-i));
   const hostDeadline=Date.now()+share;
   let r:DetachResult={ok:false,detail:`Could not detach ${host} from hosting. Remove it in the Vercel project settings.`};
+  let attempts=0;
   for(let attempt=0;attempt<3&&!r.ok;attempt++){
    const left=hostDeadline-Date.now();
    if(left<1_000)break;
    if(attempt)await sleep(Math.min(300*attempt,Math.max(0,left-1_000)));
    const left2=hostDeadline-Date.now();
    if(left2<500)break;
+   attempts++;
    r=await detachDomain(host,left2).catch(()=>({ok:false,retryable:true,detail:r.detail}));
    if(!r.retryable)break;
   }
-  if(!r.ok)notes.push(r.detail);
+  // Exact total in the note: attempts made (0 = budget-skipped, never
+  // attempted) inside the shared total budget, never a bare failure.
+  if(!r.ok)notes.push(`${r.detail} (${attempts} attempt${attempts===1?'':'s'} in ${Math.round(totalMs/1000)}s total detach budget${attempts===0?', skipped — budget exhausted':''}.)`);
  }
  return notes;
 }

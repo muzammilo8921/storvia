@@ -80,7 +80,7 @@ export function GuestSupportForm(){
    aria-describedby="guest-body-hint" placeholder="Describe the problem — add the order number if you have one" value={f.body} onChange={set('body')}/>
   <p className="field-hint" id="guest-body-hint">Never send your password or login code — Storvia never asks.</p>
   <input tabIndex={-1} autoComplete="off" aria-hidden="true" style={{display:'none'}} value={f.website} onChange={set('website')}/>
-  <button className="btn" disabled={busy}>{busy?'Sending…':'Send ticket'}</button>
   {msg&&<p className={`guest-msg ${ok?'ok':'err'}`} role={ok?'status':'alert'}>{msg}</p>}
+  <button className="btn" disabled={busy}>{busy?'Sending…':'Send ticket'}</button>
  </form>;
 }

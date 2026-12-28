@@ -67,11 +67,15 @@ export function QuickView({slug,product,currency,accent}:
          0 for variant-only products that are very much in stock. */
        const vs=(product.variants||[]).filter((v:any)=>v.active!==false);
        const ps=vs.filter((v:any)=>isPurchasable(v)).map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
-       const lo=ps.length?Math.min(...ps):product.price,hi=ps.length?Math.max(...ps):product.price;
-       const buyable=vs.length?vs.some((v:any)=>isPurchasable(v))
-         :product.stock>0||['digital','membership'].includes((product as any).kind||'');
+       const all=vs.map((v:any)=>Number(v.price)).filter((n:number)=>n>0);
+       const lo=ps.length?Math.min(...ps):all.length?Math.min(...all):product.price,hi=ps.length?Math.max(...ps):lo;
+       // dec28-next25: preorder too (digital/membership already) — a
+       // live preorder at stock 0 is buyable, not "Stock khatam".
+       const virtual=['digital','membership'].includes((product as any).kind||'')
+         ||(!!(product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date());
+       const buyable=virtual||(vs.length?vs.some((v:any)=>isPurchasable(v)):product.stock>0);
        return <>{hi>lo?`${money(lo,currency)} se shuru`:money(lo,currency)}{' '}
-        {hi<=lo&&Number(product.compareAt)>lo&&
+        {hi<=lo&&(ps.length>0||!vs.length)&&Number(product.compareAt)>lo&&
          <s className="muted"> {money(Number(product.compareAt),currency)}</s>}
         {!buyable&&<span className="pill"> Stock khatam hai</span>}</>})()}</p>
      {desc&&<p className={styles.desc}>{desc.length>280?desc.slice(0,280)+'…':desc}</p>}

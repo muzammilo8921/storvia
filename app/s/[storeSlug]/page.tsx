@@ -19,8 +19,11 @@ export const dynamic='force-dynamic';
  * changes exactly this page. With a draft-preview cookie the draft's
  * sections render here instead (see lib/store.ts).
  *
- * SSR-first: there is deliberately no loading.tsx in this segment, at the
- * app root, or on the SEO storefront sub-routes (shop/product/collections/
+ * SSR-first: there is deliberately no loading.tsx in this segment, in the
+ * parent app/s segment (removed next24 — it streamed a "Store khul rahi
+ * hai" shell ahead of the store HTML, so fetchers/crawlers snapshotted
+ * loading-only and an invalid slug never answered 404 in first HTML),
+ * at the app root, or on the SEO storefront sub-routes (shop/product/collections/
  * blog/search) — a root/segment boundary streams "Loading…" ahead of the
  * real HTML and fetchers/crawlers snapshot that as loading-only, and an
  * invalid slug looked stuck on it instead of answering 404. First HTML
@@ -38,7 +41,13 @@ const PRODUCT_SELECT={id:true,slug:true,title:true,price:true,compareAt:true,
  shortDescription:true,tags:true,vendor:true,productType:true,status:true,
  visibility:true,publishAt:true,memberOnly:true,reviewsEnabled:true,
  preorderReleaseAt:true,weightKg:true,requiresShipping:true,options:true,
- createdAt:true,collection:{select:{slug:true,title:true}}} as const;
+ createdAt:true,collection:{select:{slug:true,title:true}},
+ // dec28-next25: home/featured cards need variants or variant-only items
+ // show base price + false "Sold out" (same trap fixed on search/related).
+ variants:{where:{active:true},orderBy:{position:'asc'},take:200,
+  select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,
+   optionValues:true,weightKg:true,trackStock:true,backorder:true,
+   requiresShipping:true,active:true,isDefault:true,position:true}}} as const;
 const PRODUCT_SELECT_MIN={id:true,slug:true,title:true,price:true,
  compareAt:true,image:true,stock:true,featured:true,createdAt:true,
  collection:{select:{slug:true,title:true}}} as const;

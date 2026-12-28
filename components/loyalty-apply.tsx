@@ -48,7 +48,7 @@ export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
     <div style={{ marginTop: 18 }}>
       <label>Loyalty points (points se discount)</label>
       <p className="muted" style={{ margin: '4px 0 8px' }}>
-        <Link href={`/s/${slug}/account`} style={{display:'inline-flex',alignItems:'center',minHeight:48}}>Sign in karein</Link> isi email se, phir points nazar aayein ge aur use ho sakein ge. Baghair points ke bhi order ho jayega.
+        <Link href={`/s/${slug}/account`} style={{display:'inline-flex',alignItems:'center',minHeight:52}}>Sign in karein</Link> isi email se, phir points nazar aayein ge aur use ho sakein ge. Baghair points ke bhi order ho jayega.
       </p>
     </div>
   );
@@ -82,7 +82,7 @@ export function LoyaltyApply({ slug, currency, email, subtotal, onApplied }: {
       {applied ? (
         <div className="success" role="status">
           {applied.points} points lag gaye — {/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(applied.discount).toLocaleString()}`:`${currency} ${applied.discount.toLocaleString(undefined,{maximumFractionDigits:2})}`} discount.{' '}
-          <button type="button" className="btn secondary" style={{minHeight:48,marginTop:6}}
+          <button type="button" className="btn secondary" style={{minHeight:52,marginTop:6}}
             onClick={() => { setApplied(null); onApplied(null); }}>Points hatayein</button>
         </div>
       ) : (<>

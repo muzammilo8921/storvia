@@ -37,7 +37,7 @@ const SAMPLE_PRODUCTS:Record<string,ReturnType<typeof SP>[]> = {
  market:[SP('wireless-headphones','Headphones','Rs 3,999'),SP('classic-t-shirt','Classic Tee','Rs 999'),SP('usb-c-charger','USB-C Charger','Rs 1,299'),SP('sports-bottle','Steel Bottle','Rs 799')],
  studio:[SP('cotton-throw-blanket','Cotton Throw','Rs 2,999'),SP('led-table-lamp','Table Lamp','Rs 3,499'),SP('ceramic-vase-set','Ceramic Vases','Rs 2,499'),SP('scented-candle','Scented Candle','Rs 999')],
 };
-function LayoutPreview({preset,liveTheme,storeName,contentTheme}:any){
+function LayoutPreview({preset,liveTheme,storeName,contentTheme,sections}:any){
  const base={...defaultTheme,...(preset?.custom?liveTheme:preset?.theme)};
  /* Seller words carry over on Make Live (hero/announcement), so the
     preview must show THEIR words in the preset's styling — it showed
@@ -53,8 +53,21 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme}:any){
  const customHero=c.heroImage
   &&!THEME_PRESETS.some((x:any)=>x.theme?.heroImage===c.heroImage)
   &&!String(c.heroImage).startsWith('/themes/')?c.heroImage:null;
+ /* Hero words exactly as shoppers get them (hero-section.tsx): the
+    seller's hero section title/text/button win, and the platform
+    English defaults render Roman on the store — the preview used to
+    invent "Shop now" + English defaults the store never shows. */
+ const heroSec=(Array.isArray(sections)?sections:[]).find((x:any)=>x?.type==='hero');
+ const rawTitle=(heroSec?.title&&heroSec.title!=='Hero')?heroSec.title:(c.heroTitle||base.heroTitle);
+ const rawText=heroSec?.text||c.heroText||base.heroText;
+ const rawBtn=String(heroSec?.settings?.buttonText||'').trim();
+ const heroCta=!rawBtn||rawBtn==='Shop now'?'Abhi shopping karein':rawBtn;
  const t={...base,
-  heroTitle:c.heroTitle||base.heroTitle,heroText:c.heroText||base.heroText,
+  heroTitle:!rawTitle||rawTitle==='Welcome'||rawTitle==='Welcome to our store'
+   ?'Hamari dukaan mein khush aamdeed':rawTitle,
+  heroText:rawText==='Quality products, honest prices.'
+   ||rawText==='Quality products, honest prices, fast delivery.'
+   ?'Achhi cheezein, sahi qeematein, tez delivery.':rawText,
   ...(customHero?{heroImage:customHero}:{}),
   announcement:c.announcement??base.announcement,
   announcementOn:c.announcementOn??base.announcementOn};
@@ -96,7 +109,7 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme}:any){
         is what shoppers see. Preview must not invent live words. */}
     <strong>{t.heroTitle||'Welcome to our store'}</strong>
     <span>{t.heroText||'Quality products, honest prices.'}</span>
-    <span className={styles.layoutCta} style={{background:t.accent,color:ctaFg,borderRadius:radius}}>Shop now</span>
+    <span className={styles.layoutCta} style={{background:t.accent,color:ctaFg,borderRadius:radius}}>{heroCta}</span>
    </div>
    <img src={t.heroImage||themeImage(preset?.key).src} alt="" loading="lazy"
     style={{borderRadius:radius}}/>
@@ -391,7 +404,11 @@ export function ThemesHome(props:Props){
        owner/admin note in the main pane says why. */}
    {!isActive&&canManage&&<button type="button" className={big?styles.activateBig:styles.activate}
       disabled={!!busy||!canManage}
-      title="Make this theme Live on your store"
+      /* Named, not nine identical "Make Live" buttons: with a draft
+         present the count is 8 presets + 1 draft = 9, and neither a
+         screen reader nor an audit could tell which was which. */
+      aria-label={`Make ${p.name} Live`}
+      title={`Make ${p.name} Live on your store`}
       onClick={()=>activatePreset(p)}>
       {busy===p.key?'Making Live…':'Make Live'}</button>}
    {/* Customize only on the Live theme — in the sidebar row AND as the
@@ -400,6 +417,7 @@ export function ThemesHome(props:Props){
        another theme is selected, the Live row keeps Customize so the
        seller never has to re-select Live just to edit it. */}
    {isActive&&canManage&&<button type="button" disabled={!!busy}
+    aria-label={`Customize ${p.name}, the Live theme`}
     className={big?styles.customizeBig:styles.customize}
     /* While a Make Live/delete/import is in flight the Live document
        is about to change: opening the editor then loaded the OLD live
@@ -443,6 +461,7 @@ export function ThemesHome(props:Props){
        {/* Make Live first + filled: it is the draft's main action;
            copy/delete are secondary and read that way now. */}
        <button type="button" className={styles.activate+' '+styles.activatePrimary} disabled={!!busy||!canManage}
+        aria-label={`Make draft ${d.name} Live`} title={`Make draft “${d.name}” Live on your store`}
         onClick={()=>activateDraft(d)}>{busy===d.id?'Making Live…':'Make Live'}</button>
        <button type="button" className={styles.previewBtn} disabled={!!busy||!canManage}
         title="Copy a preview link for this draft (works 7 days) — it does not open here"
@@ -482,7 +501,10 @@ export function ThemesHome(props:Props){
    {err&&<p role="alert" className={styles.err}>{err}</p>}
    {sel&&<>
     <div className={styles.mainHead}>
-     <div><h2>{selDraft?selDraft.name:sel.name}</h2>
+     {/* "Draft —" in the title: a draft often shares the Live
+         theme's name (orphan/backup of Studio), so the preview read
+         as the Live theme itself until the status line below. */}
+     <div><h2>{selDraft?`Draft — ${selDraft.name}`:sel.name}</h2>
       {/* No draft line here: the status line below already says
           "Draft preview — not Live" — saying it twice read as clutter. */}
       {!selDraft&&<p>{sel.desc}</p>}</div>
@@ -494,7 +516,8 @@ export function ThemesHome(props:Props){
         title="Stop previewing this draft — back to your Live theme"
         onClick={()=>selectTheme(activeKey||sel.key)}>← Live theme</button>
        {canManage&&<button type="button" className={styles.activateBig}
-       disabled={!!busy} title="Make this draft Live on your store"
+       disabled={!!busy} aria-label={`Make draft ${selDraft.name} Live`}
+       title={`Make draft “${selDraft.name}” Live on your store`}
        onClick={()=>activateDraft(selDraft)}>
        {busy===selDraft.id?'Making Live…':'Make Live'}</button>}</span>:actions(sel,true)}
     </div>
@@ -516,6 +539,7 @@ export function ThemesHome(props:Props){
     <LayoutPreview preset={selDraft?{name:selDraft.name,style:'Draft preview',
       key:selDraft.payload?.theme?.preset,theme:selDraft.payload?.theme||live.theme}:sel}
      liveTheme={live.theme} storeName={(props as any).storeName}
+     sections={selDraft?selDraft.payload?.sections:live.sections}
      contentTheme={selDraft?selDraft.payload?.theme:live.theme}/>
    </>}
   </main>

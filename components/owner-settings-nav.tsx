@@ -2,7 +2,7 @@
 // Owner Settings tabs: desktop left rail; <=1180px collapsed to the active
 // tab + one toggle, so content is first — not an 8-tab wall (mirrors the
 // seller SettingsNav collapse).
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {matchesSettingsQuery} from '@/lib/settings-search';
@@ -22,7 +22,7 @@ const KEYWORDS:Record<string,string>={
 export type OwnerTab={id:string;label:string;icon:string;hint:string};
 export function OwnerSettingsNav({tabs,tab,status}:{tabs:OwnerTab[];tab:string;status:Record<string,string>}){
   const [open,setOpen]=useState(false);
-  const [q,setQ]=useState('');const router=useRouter();
+  const [q,setQ]=useState('');const router=useRouter();const searchRef=useRef<HTMLInputElement>(null);
   const query=q.trim().toLowerCase();
   const shown=tabs.filter(t=>matchesSettingsQuery(t.label+' '+t.hint+' '+(KEYWORDS[t.id]||''),query));
   const first=shown[0];const expanded=open||!!query;
@@ -40,7 +40,7 @@ export function OwnerSettingsNav({tabs,tab,status}:{tabs:OwnerTab[];tab:string;s
     <h2>Settings</h2>
     <button type="button" className="set-toggle" aria-expanded={open}
       onClick={()=>setOpen(v=>!v)}>{expanded?'Hide settings tabs':'All settings tabs'} {expanded?'▴':'▾'}</button>
-    <input className="input set-search" type="search" aria-label="Search settings tabs" placeholder="Search settings — e.g. otp, stripe, password…"
+    <input ref={searchRef} className="input set-search" type="search" aria-label="Search settings tabs" placeholder="Search settings — e.g. otp, stripe, password…"
       value={q} onChange={e=>setQ(e.target.value)}
       onKeyDown={e=>{if(e.key==='Escape')setQ('');
         if(e.key==='Enter'&&first){e.preventDefault();
@@ -57,7 +57,7 @@ export function OwnerSettingsNav({tabs,tab,status}:{tabs:OwnerTab[];tab:string;s
         </Link>
       ))}
       {shown.length===0&&<span className="muted" role="status">Nothing in Settings matches “{q.trim()}” — try “otp”, “stripe” or “password”. <button type="button"
-        className="btn small secondary" style={{minHeight:44}} onClick={()=>setQ('')}>Show all settings</button></span>}
+        className="btn small secondary" style={{minHeight:44}} onClick={()=>{setQ('');searchRef.current?.focus()}}>Show all settings</button></span>}
     </nav>
   </aside>;
 }

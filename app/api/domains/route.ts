@@ -189,9 +189,18 @@ async function POSTHandler(req:Request){
     // suggestion — rename must never silently move the store to an
     // address the seller did not type (create/check-slug rule).
     const typedSlug=(p.data.slug||'').trim().toLowerCase();
-    if(typedSlug!==v.slug)
+    if(typedSlug!==v.slug){
+      // Suggestion checked free like create/check-slug: consenting to a
+      // taken/reserved rewrite only to hit 409 next is a broken promise.
+      // Lookup failure omits the suggestion, never promises blind.
+      const ownerRow=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true}}).catch(()=>null);
+      const free=await (async()=>{try{
+        const taken=await prisma.store.findUnique({where:{slug:v.slug},select:{id:true}});
+        return (!taken||taken.id===store.id)
+          &&!(await slugReservedByOther(v.slug,store.id,ownerRow?.email||ctx.user.email));
+      }catch{return false}})();
       return NextResponse.json({error:'Store address can only use letters, numbers and hyphens (no spaces, dots or underscores).',
-        slug:typedSlug,suggestions:[v.slug],code:'SLUG_NOT_ALLOWED'},{status:400});
+        slug:typedSlug,suggestions:free?[v.slug]:[],code:'SLUG_NOT_ALLOWED'},{status:400});}
     if(v.slug===store.slug)return NextResponse.json({ok:true,slug:store.slug,unchanged:true});
     const storeOwner=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true}}).catch(()=>null);
     const avail=await slugAvailability(v.slug,store.id,storeOwner?.email||ctx.user.email);

@@ -3,7 +3,7 @@ import '../../storefront-polish.css';
 import Link from 'next/link';import {notFound,permanentRedirect} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
 import {AddToCart} from '@/components/storefront';import {ReviewsSection} from '@/components/reviews-section';import {reviewSummary,publicReview} from '@/lib/reviews';import {publicProduct} from '@/lib/public-product';import {hasApp} from '@/lib/apps';
-import {WishlistButton,BackInStockForm} from '@/components/storefront-apps';import {StickyBuyBar} from '@/components/sticky-buy-bar';import {RecentlyViewed,TrackRecent} from '@/components/recently-viewed';import {ViewContentEvent} from '@/components/pixels';import {Stars} from '@/components/ui';import {ProductCard} from '@/components/product-card';import {ProductGlassPanel} from '@/components/product-glass-panel';import {ProductShare} from '@/components/product-share';import {ProductGallery} from '@/components/product-gallery';import {variantPriceRange,totalVariantStock,hasRealVariants} from '@/lib/variants';
+import {WishlistButton,BackInStockForm} from '@/components/storefront-apps';import {StickyBuyBar} from '@/components/sticky-buy-bar';import {RecentlyViewed,TrackRecent} from '@/components/recently-viewed';import {ViewContentEvent} from '@/components/pixels';import {Stars} from '@/components/ui';import {ProductCard} from '@/components/product-card';import {ProductGlassPanel} from '@/components/product-glass-panel';import {ProductShare} from '@/components/product-share';import {ProductGallery} from '@/components/product-gallery';import {variantPriceRange,hasRealVariants} from '@/lib/variants';
 import {sanitizeHtml} from '@/lib/sanitize';import {isProductLive,listedProductWhere,liveProductWhere,parseTags,parseIdList} from '@/lib/products';
 import {optionsForProduct,isPurchasable} from '@/lib/product-options';
 import {loyaltyConfig,pointsForAmount} from '@/lib/loyalty';import {getCustomerSession} from '@/lib/customer-account';import {activeMembership} from '@/lib/product-types-server';
@@ -30,7 +30,7 @@ async function resolveProduct(storeId:string,param:string,include?:any){
 export async function generateMetadata({params}:{params:Promise<{storeSlug:string;id:string}>}){
  const {storeSlug,id}=await params;const store=await getStore(storeSlug);
  if(!store)return buildMetadata({title:'Product not found',noindex:true});
- const {product}=await resolveProduct(store.id,id);
+ const {product}=await resolveProduct(store.id,id,{variants:true});
  if(!product||!isProductLive(product as any))return buildMetadata({title:`Product not found — ${store.name}`,noindex:true});
  // Member-only: metadata is public (crawlers/link previews) — no title,
  // description, image or price may leak through it.
@@ -42,8 +42,11 @@ export async function generateMetadata({params}:{params:Promise<{storeSlug:strin
   description:metaDescription((product as any).seoDescription||(product as any).shortDescription||product.description)||`Buy ${product.title} at ${store.name}.`,
   path:`/s/${storeSlug}/product/${product.slug||product.id}`,image:product.image||undefined,imageAlt:product.title,
   noindex:(product as any).visibility==='unlisted',
-  siteName:store.name,type:'product',price:{amount:product.price,currency},
-  availability:product.stock>0?'in stock':'out of stock',
+  siteName:store.name,type:'product',
+  // dec28-next24: link preview promised base price + product.stock
+  // (variant-only in-stock read "out of stock" at a price nobody pays).
+  price:{amount:(()=>{const vs=((product as any).variants||[]).filter((v:any)=>isPurchasable(v));return vs.length?Math.min(...vs.map((v:any)=>v.price)):product.price})(),currency},
+  availability:(((product as any).variants||[]).length?((product as any).variants||[]).some((v:any)=>isPurchasable(v)):product.stock>0||['digital','membership'].includes((product as any).kind)||((product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date()))?'in stock':'out of stock',
   keywords:[product.title,store.name,store.category,(product as any).vendor,(product as any).productType,...parseTags((product as any).tags)].filter(Boolean) as string[]});
 }
 export default async function Page({params}:{params:Promise<{storeSlug:string;id:string}>}){
@@ -63,26 +66,33 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
  }
  if(!canonical)permanentRedirect(`/s/${storeSlug}/product/${product.slug||product.id}`);
  const avg=product.reviews.length?product.reviews.reduce((a:number,r:any)=>a+r.rating,0)/product.reviews.length:0;
- const vRange=variantPriceRange(product.variants,product.price);
- const vStock=product.variants.length?totalVariantStock(product.variants):product.stock;
- const anyBuyable=product.variants.length?product.variants.some((v:any)=>isPurchasable(v)):product.stock>0;
+ // dec28-next24: headline/glass/loyalty/JSON-LD range is purchasable
+ // variants only — cheapest sold-out size must not headline the page.
+ // Nothing buyable: fall back to the full range (sold-out state shows).
+ const buyableVariants=product.variants.filter((v:any)=>isPurchasable(v));
+ const vRange=variantPriceRange(buyableVariants.length?buyableVariants:product.variants,product.price);
+ const anyBuyable=product.variants.length?buyableVariants.length>0
+  :product.stock>0||['digital','membership'].includes((product as any).kind)
+   ||(!!(product as any).preorderReleaseAt&&new Date((product as any).preorderReleaseAt)>new Date());
  const specOptions=optionsForProduct(product as any,product.variants as any);
  const realVariants=hasRealVariants(product.variants);
  // Related: same collection first (newest first), then fill remaining slots
  // with the store's newest other active products — never duplicates/current.
+ // dec28-next25: upsell/cross/related cards need variants or variant-only
+ // items show base price + false "Sold out" (product.stock is 0 for them).
  const pickIds=[...new Set([...parseIdList((product as any).upsellIds),...parseIdList((product as any).crossSellIds)])].filter(x=>x!==product.id);
- const picks=pickIds.length?await prisma.product.findMany({where:{storeId:store.id,...liveProductWhere(),memberOnly:false,id:{in:pickIds}},include:{reviews:{where:{status:'approved'},select:{rating:true}}}}):[];
+ const picks=pickIds.length?await prisma.product.findMany({where:{storeId:store.id,...liveProductWhere(),memberOnly:false,id:{in:pickIds}},include:{reviews:{where:{status:'approved'},select:{rating:true}},variants:{where:{active:true},orderBy:{position:'asc'},take:200,select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}}}):[];
  const byId=new Map(picks.map(x=>[x.id,x]));
  const upsells=parseIdList((product as any).upsellIds).map(x=>byId.get(x)).filter(Boolean) as typeof picks;
  const crossSells=parseIdList((product as any).crossSellIds).map(x=>byId.get(x)).filter(Boolean) as typeof picks;
- const sameCollection=product.collectionId?await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere(),collectionId:product.collectionId,id:{notIn:[product.id,...pickIds]}},take:4,orderBy:{createdAt:'desc'},include:{reviews:{where:{status:'approved'},select:{rating:true}}}}):[];
- const related=sameCollection.length>=4?sameCollection:[...sameCollection,...await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere(),id:{notIn:[product.id,...pickIds,...sameCollection.map(p=>p.id)]}},take:4-sameCollection.length,orderBy:{createdAt:'desc'},include:{reviews:{where:{status:'approved'},select:{rating:true}}}})];
+ const sameCollection=product.collectionId?await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere(),collectionId:product.collectionId,id:{notIn:[product.id,...pickIds]}},take:4,orderBy:{createdAt:'desc'},include:{reviews:{where:{status:'approved'},select:{rating:true}},variants:{where:{active:true},orderBy:{position:'asc'},take:200,select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}}}):[];
+ const related=sameCollection.length>=4?sameCollection:[...sameCollection,...await prisma.product.findMany({where:{storeId:store.id,...listedProductWhere(),id:{notIn:[product.id,...pickIds,...sameCollection.map(p=>p.id)]}},take:4-sameCollection.length,orderBy:{createdAt:'desc'},include:{reviews:{where:{status:'approved'},select:{rating:true}},variants:{where:{active:true},orderBy:{position:'asc'},take:200,select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}}})];
  const appsOn=(k:string)=>hasApp(store as any,k);
  const reviewsOn=appsOn('reviews')&&(product as any).reviewsEnabled!==false;
  const anySoldOutVariant=product.variants.some((v:any)=>!isPurchasable(v));
  const pub=maskStock(publicProduct(product));
  const initialReviews=product.reviews.slice(0,10).map((r:any)=>({...publicReview(r),createdAt:r.createdAt.toISOString()}));
- const jsonLd=[productJsonLd({store:store as any,product:product as any,currency,priceMin:vRange.min,priceMax:vRange.max,offerCount:realVariants?product.variants.length:1,stock:vStock,reviewsEnabled:reviewsOn}),
+ const jsonLd=[productJsonLd({store:store as any,product:product as any,currency,priceMin:vRange.min,priceMax:vRange.max,offerCount:realVariants?Math.max(1,buyableVariants.length):1,stock:anyBuyable?99:0,reviewsEnabled:reviewsOn}),
   breadcrumbJsonLd([{name:store.name,path:`/s/${storeSlug}`},{name:'Shop',path:`/s/${storeSlug}/shop`},...(product.collection?[{name:product.collection.title,path:`/s/${storeSlug}/collections/${product.collection.slug}`}]:[]),{name:product.title,path:`/s/${storeSlug}/product/${product.slug||product.id}`}])];
  return <div>
   <JsonLd data={jsonLd}/>
@@ -100,7 +110,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;id
     <h1 style={{fontSize:'clamp(27px,7vw,40px)',lineHeight:1.12,overflowWrap:'anywhere',letterSpacing:-1,margin:'12px 0'}}>{product.title}</h1>
     {reviewsOn&&product.reviews.length>0&&<p><a href="#reviews" style={{color:'inherit',textDecoration:'none'}}><Stars n={avg}/> <span className="muted">{avg.toFixed(1)} ({product.reviews.length} reviews)</span></a></p>}
     <div className="row" style={{flexWrap:'wrap',gap:10}}><span style={{fontSize:30,fontWeight:800,color:t.accent}}>{vRange.max>vRange.min?`${fmtPrice(vRange.min,currency)} – ${fmtPrice(vRange.max,currency)}`:fmtPrice(vRange.min,currency)}</span>
-    {Number(product.compareAt)>vRange.min&&<s className="muted" style={{fontSize:20}}>{fmtPrice(Number(product.compareAt),currency)}</s>}
+    {vRange.max===vRange.min&&Number(product.compareAt)>vRange.min&&<s className="muted" style={{fontSize:20}}>{fmtPrice(Number(product.compareAt),currency)}</s>}
     </div>
     {realVariants&&<p className="muted" style={{margin:'6px 0 0',fontSize:14}}>{vRange.max>vRange.min?'Qeemat size / rang ke hisaab se badalti hai — neechay apna option chunein, usi ki qeemat aur stock saaf dikh jayega.':'Sab options ki qeemat yehi hai — neechay apna option chunein.'}{anySoldOutVariant?' Jo option khatam hai wo band (sold out) dikhega, order nahi hoga.':''}</p>}
     {(product as any).shortDescription&&<p style={{lineHeight:1.7,fontWeight:600}}>{(product as any).shortDescription}</p>}

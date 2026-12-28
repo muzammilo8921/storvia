@@ -47,10 +47,20 @@ export function parseRecent(raw: string | null | undefined, now = Date.now()): R
 /** Return a new history with `product` moved to the front. */
 export function pushRecent(list: RecentEntry[], product: any, now = Date.now()): RecentEntry[] {
   if (!product || typeof product.id !== 'string' || !product.id) return list;
+  // dec28-next25: offline snapshot price = cheapest purchasable variant
+  // (virtual/preorder: cheapest variant), never the base price nobody pays.
+  const vs=(Array.isArray(product.variants)?product.variants:[])
+    .filter((v:any)=>v&&v.active!==false&&typeof v.price==='number');
+  const virtual=['digital','membership'].includes(product.kind)
+    ||(!!product.preorderReleaseAt&&new Date(product.preorderReleaseAt)>new Date());
+  const buyable=vs.filter((v:any)=>virtual||v.trackStock===false
+    ||String(v.backorder||'').startsWith('allow')||v.stock>0);
+  const snap=buyable.length?Math.min(...buyable.map((v:any)=>v.price))
+    :vs.length?Math.min(...vs.map((v:any)=>v.price)):Number(product.price)||0;
   const entry: RecentEntry = {
     id: product.id,
     title: String(product.title || '').slice(0, 200),
-    price: Number(product.price) || 0,
+    price: snap,
     image: typeof product.image === 'string' ? product.image : '',
     viewedAt: now,
   };

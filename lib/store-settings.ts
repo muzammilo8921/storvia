@@ -77,10 +77,43 @@ export const SECRET_SETTINGS_KEYS=['metaCapiToken','metaCapiTokenEnc','domainTok
  *  stored blob, so a legacy/imported `fooToken`/`barSecret` key rode
  *  into the settings form payload for owner AND admin. Redact by
  *  shape, not just the three known keys. */
+// Anywhere in the key, not just suffix: secretKey/tokenValue/passwordHash/
+// apiSecretValue/authTokenHash all rode past the $-anchored shape.
+// Aligned with the sibling strippers (lib/export-all, lib/webhooks-out,
+// lib/backup-manifest) + credential-field names (lib/payment-connections):
+// authorization/bearer headers, otp, giftCardCode/checkoutKey/paymentRef
+// bearers, securedKey/hashKey/integritySalt and private* all rode into
+// owner+admin payloads and were writable via the general POST while the
+// export/backup paths already stripped them. No legit settings key
+// matches (checked: cookieConsent/author* deliberately not matched).
 export const isSecretSettingsKey=(k:string)=>
- SECRET_SETTINGS_KEYS.includes(k)||/(token|secret|password|passwd|api[-_]?key|private[-_]?key)$/i.test(k);
+ SECRET_SETTINGS_KEYS.includes(k)
+ ||/(token|secret|password|passwd|passphrase|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i.test(k);
+/** Recursive: nested unknown objects (messaging:{...}, imported blobs)
+ *  carried secret-shaped keys past the shallow top-level redact into
+ *  owner+admin form payloads. Arrays/objects are copied, never mutated.
+ *  Depth-capped: a deeply nested imported/incoming blob (2MB body cap
+ *  still allows ~100k nesting levels) recursed until stack overflow
+ *  500'd the settings read/save; past the cap the unknown subtree is
+ *  dropped (null), never walked. __proto__/constructor/prototype keys
+ *  are dropped too so a scrubbed patch can never pollute the merge. */
+const MAX_SETTINGS_DEPTH=12;
+function walkSettings(v:any,depth:number):any{
+ if(Array.isArray(v))return depth>=MAX_SETTINGS_DEPTH?null:v.map(x=>walkSettings(x,depth+1));
+ if(v&&typeof v==='object'){
+  if(depth>=MAX_SETTINGS_DEPTH)return null;
+  const o:Record<string,any>={};
+  for(const[k,val]of Object.entries(v))
+   if(!isSecretSettingsKey(k)&&k!=='__proto__'&&k!=='constructor'&&k!=='prototype')
+    o[k]=walkSettings(val,depth+1);
+  return o;}
+ return v;}
 export function redactStoreSettings<T extends Record<string,any>>(s:T):T{
- const o={...s};for(const k of Object.keys(o))if(isSecretSettingsKey(k))delete o[k];return o;}
+ return walkSettings(s,0);}
+/** Drop secret-shaped keys at any depth from an incoming general-settings
+ *  patch (dedicated routes own secrets, encrypted + reauth-gated). */
+export function scrubSecretSettingsKeys<T>(v:T):T{
+ return walkSettings(v,0) as T;}
 export function parseStoreSettings(json:string|null|undefined):StoreSettings{
  return normalizeStoreSettings(parseJSON<any>(json,{}));
 }

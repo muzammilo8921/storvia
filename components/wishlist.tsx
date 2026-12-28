@@ -42,8 +42,8 @@ export function WishlistHeart({slug,product}:{slug:string;product:any}){const it
  <button type="button" className="sv-wish-heart" aria-label={on?'Pasandeeda se hataein':'Pasandeeda mein save karein'} aria-pressed={on} title={on?'Save hai':'Baad ke liye save karein'}
   onClick={e=>{e.preventDefault();e.stopPropagation();toggleWishlist(slug,product)}}
   style={{background:'rgba(255,255,255,.72)',backdropFilter:'blur(10px) saturate(1.4)',WebkitBackdropFilter:'blur(10px) saturate(1.4)',border:'1px solid rgba(255,255,255,.75)',boxShadow:'0 4px 14px rgba(0,0,0,.12)',borderRadius:999,width:52,height:52,padding:0,display:'grid',placeItems:'center',cursor:'pointer',color:on?'#e11d48':'#64748b'}}><span key={String(on)} className={on?'sv-wish-pop':undefined} style={{display:'grid',placeItems:'center'}}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill={on?'currentColor':'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.6l-1-1a5.5 5.5 0 00-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 000-7.8z"/></svg></span></button></>}
-export type CatalogItem={id:string;title:string;price:number;image:string;stock:number;variants?:any[];ratingAverage?:number;reviewCount?:number};
-type LiveItem=WishItem&{stock:number;savedPrice:number;variants:any[];ratingAverage:number;reviewCount:number};
+export type CatalogItem={id:string;title:string;price:number;priceRange?:boolean;image:string;stock:number;variants?:any[];ratingAverage?:number;reviewCount?:number};
+type LiveItem=WishItem&{stock:number;savedPrice:number;variants:any[];ratingAverage:number;reviewCount:number;priceRange?:boolean};
 export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:string;catalog?:CatalogItem[]}){
  // Rs/PKR whole rupees only — wishlist was the last place showing paisa decimals.
  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
@@ -70,11 +70,11 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
   .catch(()=>{});
   return()=>{live=false}},[slug,savedIds]); // eslint-disable-line
  const liveMap=resolved?new Map(resolved.map(c=>[c.id,c])):null;
- const items: LiveItem[]=saved.flatMap(i=>{
+ const items: LiveItem[]=saved.flatMap((i):LiveItem[]=>{
   if(!liveMap)return[{...i,stock:1,savedPrice:i.price,variants:[],ratingAverage:0,reviewCount:0}];
   const c=liveMap.get(i.id);if(!c)return[];
   const v=i.variantId?(c.variants||[]).find((x:any)=>x.id===i.variantId):undefined;
-  return[{...i,title:c.title,price:v?v.price:c.price,image:(v&&v.image)||c.image,
+  return[{...i,title:c.title,price:v?v.price:c.price,priceRange:!v&&!!c.priceRange,image:(v&&v.image)||c.image,
    stock:v?(v.trackStock===false||String(v.backorder||'').startsWith('allow')?Math.max(1,v.stock):v.stock):c.stock,
    savedPrice:i.price||c.price,variants:c.variants||[],
    ratingAverage:c.ratingAverage||0,reviewCount:c.reviewCount||0}]});
@@ -111,9 +111,9 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
  return <div>{msg&&<div className="success" role="status" aria-live="polite" style={{marginBottom:14,overflowWrap:'anywhere'}}>{msg} <Link href={`/s/${slug}/cart`} style={{display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 6px',fontWeight:800}}>Cart dekhein</Link>
   {shareUrl&&<input readOnly value={shareUrl} aria-label="Wishlist link — long-press karke copy karein" onFocus={e=>e.currentTarget.select()}
    style={{display:'block',width:'100%',minHeight:52,fontSize:16,marginTop:10,padding:'10px 12px',borderRadius:12,border:'1px solid rgba(17,24,39,.18)',background:'rgba(255,255,255,.9)',color:'#111827'}}/>}</div>}
-  <div className="row between" style={{marginBottom:14,flexWrap:'wrap',gap:10}}><span className="muted">{items.length} save ki hui cheez{items.length>1?'ein':''} · {soldOut?'stock wali cheezon ka kul':'kul'} {fmt(total)}{drops?` · ♥ ${drops} ki qeemat kam ho gayi hai`:''}</span>
+  <div className="row between" style={{marginBottom:14,flexWrap:'wrap',gap:10}}><span className="muted">{items.length} save ki hui cheez{items.length>1?'ein':''} · {soldOut?'stock wali cheezon ka kul':'kul'} {fmt(total)}{items.some(i=>i.priceRange)?' se shuru (option ke hisaab se zyada ho sakta hai)':''}{drops?` · ♥ ${drops} ki qeemat kam ho gayi hai`:''}</span>
   <span className="row" style={{gap:8,flexWrap:'wrap'}}>
-  <CustomSelect className="input" style={{width:'auto'}} value={sort} aria-label="Pasandeeda ki tarteeb"
+  <CustomSelect className="input" style={{width:'auto',minHeight:52}} value={sort} aria-label="Pasandeeda ki tarteeb"
    onChange={(e:any)=>setSort(e.target.value)}>
    <option value="saved">Haal mein save ki hui</option><option value="drops">Sab se zyada qeemat kam</option>
    <option value="price-asc">Qeemat: kam se zyada</option><option value="price-desc">Qeemat: zyada se kam</option>
@@ -137,8 +137,8 @@ export function WishlistViewFull({slug,currency,catalog}:{slug:string;currency:s
    {i.image?<img src={i.image} alt={i.title} loading="lazy"/>:<img src="/product-placeholder.webp" alt="" aria-hidden="true" width={800} height={600} loading="lazy" decoding="async"/>}
    <div className="product-body"><b style={{overflowWrap:'anywhere'}}>{i.title}</b>{i.variantTitle&&<span className="muted"> · {i.variantTitle}</span>}{i.stock<=0&&<span className="pill" style={{marginLeft:8}}>Stock khatam</span>}
    {i.reviewCount>0&&<div className="muted" style={{marginTop:4}}><span className="stars">{'★'.repeat(Math.round(i.ratingAverage))}{'☆'.repeat(5-Math.round(i.ratingAverage))}</span> {i.ratingAverage.toFixed(1)} ({i.reviewCount})</div>}
-   <div className="muted">{fmt(i.price)}</div>{i.savedPrice>i.price?<div style={{marginTop:4}}><span className="pill" style={{background:'linear-gradient(135deg,#ecfccb,#d9f99d)',border:'1px solid rgba(132,204,22,.45)',color:'#3f6212',fontWeight:700}}>Qeemat kam ho gayi · pehle {fmt(i.savedPrice)}</span></div>:i.savedPrice<i.price?<div className="muted" style={{marginTop:4,fontSize:13}}>Save karne ke baad qeemat barh gayi — pehle {fmt(i.savedPrice)} thi</div>:null}
-   {i.variants.length>1&&<CustomSelect className="input" style={{marginTop:10}} aria-label={`${i.title} ka variant chunein`}
+   <div className="muted">{fmt(i.price)}{i.priceRange?' se shuru — size / option par qeemat badal sakti hai':''}</div>{i.savedPrice>i.price?<div style={{marginTop:4}}><span className="pill" style={{background:'linear-gradient(135deg,#ecfccb,#d9f99d)',border:'1px solid rgba(132,204,22,.45)',color:'#3f6212',fontWeight:700}}>Qeemat kam ho gayi · pehle {fmt(i.savedPrice)}</span></div>:i.savedPrice<i.price?<div className="muted" style={{marginTop:4,fontSize:13}}>Save karne ke baad qeemat barh gayi — pehle {fmt(i.savedPrice)} thi</div>:null}
+   {i.variants.length>1&&<CustomSelect className="input" style={{marginTop:10,minHeight:52}} aria-label={`${i.title} ka variant chunein`}
      value={variantPick[wishItemKey(i)]||i.variantId||''}
      onChange={(e:any)=>setVariantPick({...variantPick,[wishItemKey(i)]:e.target.value})}>
      <option value="">Variant chunein…</option>

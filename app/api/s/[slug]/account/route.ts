@@ -44,11 +44,16 @@ async function resolvedWishlist(store:any,customer:any){
   // dalein" adds a real variant line — a variant-less line for a
   // variant product only failed later at checkout ("option chunein").
   const vs=(p.variants||[]).filter((v:any)=>v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow'));
-  const v=vs.length>1||((p.variants||[]).length>1&&vs.length)?[...vs].sort((a:any,b:any)=>a.price-b.price)[0]:undefined;
+  // dec28-next24: cheapest purchasable variant even when it is the only
+  // variant — base price lied for single-variant products and the
+  // variant-less cart line only corrected itself at cart revalidation.
+  const v=vs.length?[...vs].sort((a:any,b:any)=>a.price-b.price)[0]:undefined;
   const buyable=p.stock>0||vs.length>0||['digital','membership'].includes(p.kind)
    ||(p.preorderReleaseAt&&new Date(p.preorderReleaseAt)>new Date());
-  return {productId:p.id,title:p.title,slug:p.slug,price:v?v.price:p.price,savedPrice:e.savedPrice,image:p.image,
-   stock:buyable?99:0,variantId:v?.id||'',variantTitle:v?.title||'',addedAt:e.addedAt};});
+  return {productId:p.id,title:p.title,slug:p.slug,price:v?v.price:p.price,
+   priceRange:vs.length>1&&Math.max(...vs.map((x:any)=>x.price))>Math.min(...vs.map((x:any)=>x.price)),
+   savedPrice:e.savedPrice,image:p.image,
+   stock:buyable?99:0,variantId:v?.id||'',variantTitle:(p.variants||[]).length>1?(v?.title||''):'',addedAt:e.addedAt};});
 }
 
 /** Downloads library: eligible orders' items that have a digital file.

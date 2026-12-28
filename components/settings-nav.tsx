@@ -4,7 +4,7 @@
 // Desktop: group headings in the left rail. <=1180px: headings hide and
 // groups become display:contents, so the existing wrapped chip row in
 // settings-shell.css lays the links out exactly as before.
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import Link from 'next/link';
 import {usePathname,useRouter} from 'next/navigation';
 import {matchesSettingsQuery} from '@/lib/settings-search';
@@ -42,7 +42,7 @@ const GROUPS:{title:string;items:Item[]}[]=[
 ];
 export function SettingsNav({slug,dots={}}:{slug:string;dots?:Record<string,TabDot>}){
   const pathname=usePathname()||'';const router=useRouter();
-  const [q,setQ]=useState('');
+  const [q,setQ]=useState('');const searchRef=useRef<HTMLInputElement>(null);
   const [open,setOpen]=useState(false); // mobile/tablet: tabs collapsed so page content is first, not a 16-tab wall
   const base=`/dashboard/${slug}`;
   const query=q.trim().toLowerCase();
@@ -71,7 +71,7 @@ export function SettingsNav({slug,dots={}}:{slug:string;dots?:Record<string,TabD
       onClick={()=>setOpen(v=>!v)}>{expanded?'Hide settings tabs':'All settings tabs'} {expanded?'▴':'▾'}
       {!expanded&&Object.values(dots).some(d=>d.tone!=='ok')&&<span aria-label="Some settings need attention"
        style={{width:9,height:9,borderRadius:99,flex:'none',marginLeft:8,background:'#f59e0b'}}/>}</button>
-    <input className="input set-search" type="search" aria-label="Search settings tabs" placeholder="Search settings — e.g. delivery, bank, phone…"
+    <input ref={searchRef} className="input set-search" type="search" aria-label="Search settings tabs" placeholder="Search settings — e.g. delivery, bank, phone…"
       value={q} onChange={e=>setQ(e.target.value)}
       onKeyDown={e=>{if(e.key==='Escape')setQ('');
         if(e.key==='Enter'&&first){e.preventDefault();
@@ -94,7 +94,7 @@ export function SettingsNav({slug,dots={}}:{slug:string;dots?:Record<string,TabD
         })}
       </div>)}
       {empty&&<span className="muted" role="status">Nothing in Settings matches “{q.trim()}” — try “delivery”, “bank” or “phone”. <button type="button"
-        className="btn small secondary" style={{minHeight:44}} onClick={()=>setQ('')}>Show all settings</button></span>}
+        className="btn small secondary" style={{minHeight:44}} onClick={()=>{setQ('');searchRef.current?.focus()}}>Show all settings</button></span>}
     </nav>
   </aside>;
 }

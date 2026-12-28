@@ -216,8 +216,10 @@ export async function cleanupDeletedStore(
           ok = await deleteBlobUrls(urls).catch(() => false);
         }
         if (ok) {
-          const del = await (prisma as any).activityLog.deleteMany({where: {id: m.id}})
-            .catch(() => ({count: 0}));
+          // Exact reread pin (id+detail): a marker row changed since the
+          // list must not be deleted on this chunk's success.
+          const del = await (prisma as any).activityLog.deleteMany(
+            {where: {id: m.id, detail: m.detail}}).catch(() => ({count: 0}));
           if (!del.count) remaining++; // objects gone, marker kept for sweep
         } else remaining++;
       }
@@ -272,21 +274,24 @@ export async function deleteStoreCleanly(
  *  Wired into the daily media-gc cron. */
 export async function sweepBlobPurgeMarkers(
   opts: {limit?: number; deadlineMs?: number} = {},
-): Promise<{markers: number; purged: number; failed: number; undecryptable: number}> {
+): Promise<{markers: number; purged: number; failed: number; undecryptable: number; listFailed: boolean}> {
   const limit = Math.min(100, Math.max(1, opts.limit ?? 50));
   const deadline = Date.now() + (opts.deadlineMs ?? 120_000);
   // Cursor past poison: taking only the oldest `limit` markers meant
   // `limit` undecryptable/failed markers at the head blocked every
   // newer purge forever. Page through up to 10x examined markers,
   // purging up to `limit` successes; poison stays, counted, skipped.
-  let purged = 0, failed = 0, undecryptable = 0, examined = 0;
+  let purged = 0, failed = 0, undecryptable = 0, examined = 0, listFailed = false;
   let after = '';
   while (purged < limit && examined < limit * 10 && Date.now() <= deadline) {
     const markers = await (prisma as any).activityLog.findMany({
       where: {action: 'store.deleted.blobs', ...(after ? {id: {gt: after}} : {})},
       select: {id: true, detail: true}, orderBy: {id: 'asc'},
       take: Math.min(50, limit * 10 - examined),
-    }).catch(() => []);
+    }).catch((e:any) => { listFailed = true;
+      console.error('[store-delete] blob sweep list failed:', e?.code||'', e instanceof Error?e.message:e);
+      return null; });
+    if (!markers) break; // list failure is NOT "no markers": caller reports partial
     if (!markers.length) break;
     for (const m of markers) {
       after = m.id; examined++;
@@ -296,14 +301,14 @@ export async function sweepBlobPurgeMarkers(
       if (!urls) { undecryptable++; continue; }
       const ok = await deleteBlobUrls(urls).catch(() => false);
       if (ok) {
-        const del = await (prisma as any).activityLog.deleteMany({where: {id: m.id}})
-          .catch(() => ({count: 0}));
+        const del = await (prisma as any).activityLog.deleteMany(
+          {where: {id: m.id, detail: m.detail}}).catch(() => ({count: 0}));
         if (del.count) purged++; else failed++;
       } else failed++;
     }
     if (markers.length < 50) break;
   }
-  if (failed || undecryptable)
-    console.error('[store-delete] blob sweep incomplete:', {purged, failed, undecryptable, examined});
-  return {markers: examined, purged, failed, undecryptable};
+  if (failed || undecryptable || listFailed)
+    console.error('[store-delete] blob sweep incomplete:', {purged, failed, undecryptable, examined, listFailed});
+  return {markers: examined, purged, failed, undecryptable, listFailed};
 }

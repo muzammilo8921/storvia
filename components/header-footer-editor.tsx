@@ -1,8 +1,10 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {useConfirm} from './modal-drawer';
+import {SaveStatus} from './save-status';
+import {useUnsavedGuard} from './use-unsaved-guard';
 import {toast} from './toast';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 /** Header & footer editor (complete100/050): edits theme.header/theme.footer
@@ -14,10 +16,9 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
  const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
  const [saved,setSaved]=useState(()=>JSON.stringify({header:initialHeader,footer:initialFooter}));
  const dirty=JSON.stringify({header:h,footer:f})!==saved;
- // Unsaved edits live only in this tab — warn before reload/close drops them
- // (same guard as the menus editor, r2-084).
- useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault()};
-  window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty]);
+ // Shared guard: reload/close AND in-app sidebar clicks (beforeunload
+ // alone let a sidebar tap discard every header/footer edit silently).
+ useUnsavedGuard(dirty,'header & footer changes');
  // Removing a column drops all its links at once; confirm first (glass
  // ModalProvider dialog) when it actually holds links. Removal is local
  // until Save, so say so instead of implying it is already live.
@@ -64,11 +65,11 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
    const r=await fetch(`/api/dashboard/${slug}/header-footer`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({header,footer})});
    const d=await r.json().catch(()=>({}));
    if(r.ok){setH(header);setF(footer);setSaved(JSON.stringify({header,footer}));
-    setMsg('Header & footer saved. Open your store to see them.');
-    toast.success('Header & footer saved — live on your store.',{action:{label:'View store',href:`/s/${slug}`}});
+    setMsg('Live on your store now.');
+    toast.success('Header & footer are live.',{action:{label:'View store',href:`/s/${slug}`}});
     router.refresh()}
-   else{const m=humanError({status:r.status,server:d.error,action:'Save header & footer',dataSafe:'Your live header and footer are unchanged.'});setErr(m);toast.error(m)}
-  }catch{const m=NETWORK_ERROR('Save header & footer');setErr(m);toast.error(m)}
+   else{setErr(humanError({status:r.status,server:d.error,action:'Save header & footer',dataSafe:'Your live header and footer are unchanged.'}))}
+  }catch{setErr(NETWORK_ERROR('Save header & footer'))}
   finally{setBusy(false)}}
  const check=(label:string,v:boolean,on:(v:boolean)=>void)=><label className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
   <input type="checkbox" checked={!!v} onChange={e=>on(e.target.checked)} style={{width:20,height:20}}/>{label}</label>;
@@ -92,7 +93,6 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
  const dark=theme.headerStyle==='dark';
  return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(340px,100%),1fr))',alignItems:'start',marginTop:20}}>
   <div className="card">
-   <div aria-live="polite">{msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}</div>
    <h3 style={{marginTop:0}}>Header</h3>
    <label htmlFor="hf-logo-text">Logo text (blank = store name)</label><input id="hf-logo-text" className="input" maxLength={80} value={h.logoText||''} onChange={e=>set('logoText',e.target.value)} placeholder={storeName}/>
    <label htmlFor="hf-logo-img">Logo image URL (blank = text logo)</label><input id="hf-logo-img" className="input" maxLength={2000} inputMode="url" value={h.logoImage||''} onChange={e=>set('logoImage',e.target.value)} placeholder="https://…/logo.png"/>
@@ -135,8 +135,10 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
     ?<button type="button" className="btn secondary small" style={{minHeight:44}}
       onClick={()=>setFv('columns',[...(f.columns||[]),{title:'',links:[]}])}>+ Add column</button>
     :<p className="muted" role="status">4/4 columns - remove one to add another.</p>}
-   <button className="btn" disabled={busy||!dirty} style={{marginTop:22,width:'100%',justifyContent:'center'}} onClick={save}>{busy?'Saving…':dirty?'Save header & footer':'Saved ✓'}</button>
-   {dirty&&!busy&&<p className="muted" style={{marginTop:8,textAlign:'center'}}>Unsaved changes</p>}
+   {/* Result + errors where Save was tapped, not at the top of a long form. */}
+   <div aria-live="polite" style={{marginTop:22}}>{msg&&<div className="success">{msg}</div>}{err&&<div className="error" role="alert">{err}</div>}</div>
+   <button className="btn" disabled={busy||!dirty} style={{marginTop:10,width:'100%',justifyContent:'center',minHeight:48}} onClick={save}>{busy?'Saving…':'Save header & footer'}</button>
+   <div style={{textAlign:'center'}}><SaveStatus dirty={dirty} busy={busy}/></div>
    <p style={{marginTop:12}}><Link className="btn secondary small" href={`/s/${slug}`} target="_blank" style={{minHeight:44}}>View storefront ↗</Link></p>
   </div>
   <div className="card" style={{padding:0,overflow:'hidden',background:theme.background,color:theme.text,fontFamily:theme.font}}>

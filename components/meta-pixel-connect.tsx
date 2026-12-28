@@ -5,6 +5,7 @@
 import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {useConfirm} from './modal-drawer';import {toast} from './toast';
+import {useUnsavedGuard} from './use-unsaved-guard';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 type St={connected:boolean;pixelId:string;pixelName:string;capiConfigured:boolean;capiTokenMasked:string;testEventCode:string;connectedAt:string;verified?:boolean;verifiedAt?:string};
 export function MetaPixelConnect({slug}:{slug:string}){
@@ -40,6 +41,8 @@ export function MetaPixelConnect({slug}:{slug:string}){
  // a test proved the old pixel while looking like it proved the new one.
  const dirty=!!st&&(pixelId.trim()!==(st.pixelId||'')||code.trim()!==(st.testEventCode||'')||!!token.trim());
  const edit=(fn:(v:string)=>void)=>(e:any)=>{fn(e.target.value);setMsg('');setErr('');};
+ // A pasted token / typed ID used to vanish on any sidebar click.
+ useUnsavedGuard(dirty,'pixel changes');
  return <section id="settings-meta-pixel" className="card" style={{marginTop:20,scrollMarginTop:90}}>
   <h3 style={{marginTop:0}}>Meta (Facebook) Pixel {loading
    ?<span className="muted" style={{fontSize:12}}>Checking…</span>
@@ -58,7 +61,9 @@ export function MetaPixelConnect({slug}:{slug:string}){
   <div className="form-grid">
    <div><label htmlFor="meta-pixel-id">Meta Pixel ID</label>
     <input id="meta-pixel-id" className="input" inputMode="numeric" autoComplete="off" placeholder="123456789012345" value={pixelId}
+     aria-invalid={(!valid&&!!pixelId)||undefined} aria-describedby={!valid&&pixelId?'meta-pixel-err':undefined}
      style={{minHeight:48}} onChange={e=>{setPixelId(e.target.value.replace(/[^\d]/g,''));setMsg('');setErr('');}}/>
+    {!valid&&pixelId&&<p id="meta-pixel-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5,margin:'6px 0 0'}}>Pixel ID is numbers only (10–20 digits).</p>}
     <p className="muted" style={{fontSize:12,marginTop:4}}>Meta Events Manager → Data Sources → your pixel → ID.
      <a href="https://business.facebook.com/events_manager2" target="_blank" rel="noreferrer" style={{display:'inline-flex',alignItems:'center',minHeight:44}}>Open Events Manager</a></p></div>
    <div><label htmlFor="meta-capi-token">Conversions API token (optional)</label>
@@ -72,7 +77,7 @@ export function MetaPixelConnect({slug}:{slug:string}){
   <div className="row" style={{marginTop:16,gap:12,flexWrap:'wrap'}}>
    <button type="button" className="btn" style={{minHeight:44}} disabled={!valid||!!busy||loading||!!loadErr||(!!st?.connected&&!dirty)}
     onClick={()=>call('POST',{pixelId:pixelId.trim(),capiToken:token.trim()||undefined,testEventCode:code.trim()||undefined},'connect')}>
-    {busy==='connect'?'Connecting…':st?.connected?(dirty?'Save changes':'Saved ✓'):'Connect Meta Pixel'}</button>
+    {busy==='connect'?'Connecting…':st?.connected?'Save changes':'Connect Meta Pixel'}</button>
    {st?.connected&&<button type="button" className="btn secondary" style={{minHeight:44}} disabled={!!busy||dirty}
     onClick={()=>call('POST',{action:'test'},'test')}>{busy==='test'?'Sending…':'Send test event'}</button>}
    {st?.connected&&<button type="button" className="btn secondary" style={{minHeight:44}} disabled={!!busy}
@@ -85,7 +90,6 @@ export function MetaPixelConnect({slug}:{slug:string}){
      if(ok)call('DELETE',undefined,'off');}}>
     {busy==='off'?'Disconnecting…':'Disconnect'}</button>}
   </div>
-  {!valid&&pixelId&&<p className="muted" style={{fontSize:12}}>Pixel ID is numbers only (10–20 digits).</p>}
   {st?.connected&&dirty&&<p className="muted" role="status" style={{fontSize:13}}>Unsaved changes — save first. The test event uses the saved pixel, not what is typed here.</p>}
  </section>;
 }

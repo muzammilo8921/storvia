@@ -63,7 +63,7 @@ const CSS=`
  .pmn-grid a.pmn-on{background:linear-gradient(180deg,#bef264,#a3e635);color:#1a2e05;border-color:#84cc16}
  .pmn-grid a.pmn-on svg{color:#365314}
  .pmn-foot{display:grid;gap:6px;margin-top:16px;padding-top:14px;border-top:1px solid rgba(190,242,100,.8)}
- .pmn-foot a,.pmn-foot button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;width:100%;
+ .pmn-foot a,.pmn-foot button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px!important;width:100%;
   padding:10px 14px;border-radius:999px;border:1px solid rgba(190,242,100,.95);background:rgba(255,255,255,.9);
   color:#33431f;font:inherit;font-size:14px;font-weight:650;text-decoration:none;cursor:pointer}
 }

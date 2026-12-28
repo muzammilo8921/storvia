@@ -169,23 +169,30 @@ export type HomeApp={key:string;name:string;desc:string;icon:string;category:str
 export function HomeApps({apps}:{apps:HomeApp[]}){
  const [q,setQ]=useState('');const [cat,setCat]=useState('All');
  const cats=['All',...new Set(apps.map(a=>a.category))];
- const words=q.trim().toLowerCase().split(/\s+/).filter(w=>w&&!['ho','gaya','ki','ka','ke','se','hai','kar','karo','wala'].includes(w));
+ const words=q.trim().toLowerCase().split(/\s+/).filter(w=>w&&!['ho','gaya','ki','ka','ke','se','hai','kar','karo','wala','ko','mein','par','bhi','karna','lagana','lagao','order'].includes(w));
+ const searchRef=useRef<HTMLInputElement>(null);
  // Roman Urdu words a first-time seller types (bachat, pasand, muft…)
  // expand to the app words that really exist; no match stays honest
  // (tohfa/kapray have no app here, so they still show the empty line).
  const alias:Record<string,string[]>={bachat:['countdown'],saste:['countdown'],
   sasta:['countdown'],pasand:['favourite','wishlist'],pasandeeda:['favourite','wishlist'],
-  muft:['free'],sitara:['star','rating'],khatam:['stock'],jaldi:['quick'],
+  muft:['free'],sitara:['star','rating'],khatam:['stock'],jaldi:['sticky','buy'],
   waqt:['countdown'],chat:['whatsapp'],points:['loyalty'],
   raaye:['reviews'],tara:['star'],dil:['favourite','wishlist'],inaam:['loyalty','points'],
   yaad:['recently','recover'],paigham:['whatsapp','message'],wafadar:['loyalty'],
-  gahak:['reviews','favourite','points'],delivery:['shipping']};
+  gahak:['reviews','favourite','points'],delivery:['shipping'],
+  sale:['countdown'],timer:['countdown'],ghanti:['notify','stock'],chor:['recover','abandoned'],
+  adhura:['abandoned','recover'],rabta:['whatsapp'],pasandida:['favourite','wishlist'],
+  khareedo:['buy','quick'],khareedna:['buy','quick'],number:['whatsapp'],
+  sitare:['star','rating'],pehle:['recently'],dekha:['recently','viewed'],
+  batao:['notify'],neeche:['sticky'],button:['sticky','buy'],
+  message:['whatsapp'],bhejo:['whatsapp','email']};
  const visible=apps.filter(a=>(cat==='All'||a.category===cat)
   &&words.every(w=>{const t=`${a.name} ${a.desc} ${a.category}`.toLowerCase();
-   return t.includes(w)||(alias[w]??[]).some(x=>t.includes(x))}));
+   return (w!=='sale'&&t.includes(w))||(alias[w]??[]).some(x=>t.includes(x))}));
  return <>
   <div className="sv-apps-tools">
-   <input type="search" value={q} onChange={e=>setQ(e.target.value)}
+   <input ref={searchRef} type="search" value={q} onChange={e=>setQ(e.target.value)}
     placeholder="Search apps…" aria-label="Search apps" autoComplete="off"/>
    <select value={cat} onChange={e=>setCat(e.target.value)} aria-label="Filter apps by category">
     {cats.map(c=><option key={c} value={c}>{c}</option>)}
@@ -200,7 +207,7 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
     <span className="sv-apptext"><b>{a.name}</b><small>{a.desc}</small></span>
    </article>)}
   </div>:<p className="sv-apps-empty">No app matches. <button type="button"
-    className="sv-apps-clear" onClick={()=>{setQ('');setCat('All')}}>Show all apps</button></p>}
+    className="sv-apps-clear" onClick={()=>{setQ('');setCat('All');searchRef.current?.focus()}}>Show all apps</button></p>}
  </>;
 }
 

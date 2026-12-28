@@ -27,7 +27,9 @@ async function handle(req: Request) {
     olderThanMinutes: Number(body?.olderThanMinutes) || undefined,
     limit: Number(body?.limit) || undefined,
   });
-  await recordCron('abandoned-cart','ok',result);return NextResponse.json({ ok: true, ...result });
+  const partial=result.failed>0;
+  await recordCron('abandoned-cart',partial?'partial':'ok',result);
+  return NextResponse.json({ ok: !partial, ...result },{status:partial?500:200});
 }
 
 export const GET=jsonRoute(handle);

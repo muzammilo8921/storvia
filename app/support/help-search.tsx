@@ -8,10 +8,10 @@ import {FAQS,faqCategoryLabel} from '@/lib/faq';
    Results render in flow (never covering the status strip below). */
 const faqId=(q:string)=>`faq-${q.replace(/[^a-z0-9]+/gi,'-').toLowerCase()}`;
 const TOPICS:{title:string;keys:string;href:string;sub:string}[]=[
- {title:'Refunds & cancellation',keys:'refund cancel cancellation money back plan billing charge card paisa wapas',href:'/refund',sub:'Refund page'},
- {title:'Plans & billing',keys:'billing price pricing growth pro free month card pay payment stripe qeemat paisa muft daam kitne mahina kitnay paisay',href:'/faq#faq-is-storvia-free-',sub:'Billing'},
+ {title:'Refunds & cancellation',keys:'refund cancel cancellation money back plan billing charge card paisa paise wapas wapis',href:'/refund',sub:'Refund page'},
+ {title:'Plans & billing',keys:'billing price pricing growth pro free month card pay payment stripe qeemat paisa muft daam kitne mahina kitnay paisay sasta sasti mehnga قیمت مفت',href:'/faq#faq-is-storvia-free-',sub:'Billing'},
  {title:'Themes & store look',keys:'theme themes design look colors fonts template minimal rang badalna shakl',href:'/faq#faq-can-i-change-how-my-store-looks-',sub:'Themes'},
- {title:'Customer payments',keys:'payments payment cod cash on delivery safepay payfast bank checkout paisa ghar gahak charges',href:'/faq#faq-how-do-my-customers-pay-me-',sub:'Orders'},
+ {title:'Customer payments',keys:'payments payment cod cash on delivery safepay payfast bank checkout paisa ghar gahak charges easypaisa jazzcash ادائیگی',href:'/faq#faq-how-do-my-customers-pay-me-',sub:'Orders'},
  {title:'Suspended account',keys:'suspended suspension blocked login cannot sign in account band khata',href:'/faq#faq-my-account-is-suspended-what-do-i-do-',sub:'Support'},
  {title:'Custom domain',keys:'domain dns custom domain website address link own buy purchase registrar apna naam',href:'/faq#faq-can-i-use-my-own-domain-',sub:'Themes'},
  {title:'Forgot password / login code',keys:'password forgot reset otp code not received verification email login sign in bhool gaya nahi aya aaya',href:'/faq#faq-i-forgot-my-password-what-do-i-do-',sub:'Support'},
@@ -30,10 +30,11 @@ export function HelpSearch(){
   if(!query)return[];
   // Ranked word match, not all-or-nothing: natural queries ("code not
   // received", "how do I pay") rarely match every word of an answer.
-  const stop=new Set(['how','do','does','i','my','the','a','an','to','can','is','what','why','me','for','on','in','of']);
+  const stop=new Set(['how','do','does','i','my','the','a','an','to','can','is','what','why','me','for','on','in','of',
+   'hai','ho','gaya','gayi','karna','karo','kar','ki','ka','ke','ko','se','mein','par','bhi','wala','wali']);
   // Stem a trailing s: "prices"/"refunds"/"domains" must match the
   // singular copy (was: "prices" -> No match, open a ticket).
-  const words=query.split(/[^a-z0-9]+/).filter(w=>w.length>1&&!stop.has(w))
+  const words=query.split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>1&&!stop.has(w))
    .map(w=>w.length>3&&w.endsWith('s')?w.slice(0,-1):w);
   if(!words.length)return null; // only stopwords typed: hint, not "no match"
   const score=(text:string)=>{const t=text.toLowerCase();

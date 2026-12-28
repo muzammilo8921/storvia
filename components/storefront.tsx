@@ -68,6 +68,10 @@ export function AddToCart({slug,product,currency='Rs'}:{slug:string;product:any;
    .then(d=>{if(live&&d)setTypeInfo(d)}).catch(()=>{});
   return()=>{live=false}},[slug,product.id]);
  const plans=(typeInfo?.plans||[]).filter((pl:any)=>!pl.variantId||pl.variantId===variantId);
+ // dec28-next25: sticky bar mirrors plan choice too (else it silently
+ // adds one-time after shopper picked subscription above).
+ useEffect(()=>{window.dispatchEvent(new CustomEvent('storvia-plan-select',
+  {detail:{productId:product.id,planId}}))},[planId,product.id]);
  const plan=plans.find((pl:any)=>pl.id===planId)||null;
  const kind=typeInfo?.kind||product.kind||'physical';
  const preorderAt=typeInfo?.preorderReleaseAt||product.preorderReleaseAt;
@@ -223,7 +227,7 @@ export function ReviewForm({slug,productId}:{slug:string;productId:string}){
   <div className="form-grid">
    <div><label htmlFor="rv-name">Naam</label><input id="rv-name" className="input" required autoComplete="name" value={form.authorName} onChange={e=>setForm({...form,authorName:e.target.value})}/></div>
    <div><label htmlFor="rv-email">Email</label><input id="rv-email" className="input" type="email" required autoComplete="email" value={form.authorEmail} onChange={e=>setForm({...form,authorEmail:e.target.value})}/></div>
-   <div><label htmlFor="rv-rating">Rating (kitne stars)</label><CustomSelect id="rv-rating" className="input" value={form.rating} onChange={e=>setForm({...form,rating:Number(e.target.value)})}>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} star</option>)}</CustomSelect></div>
+   <div><label htmlFor="rv-rating">Rating (kitne stars)</label><CustomSelect id="rv-rating" className="input" style={{minHeight:52}} value={form.rating} onChange={e=>setForm({...form,rating:Number(e.target.value)})}>{[5,4,3,2,1].map(n=><option key={n} value={n}>{n} star</option>)}</CustomSelect></div>
    <div><label htmlFor="rv-title">Unwaan (title)</label><input id="rv-title" className="input" value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/></div>
   </div>
   <label htmlFor="rv-body">Review — cheez kaisi lagi?</label><textarea id="rv-body" className="input" rows={4} required value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/>
@@ -576,7 +580,7 @@ export function CheckoutForm({prefill,whatsappNumber='',slug,currency,codEnabled
    </details>}
    {markets&&markets.markets.filter((m:any)=>m.active!==false).length>1&&<div style={{marginTop:18}}>
      <label htmlFor="co-country">{t('country')}</label>
-     <CustomSelect id="co-country" className="input" value={marketCountry} aria-label={t('country')}
+     <CustomSelect id="co-country" className="input" style={{minHeight:52}} value={marketCountry} aria-label={t('country')}
        onChange={(e:any)=>{setMarketCountry(e.target.value);try{localStorage.setItem(`storvia-market-${slug}`,e.target.value)}catch{}window.dispatchEvent(new Event('storvia-market'))}}>
        {markets.markets.filter((m:any)=>m.active!==false).map((m:any)=>
          <option key={m.country} value={m.country} data-flag={m.country}>{countryName(m.country)} · {m.currency}</option>)}

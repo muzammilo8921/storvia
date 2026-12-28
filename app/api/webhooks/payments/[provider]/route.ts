@@ -66,7 +66,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
     orderNumber=String(obj?.metadata?.orderNumber||'');
     amountMinor=obj?.amount_total==null?-1:Number(obj.amount_total);
     currency=String(obj?.currency||'').toUpperCase();
-    paid=body?.type==='checkout.session.completed'&&obj?.payment_status==='paid';
+    // async_payment_succeeded: delayed methods complete unpaid first,
+    // then succeed — ignoring it left a paid order unpaid forever.
+    paid=(body?.type==='checkout.session.completed'
+      ||body?.type==='checkout.session.async_payment_succeeded')
+      &&obj?.payment_status==='paid';
     failed=body?.type==='checkout.session.expired'||body?.type==='checkout.session.async_payment_failed';
     providerTxnRef=String(obj?.payment_intent||'');
     if(['refund.updated','refund.created','charge.refund.updated'].includes(body?.type)){

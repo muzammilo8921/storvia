@@ -23,7 +23,7 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
  // the publicProduct allowlist, so sku/barcode/email/internal fields can
  // never cross to the browser even if a caller passes a raw Prisma row.
  const dto=publicProduct(product);
- const qv={id:dto.id,slug:dto.slug,title:dto.title,price:dto.price,
+ const qv={id:dto.id,slug:dto.slug,title:dto.title,price:0,
   compareAt:dto.compareAt,image:featuredImage(product),stock:(dto.stock??0)>0||dto.trackStock===false||String(product.backorder||'').startsWith('allow')?99:0,
   options:dto.options||'[]',media:dto.media||'[]',kind:dto.kind,
   preorderReleaseAt:dto.preorderReleaseAt,
@@ -33,12 +33,22 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
   ratingAvg:avg,ratingCount:count,
   variants:(dto.variants||[]).filter((v:any)=>v&&v.id&&typeof v.price==='number')
    .map((v:any)=>({...v,stock:v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow')?99:0}))};
- const buyable=qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):isPurchasable({title:product.title||'',price:product.price??0,stock:product.stock??0,trackStock:product.trackStock,backorder:product.backorder});
+ // dec28-next25: digital/membership/preorder are buyable at stock 0
+ // (same truth as AddToCart/catalog isBuyable) — card said "Sold out".
+ const virtual=['digital','membership'].includes(dto.kind)
+  ||(!!dto.preorderReleaseAt&&new Date(dto.preorderReleaseAt)>new Date());
+ const buyable=virtual||(qv.variants.length?qv.variants.some((v:any)=>isPurchasable(v)):isPurchasable({title:product.title||'',price:product.price??0,stock:product.stock??0,trackStock:product.trackStock,backorder:product.backorder}));
  // Variant prices differ: card must not promise the base price for every
  // size/option — show the cheapest purchasable price as "se shuru".
+ // Nothing purchasable: cheapest variant (headline fallback), not base.
  const purchasablePrices=qv.variants.filter((v:any)=>isPurchasable(v)).map((v:any)=>v.price);
- const minPrice=purchasablePrices.length?Math.min(...purchasablePrices):product.price;
+ const allPrices=qv.variants.map((v:any)=>v.price);
+ const minPrice=purchasablePrices.length?Math.min(...purchasablePrices)
+  :allPrices.length?Math.min(...allPrices):product.price;
  const priceRange=purchasablePrices.length>1&&Math.max(...purchasablePrices)>minPrice;
+ // Heart saves qv.price as savedPrice: base price made wishlist
+ // price-drop/total lie for variant products (dec28-next24).
+ qv.price=minPrice;
  const cardAlt=parseMedia(product.media).find((m:any)=>m.kind==='image')?.alt||product.title;
  return <div className="product-card" style={{position:'relative'}}>
   {wishlist&&<span style={{position:'absolute',top:10,right:10,zIndex:2}}><WishlistHeart slug={slug} product={qv}/></span>}
@@ -52,7 +62,7 @@ export function ProductCard({slug,product,currency,accent,wishlist,reviews,quick
    {count>0&&<div className="muted" style={{marginTop:4}} aria-label={`5 mein se ${Number(avg).toFixed(1)} stars, ${count} raye`}><span className="stars" aria-hidden="true">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5-Math.round(avg))}</span> {Number(avg).toFixed(1)} ({count} raye)</div>}
    <div className="row" style={{marginTop:8,flexWrap:'wrap',gap:8,alignItems:'baseline'}}>
     <b style={{color:accent||'#6d28d9'}}>{fmtPrice(minPrice,currency)}{priceRange&&<span style={{fontWeight:600}}> se shuru</span>}</b>
-    {!priceRange&&Number(product.compareAt)>minPrice&&<s className="muted" aria-label={`purani qeemat ${fmtPrice(product.compareAt,currency)}`}>{fmtPrice(product.compareAt,currency)}</s>}
+    {!priceRange&&(purchasablePrices.length>0||!qv.variants.length)&&Number(product.compareAt)>minPrice&&<s className="muted" aria-label={`purani qeemat ${fmtPrice(product.compareAt,currency)}`}>{fmtPrice(product.compareAt,currency)}</s>}
     {priceRange&&<span className="muted" style={{fontSize:13}}>size / option par qeemat badal sakti hai</span>}
     {!buyable&&<span className="pill">Sold out — stock khatam</span>}
    </div>

@@ -8,6 +8,7 @@ import {WISH_MAX} from '@/lib/wishlist';
 import {jsonRoute} from '@/lib/api-error';
 import {sessionIsMember} from '@/lib/member-access';
 import {sharedRateLimited} from '@/lib/auth-guard';import {clientIp} from '@/lib/rate-limit';
+import {minPurchasablePrice,priceRangeOf,isBuyable} from '@/lib/catalog';
 
 // Fresh-data resolver for the Wishlist app (mirrors recently-viewed).
 // The browser sends the product ids it saved; we return only live products
@@ -47,11 +48,14 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // Product.stock alone is 0 for variant-only products, which showed
   // "Stock khatam" + disabled cart button for in-stock items.
   const variantBuyable=(v:any)=>v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow');
-  const buyable=r.stock>0||['digital','membership'].includes(r.kind)
-   ||(r.preorderReleaseAt&&new Date(r.preorderReleaseAt)>new Date())
-   ||(r.variants||[]).some(variantBuyable);
-  return [r.id,{id:r.id,title:r.title,price:r.price,compareAt:r.compareAt,image:r.image,stock:buyable?99:0,
-   variants:(r.variants||[]).map((v:any)=>({...v,stock:variantBuyable(v)?99:0})),reviewCount:agg?.count||0,
+  // dec28-next24: price = cheapest purchasable (base price promised a
+  // sold-out size / nobody-pays price; total + price-drop lied with it).
+  // Variant stock bucketed (<=5 exact, else 99) so the move-to-cart cap
+  // is truthful without leaking exact inventory.
+  const buyable=isBuyable(r);
+  return [r.id,{id:r.id,title:r.title,price:minPurchasablePrice(r),priceRange:priceRangeOf(r),
+   compareAt:priceRangeOf(r)?null:r.compareAt,image:r.image,stock:buyable?99:0,
+   variants:(r.variants||[]).map((v:any)=>({...v,stock:!variantBuyable(v)?0:(v.trackStock===false||String(v.backorder||'').startsWith('allow')||v.stock>5)?99:v.stock})),reviewCount:agg?.count||0,
    ratingAverage:agg?.count?Math.round(agg.avg*10)/10:0}];
  }));
  return NextResponse.json({products:ids.map(id=>byId.get(id)).filter(Boolean)});

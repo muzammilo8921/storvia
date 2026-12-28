@@ -116,6 +116,10 @@ function declarationBlocked(d: string): boolean {
   const lower = cssProbe(d).trim();
   if (/expression\s*\(|javascript:|vbscript:|-moz-binding|behavior\s*:/.test(lower)) return true;
   if (/^position\s*:\s*fixed\b/.test(lower)) return true; // no viewport overlay / clickjacking
+  // var() indirection: --p:fixed;position:var(--p) computed to the same
+  // overlay/z-index the literal checks block. Position/stacking must be
+  // literal so they can be audited here.
+  if (/^(position|z-index)\s*:[^;]*\bvar\s*\(/.test(lower)) return true;
   // No stacking above platform chrome (cart drawer/modals) from a section.
   const z = /^z-index\s*:\s*(-?\d+)/.exec(lower);
   if (z && Number(z[1]) > 10) return true;
@@ -304,6 +308,11 @@ function cleanDeclarations(body: string, keyframes: Map<string, string>): string
   return splitTopLevel(body, ';')
     .map(d => d.trim())
     .filter(Boolean)
+    // CSS nesting: `.a{& ~ footer{...}}` / `.a{~ footer{...}}` styles
+    // elements OUTSIDE the section (sibling of the scoped root). A real
+    // declaration never carries a brace outside a quoted string
+    // (content:"{" stays), so brace-bearing chunks are dropped whole.
+    .filter(d => !/[{}]/.test(d.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""')))
     // Same probe as inline styles: CSS escapes (\66 ixed) must not smuggle
     // position:fixed past the overlay block in scoped merchant CSS either.
     .filter(d => !declarationBlocked(d))
@@ -333,6 +342,12 @@ function parseRules(css: string): { prelude: string; body: string | null }[] {
       if (c === '{' || c === ';') break;
       prelude += c; i++;
     }
+    // Stray closing brace in a prelude (`} footer{...}`): the old parser
+    // kept it, scopeSelector prefixed `.sv-x } footer` and the rule
+    // escaped the section entirely, styling the whole page/dashboard.
+    // Discard everything up to the last stray `}` — it closed nothing
+    // we opened — and scope only what follows it.
+    if (prelude.includes('}')) prelude = prelude.slice(prelude.lastIndexOf('}') + 1);
     prelude = prelude.trim();
     if (i >= css.length) { if (prelude) rules.push({ prelude, body: null }); break; }
     if (css[i] === ';') { i++; if (prelude) rules.push({ prelude, body: null }); continue; }
@@ -366,13 +381,23 @@ function scopeRules(css: string, scope: string, keyframes: Map<string, string>):
       const renamed = name.startsWith(`${scope}-`) ? name : `${scope}-${name}`;
       keyframes.set(name, renamed);
       const frames = parseRules(body)
-        .filter(r => r.body !== null)
+        // Frame preludes are emitted raw: only from/to/percent lists may
+        // pass, never a selector smuggled into @keyframes.
+        .filter(r => r.body !== null &&
+          /^(from|to|\d+(?:\.\d+)?%)(\s*,\s*(from|to|\d+(?:\.\d+)?%))*$/i.test(r.prelude.trim()))
         .map(r => `${r.prelude}{${cleanDeclarations(r.body as string, keyframes)}}`)
         .join('');
       out.push(`@${kf[1] || ''}keyframes ${renamed}{${frames}}`);
       continue;
     }
     if (GROUP_AT_RULES.test(prelude)) {
+      // @scope/@document preludes name their own root (body, a URL):
+      // unwrap them — inner selectors are already scoped to the section,
+      // so the wrapper can only widen where they apply.
+      if (/^@(scope|document)\b/i.test(prelude)) {
+        out.push(scopeRules(body, scope, keyframes));
+        continue;
+      }
       out.push(`${prelude}{${scopeRules(body, scope, keyframes)}}`);
       continue;
     }

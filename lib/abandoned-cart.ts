@@ -243,7 +243,11 @@ export async function sendDueRecoveryEmails(opts: { olderThanMinutes?: number; l
       attempted++;
       try {
         const r = await sendRecoveryEmail(cart.id, cart.storeId);
-        if (r.ok && r.dev) dev++; else if (r.ok) sent++; else skipped++;
+        // Mail/provider failure (502) is failed, not skipped: counting
+        // it as skipped let the cron record ok while no recovery mail
+        // went out. Ineligible/cooldown/suppressed stays skipped.
+        if (r.ok && r.dev) dev++; else if (r.ok) sent++;
+        else if ((r as any).status >= 500) failed++; else skipped++;
       } catch { failed++; }
     }
     if (batch.length < 50) break;

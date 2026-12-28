@@ -8,7 +8,10 @@ import {recordCron} from '@/lib/cron-jobs';
 export const dynamic='force-dynamic';
 async function GETHandler(req:Request){
  const authError=cronAuthError(req);if(authError)return authError;
- const r=await retryDueWebhooks(50);await recordCron('webhooks','ok',r);return NextResponse.json({ok:true,...r});
+ const r=await retryDueWebhooks(50);
+ const partial=!!(r.listFailed||r.pruneFailed);
+ await recordCron('webhooks',partial?'partial':'ok',r);
+ return NextResponse.json({ok:!partial,...r},{status:partial?500:200});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

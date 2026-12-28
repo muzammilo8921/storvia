@@ -5,6 +5,8 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/components/empty-state';
 import { useConfirm } from './modal-drawer';
+import { useUnsavedGuard } from './use-unsaved-guard';
+import { SaveStatus } from './save-status';
 import { EmailBuilder } from './email-builder';
 import Link from 'next/link';
 
@@ -25,7 +27,7 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
   const [list, setList] = useState<Campaign[]>(initial);
   const [editing, setEditing] = useState<Campaign | null>(null);
   const [form, setForm] = useState<any>({ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' });
-  const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [msgAt, setMsgAt] = useState<'form'|'list'>('form'); const [busy, setBusy] = useState('');
   const [password, setPassword] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [snap, setSnap] = useState(() => JSON.stringify(form));
@@ -39,7 +41,9 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
     failed: list.reduce((n, c) => n + (c.failed || 0), 0),
   }), [list]);
 
-  async function call(action: string, extra: any = {}) {
+  useUnsavedGuard(dirty || !!password, 'campaign edits');
+  async function call(action: string, extra: any = {}, where: 'form'|'list' = 'form') {
+    setMsgAt(where);
     setBusy(action); setMsg(''); setErr('');
     try {
       const r = await fetch('/api/owner/newsletter', {
@@ -82,8 +86,11 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
   const ctaProblem = (form.ctaLabel||'').trim() && !form.ctaUrl.trim() ? 'Button label is set but the button link is empty — no button will appear.'
     : (form.ctaUrl||'').trim() && !(form.ctaLabel||'').trim() ? 'Button link is set but the label is empty — no button will appear.'
     : (form.ctaUrl||'').trim() && !/^https:\/\//i.test((form.ctaUrl||'').trim()) ? 'Button link must start with https:// — customers will not be sent to it otherwise.' : '';
-  const sendProblem = !(form.subject||'').trim() ? 'Subject is blank — write one before testing, scheduling or sending.'
-    : !(form.body||'').trim() && !(form.html||'').trim() ? 'Message is empty — write something before testing, scheduling or sending.' : ctaProblem;
+  const started = !!(editing || (form.name||'').trim() || (form.body||'').trim() || (form.html||'').trim());
+  const subjectProblem = started && !(form.subject||'').trim() ? 'Subject is blank — write one before testing, scheduling or sending.' : '';
+  const bodyProblem = started && (form.subject||'').trim() && !(form.body||'').trim() && !(form.html||'').trim() ? 'Message is empty — write something before testing, scheduling or sending.' : '';
+  const sendProblem = !(form.subject||'').trim() ? 'subject'
+    : !(form.body||'').trim() && !(form.html||'').trim() ? 'body' : ctaProblem;
 
   return <div>
     <h1 style={{ marginBottom: 4 }}>Newsletter campaigns</h1>
@@ -92,8 +99,6 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
       Email is not set up yet, so campaigns can be drafted but will not send.
       Set it up in <Link href="/owner/settings?tab=email" style={{fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 6px'}}>Settings → Email / OTP</Link>, then send — nothing counts as sent until mail actually goes out.
     </div>}
-    {msg && <div className="success" role="status" aria-live="polite" style={{ marginTop: 14 }}>{msg}</div>}
-    {err && <div className="error" role="alert" style={{ marginTop: 14 }}>{err}</div>}
 
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(150px,100%),1fr))', gap: 14, margin: '18px 0' }}>
       {([['Campaigns', stats.total, ''], ['Sent campaigns', stats.sent, 'sent'], ['Scheduled', stats.scheduled, 'scheduled'], ['Emails delivered', stats.delivered, ''], ['Failed', stats.failed, 'failed']] as [string, number, string][])
@@ -112,7 +117,8 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         <label htmlFor="camp-name">Campaign name (only you see this)</label>
         <input id="camp-name" className="input" value={form.name} onChange={set('name')} placeholder="July feature launch" />
         <label htmlFor="camp-subject" style={{ display: 'block', marginTop: 14 }}>Subject</label>
-        <input id="camp-subject" className="input" value={form.subject} onChange={set('subject')} placeholder="Something new on Storvia" />
+        <input id="camp-subject" className="input" value={form.subject} onChange={set('subject')} placeholder="Something new on Storvia" aria-invalid={!!subjectProblem} aria-describedby={subjectProblem?'camp-subject-err':undefined} />
+        {subjectProblem && <p id="camp-subject-err" role="alert" style={{fontSize:13,fontWeight:700,color:'#b91c1c',margin:'6px 0 0'}}>⚠ {subjectProblem}</p>}
         <label htmlFor="camp-pre" style={{ display: 'block', marginTop: 14 }}>Preheader (inbox preview text)</label>
         <input id="camp-pre" className="input" value={form.preheader} onChange={set('preheader')} placeholder="A quick look at what changed" />
         <label htmlFor="camp-audience" style={{ display: 'block', marginTop: 14 }}>Audience</label>
@@ -123,20 +129,22 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         <EmailBuilder body={form.body} setBody={v => setForm({ ...form, body: v })}
           html={form.html} setHtml={v => setForm({ ...form, html: v })}
           subject={form.subject} setSubject={v => setForm({ ...form, subject: v })} brand="Storvia" />
+        {bodyProblem && <p role="alert" style={{fontSize:13,fontWeight:700,color:'#b91c1c',margin:'6px 0 0'}}>⚠ {bodyProblem}</p>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(220px,100%),1fr))', gap: 12, marginTop: 14 }}>
           <div><label htmlFor="camp-cta">Button label (optional)</label><input id="camp-cta" className="input" value={form.ctaLabel} onChange={set('ctaLabel')} placeholder="Open Storvia" /></div>
           <div><label htmlFor="camp-cta-url">Button link</label><input id="camp-cta-url" className="input" value={form.ctaUrl} onChange={set('ctaUrl')} placeholder="https://…" /></div>
         </div>
+        {ctaProblem && <p role="alert" style={{fontSize:13,fontWeight:700,color:'#b91c1c',margin:'6px 0 0'}}>⚠ {ctaProblem}</p>}
         <label htmlFor="camp-when" style={{ display: 'block', marginTop: 14 }}>Schedule for (optional)</label>
         <input id="camp-when" className="input" type="datetime-local" value={form.scheduledAt} onChange={set('scheduledAt')} />
         <p className="muted" style={{ fontSize: 13 }}>Scheduled campaigns send automatically at that time.</p>
         {pastSchedule && <p role="alert" style={{fontSize:13,fontWeight:700}}>⚠ That time is already past — pick a future time, or it may send straight away.</p>}
-        {sendProblem && <p role="alert" style={{fontSize:13,fontWeight:700}}>⚠ {sendProblem}</p>}
-        {ctaProblem && ctaProblem!==sendProblem && <p role="alert" style={{fontSize:13,fontWeight:700}}>⚠ {ctaProblem}</p>}
         <label htmlFor="camp-pw" style={{ display: 'block', marginTop: 14 }}>Owner password (required to schedule, send, test, unschedule or delete a scheduled campaign)</label>
         <input id="camp-pw" className="input" type="password" autoComplete="current-password" value={password}
           onChange={e => setPassword(e.target.value)} placeholder="Confirm with your password" />
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 18 }}>
+        {msg && msgAt==='form' && <div className="success" role="status" aria-live="polite" style={{ marginTop: 14 }}>{msg}</div>}
+        {err && msgAt==='form' && <div className="error" role="alert" style={{ marginTop: 14 }}>{err}</div>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 18, alignItems: 'center' }}>
           <button className="btn secondary" style={{minHeight:44}} disabled={!!busy} onClick={async () => {
             const d = await call(editing ? 'update' : 'create');
             if (d) { setMsg('Draft saved.'); setSnap(JSON.stringify(form)); if (!editing && d.campaign) setEditing(d.campaign); }
@@ -156,14 +164,16 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
             if (d?.campaign) { setEditing(null); const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' }; setForm(f0); setSnap(JSON.stringify(f0)); setMsg(`Sent to ${d.campaign.sent} of ${d.campaign.recipients} recipients${d.campaign.failed ? ` (${d.campaign.failed} failed)` : ''}${d.campaign.skipped ? ` (${d.campaign.skipped} unsubscribed skipped)` : ''}.`); reset(); }
           }}>{busy === 'send' ? 'Sending…' : 'Send now'}</button>
           {editing && <button type="button" className="btn secondary" style={{minHeight:44}} disabled={!!busy} onClick={reset}>New campaign</button>}
+          {(editing||dirty)&&<SaveStatus busy={busy==='create'||busy==='update'} dirty={dirty} savedLabel="Draft saved" />}
         </div>
         {!editing ? <p className="muted" style={{ fontSize: 13 }}>Save the draft first, then Schedule or Send now unlocks.</p> : dirty ? <p className="muted" style={{ fontSize: 13 }}>Save the draft first — Schedule and Send now use the saved version, not unsaved edits.</p> : !form.scheduledAt && <p className="muted" style={{ fontSize: 13 }}>Pick a date and time above to unlock Schedule.</p>}
-        {dirty && <p role="status" style={{ fontSize: 13, fontWeight: 700 }}>● Unsaved changes — Save draft before sending, so what sends is what you see.</p>}
       </form>
     </div>
 
     <div className="card" style={{ overflowX:'visible', marginTop: 20 }}>
       <h2 style={{ marginTop: 0 }}>All campaigns</h2>
+      {msg && msgAt==='list' && <div className="success" role="status" aria-live="polite" style={{ marginBottom: 12 }}>{msg}</div>}
+      {err && msgAt==='list' && <div className="error" role="alert" style={{ marginBottom: 12 }}>{err}</div>}
       {list.length === 0 ? <EmptyState compact bare kind="campaigns" /> : shownList.length === 0 ? <p className="muted">No {statusFilter} campaigns. <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={() => setStatusFilter('all')}>Show all</button></p> : <>
         <table><thead><tr><th>Campaign</th><th>Audience</th><th>Status</th><th>Recipients</th><th>Sent / Failed</th><th>When</th><th></th></tr></thead>
           <tbody>{shownList.map(c => <tr key={c.id}>
@@ -175,12 +185,12 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
             <td>{c.sentAt ? when(c.sentAt) : c.scheduledAt ? `⏰ ${when(c.scheduledAt)}` : when(c.createdAt)}</td>
             <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {c.status !== 'sent' && c.status !== 'sending' && <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => edit(c)}>Edit</button>}
-              {c.status === 'scheduled' && <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { if (await confirmDialog({ title: `Unschedule "${c.name}"?`, description: 'It becomes a draft and will not send by itself. You can schedule it again later.', confirmLabel: 'Unschedule', cancelLabel: 'Keep scheduled' })) { const d = await call('unschedule', { id: c.id }); if (d) setMsg('Unscheduled — it is a draft now and will not send by itself.'); } }}>Unschedule</button>}
-              <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { const d = await call('duplicate', { id: c.id }); if (d) setMsg('Duplicated as a new draft.'); }}>Duplicate</button>
+              {c.status === 'scheduled' && <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { if (await confirmDialog({ title: `Unschedule "${c.name}"?`, description: 'It becomes a draft and will not send by itself. You can schedule it again later.', confirmLabel: 'Unschedule', cancelLabel: 'Keep scheduled' })) { const d = await call('unschedule', { id: c.id }, 'list'); if (d) setMsg('Unscheduled — it is a draft now and will not send by itself.'); } }}>Unschedule</button>}
+              <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { const d = await call('duplicate', { id: c.id }, 'list'); if (d) setMsg('Duplicated as a new draft.'); }}>Duplicate</button>
               <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { if (await confirmDialog({
                 title: `Delete campaign "${c.name}"?`, danger: true,
                 description: 'The draft and its send history will be removed. This cannot be undone.',
-                confirmLabel: 'Delete campaign', cancelLabel: 'Keep it' })) { await call('delete', { id: c.id }); if (editing?.id === c.id) { const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' }; setEditing(null); setForm(f0); setSnap(JSON.stringify(f0)); } } }}>Delete</button>
+                confirmLabel: 'Delete campaign', cancelLabel: 'Keep it' })) { await call('delete', { id: c.id }, 'list'); if (editing?.id === c.id) { const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' }; setEditing(null); setForm(f0); setSnap(JSON.stringify(f0)); } } }}>Delete</button>
             </div></td>
           </tr>)}</tbody></table><p className="muted" role="status">Showing {shownList.length} of {list.length} campaigns.</p></>}
     </div>
