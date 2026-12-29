@@ -6,6 +6,7 @@ import { csvCell } from './sanitize';
 import { productsExportCsv } from './product-csv';
 import { ordersExportCsv } from './order-csv';
 import { sha256Hex } from './backup-manifest';
+import { isOffValue } from './validation';
 
 export type ExportFile = { name: string; content: string };
 type Row = Record<string, any>;
@@ -25,7 +26,9 @@ const isSecretKey=(k:string)=>k==='slugHistory'
  ||/(^|[^a-z])(pin|cvv|cvc)([^a-z]|$)|Pin(?![a-z])|pinCode|cardNumber|cardNo$/i.test(k)
  ||(/^bank/i.test(k)&&k!=='bankDetails'&&k!=='bankTransferEnabled')
  ||SECRET_KEY.test(k)
- ||/oauth|cookie(?!Consent)/i.test(k)||/[Pp]wd(?![a-z])|PWD|[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/.test(k); // batch64 pwd/cookie/auth, aligned with store-settings
+ ||/oauth|cookie(?!Consent)/i.test(k)||/[Pp]wd(?![a-z])|PWD|[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/.test(k)
+ ||/certificate|signature/i.test(k) // batch65 cert/signature/hash/auth/pwd, aligned with store-settings
+ ||/(^|[^a-z])(cert|sig|hash|auth|pwd)([^a-z]|$)|Cert(?![a-z])|Sig(?![a-z])|Hash(?![a-z])|Auth(?![a-z])|Pwd(?![a-z])/.test(k);
 export function stripSecrets(v: any, depth = 0): any {
   if (Array.isArray(v)) return depth >= 12 ? null : v.map((x) => stripSecrets(x, depth + 1));
   if (v && typeof v === 'object' && !(v instanceof Date)) {
@@ -140,7 +143,7 @@ function derivedExtras(data: ExportData): ExportExtras {
   const zones = asArray(settings.shippingZones);
   if (zones.length) out.shippingZones = zones.map((z: Row, i: number) => ({
     id: z.id || `zone-${i + 1}`, name: z.name || '', countries: z.countries ?? [],
-    rates: z.rates ?? [], active: z.active !== false,
+    rates: z.rates ?? [], active: !isOffValue(z.active), // " FALSE " zone exported active
   }));
   if (settings.customDomain)
     out.domains = [{domain: String(settings.customDomain), status: String(settings.domainStatus || 'pending')}];

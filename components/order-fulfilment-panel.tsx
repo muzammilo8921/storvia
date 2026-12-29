@@ -2,7 +2,7 @@
 // Fulfilment panel (parity): COD confirmation (call / WhatsApp tap-to-send +
 // outcome recording), order edit before dispatch, packing slip + invoice
 // print links. Server recomputes prices/totals/stock — see orders-actions.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import { useUnsavedGuard } from './use-unsaved-guard';
@@ -44,9 +44,14 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
     itemId: i.id, productId: i.productId || '', variantId: '',
     title: i.title, variant: i.variant, price: i.price, quantity: i.quantity }));
   const [lines, setLinesState] = useState<Line[]>(initialLines);
+  // Same-tick double-tap: busy is state, so a ref lock taken before any
+  // confirm is the only thing that stops a second COD record / save.
+  const lockRef = useRef(false);
+  const latestRef = useRef({ form, lines, codNote });
+  latestRef.current = { form, lines, codNote };
   // Line edits clear a stale result too, like field edits already did.
   const setLines = (next: Line[]) => { setResult(null); setLinesState(next); };
-  const set = (k: string) => (e: any) => { setResult(null); setFieldErr(f=>({...f,[k]:''})); setForm({ ...form, [k]: e.target.value }); };
+  const set = (k: string) => (e: any) => { setResult(null); setFieldErr(f=>({...f,[k]:''})); setForm(f => ({ ...f, [k]: e.target.value })); };
   const editDirty = JSON.stringify(form) !== JSON.stringify({ name: order.name, email: order.email, phone: order.phone,
     address: order.address, city: order.city, province: order.province, postalCode: order.postalCode,
     note: order.note, shipping: String(order.shipping), discount: String(order.discount) })
@@ -65,8 +70,8 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
     taxRate: order.taxRate, taxInclusive: order.taxInclusive,
   }), [lines, form.discount, form.shipping, order.taxRate, order.taxInclusive]);
 
-  async function act(action: string, extra: Record<string, unknown>, okMsg: string, zone: 'cod'|'edit' = 'edit') {
-    if (busy) return false;
+  async function act(action: string, extra: Record<string, unknown>, okMsg: string, zone: 'cod'|'edit' = 'edit', preLocked = false) {
+    if (!preLocked) { if (lockRef.current) return false; lockRef.current = true; }
     setBusy(action); setResult(null);
     try {
       const r = await fetch(`/api/dashboard/${slug}/orders-actions`, {
@@ -74,22 +79,25 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
         body: JSON.stringify({ action, orderId: order.id, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setResult({zone, text: humanError({status: r.status, server: d.error, action: 'Order update', dataSafe: 'Nothing was changed.'})}); return false; }
+      if (!r.ok || d?.ok === false) { setResult({zone, text: humanError({status: r.status, server: d.error, action: 'Order update', dataSafe: 'Nothing was changed.'})}); return false; }
       setResult({zone, text: okMsg, ok: true}); router.refresh(); return true;
     } catch { setResult({zone, text: NETWORK_ERROR('Order update') + ' Nothing was changed.'}); return false; }
-    finally { setBusy(''); }
+    finally { setBusy(''); lockRef.current = false; }
   }
 
   const outcomeBtn = (outcome: string, label: string, cls = 'btn secondary small') => (
     <button key={outcome} className={cls} style={{ minHeight: 44 }} disabled={!!busy}
       onClick={async () => {
+        if (lockRef.current) return; lockRef.current = true;
+        const sentNote = codNote;
         if ((outcome === 'refused' || outcome === 'wrong-number') && !(await confirm({
           title: `Record “${label}”?`, danger: true,
           description: 'This marks the order as do-not-dispatch until you have spoken to the customer. The order itself is not cancelled.',
           confirmLabel: 'Record it', cancelLabel: 'Not yet',
-        }))) return;
-        void act('cod-confirm', { outcome, channel, note: codNote },
-        outcome === 'confirmed' ? 'COD confirmed.' : `Recorded: ${label}.`, 'cod').then((ok) => ok && setCodNote('')); }}>
+        }))) { lockRef.current = false; return; }
+        void act('cod-confirm', { outcome, channel, note: sentNote },
+        outcome === 'confirmed' ? 'COD confirmed.' : `Recorded: ${label}.`, 'cod', true)
+        .then((ok) => { if (ok && latestRef.current.codNote === sentNote) setCodNote(''); }); }}>
       {label}</button>
   );
 
@@ -137,7 +145,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
             <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
               <input className="input" style={{ flex: '1 1 200px', minHeight: 44 }} value={codNote}
                 aria-label="Confirmation note" placeholder="Note (optional)"
-                onChange={(e) => setCodNote(e.target.value)} />
+                onChange={(e) => { setResult(r => r?.zone === 'cod' ? null : r); setCodNote(e.target.value); }} />
               {outcomeBtn('confirmed', 'Customer confirmed', 'btn small')}
               {outcomeBtn('no-answer', 'No answer')}
               {outcomeBtn('refused', 'Refused')}
@@ -164,9 +172,14 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
             const items = lines.map((l) => l.itemId
               ? { itemId: l.itemId, quantity: l.quantity }
               : { productId: l.productId, variantId: l.variantId || null, quantity: l.quantity });
+            const sentSnap = JSON.stringify({ form, lines });
             if (await act('order-edit', { ...form,
               shipping: Number(form.shipping) || 0, discount: Number(form.discount) || 0, items },
-              'Order updated.')) setEditing(false);
+              'Order updated.')) {
+              // Typing during the save must not be closed over / eaten.
+              if (JSON.stringify({ form: latestRef.current.form, lines: latestRef.current.lines }) === sentSnap) setEditing(false);
+              else setResult({ zone: 'edit', ok: true, text: 'Order updated. Newer edits are not saved yet.' });
+            }
           }}>
           <b>{order.status === 'draft' ? 'Edit draft order' : 'Edit order'}</b>
           <p className="muted" style={{ fontSize: 13 }}>
@@ -249,7 +262,9 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
           <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button className="btn small" style={{ minHeight: 44 }} disabled={!!busy} type="submit">
               {busy === 'order-edit' ? 'Saving…' : 'Save changes'}</button>
-            <button className="btn secondary small" style={{ minHeight: 44 }} type="button" onClick={async () => {
+            <button className="btn secondary small" style={{ minHeight: 44 }} type="button" disabled={!!busy} onClick={async () => {
+              if (lockRef.current) return; lockRef.current = true;
+              try {
               if (editDirty && !(await confirm({ title: 'Throw away these edits?', danger: true,
                 description: 'Nothing has been saved yet — your changes to this order will be lost.',
                 confirmLabel: 'Throw away', cancelLabel: 'Keep editing' }))) return;
@@ -260,6 +275,7 @@ export function OrderFulfilmentPanel({ slug, storeName, order, cod, canEdit, edi
                 postalCode: order.postalCode, note: order.note,
                 shipping: String(order.shipping), discount: String(order.discount) });
               setLinesState(initialLines()); setFieldErr({}); setEditing(false);
+              } finally { lockRef.current = false; }
             }}>Cancel</button>
             {editDirty && <SaveStatus dirty busy={busy === 'order-edit'} />}
           </div>

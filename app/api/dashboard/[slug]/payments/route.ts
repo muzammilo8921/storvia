@@ -27,8 +27,9 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
   const statuses=await connectionStatuses(c!.store.id);
   const byProvider=Object.fromEntries(statuses.map(s=>[s.provider,s]));
   return NextResponse.json({ok:true,businessCountry,
-    codEnabled:settings.codEnabled!==false,
-    bankTransferEnabled:!!settings.bankTransferEnabled,
+    codEnabled:settings.codEnabled===undefined?true
+      :(settings.codEnabled===true||settings.codEnabled==='true'||settings.codEnabled===1),
+    bankTransferEnabled:settings.bankTransferEnabled===true||settings.bankTransferEnabled==='true'||settings.bankTransferEnabled===1,
     bankReady:!!String(settings.bankDetails||'').trim(),
     providers:ALL_PROVIDERS.filter(p=>PROVIDER_META[p].kind==='online').map(p=>({
       provider:p,label:PROVIDER_META[p].label,

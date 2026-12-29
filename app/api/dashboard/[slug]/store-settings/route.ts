@@ -8,8 +8,7 @@ import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
-import {parseJSON} from '@/lib/utils';
-import {STORE_CATEGORIES,normalizeStoreSettings,parseStoreSettings,validateStoreSettings,redactStoreSettings,scrubSecretSettingsKeys} from '@/lib/store-settings';
+import {STORE_CATEGORIES,normalizeStoreSettings,parseStoreSettings,validateStoreSettings,redactStoreSettings,scrubSecretSettingsKeys,stripForgeSettingsKeys} from '@/lib/store-settings';
 import {jsonRoute} from '@/lib/api-error';
 import {updateStoreSettingsCas} from '@/lib/store-settings-cas';
 import {mergeSettingsBlob} from '@/lib/tenant';
@@ -91,7 +90,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    if((incoming[k]===''||incoming[k]===null)&&stored[k]!==undefined&&stored[k]!==''&&stored[k]!==null&&!clear.has(k))delete incoming[k];
   }
   const merged=mergeSettingsBlob(JSON.stringify(stored),incoming);
-  const settings=normalizeStoreSettings(merged);
+  const settings=stripForgeSettingsKeys(normalizeStoreSettings(merged)); // legacy forge keys not re-persisted
   // WhatsApp number set here turns the button back on; explicitly clearing a
   // previously-set number turns it off (whatsappOff beats the phone fallback).
   // An always-empty field leaves the flag untouched.
@@ -100,8 +99,17 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const invalid=validateStoreSettings(settings);
   if(invalid)return{error:invalid};
   // Currency lives in settings AND theme; storefront/cart/checkout read theme.currency.
-  const theme=parseJSON<any>(fresh.theme,{});
-  const themeObj=(theme&&typeof theme==='object'&&!Array.isArray(theme))?theme:{};
+  // Corrupt/non-object theme blob must not read as {}: the extra theme
+  // write below would replace the whole theme (preset/colours/hero/
+  // menus) with just {currency} and claim success (settings CAS guards
+  // the settings blob; this currency sync bypassed the theme guard).
+  let themeObj:Record<string,any>={};
+  if(String(fresh.theme||'').trim()){
+   let theme:any;try{theme=JSON.parse(fresh.theme)}catch{theme=null}
+   if(!theme||typeof theme!=='object'||Array.isArray(theme))
+    return{error:'Store theme data is corrupted. Contact support before saving.',status:500};
+   themeObj=theme;
+  }
   return{settings,value:settings,extra:{
    ...(p.data.name!==undefined?{name:p.data.name}:{}),
    ...(p.data.category!==undefined?{category:p.data.category}:{}),

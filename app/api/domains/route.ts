@@ -60,8 +60,12 @@ async function detachIfOrphaned(domain:string,exceptStoreId:string):Promise<stri
     // lock-hold was scan+15s and could pass the 30s tx timeout — the
     // detach then HAD happened but the catch below claimed it had not.
     const lockStart=Date.now();
-    if(await claimedByOtherTx(tx,domain,exceptStoreId,Date.now()+10_000))return notes;
+    if(await claimedByOtherTx(tx,domain,exceptStoreId,lockStart+10_000))return notes; // budget from lock entry, not scan start
     const self=await tx.store.findUnique({where:{id:exceptStoreId},select:{settings:true}});
+    // Self-read counts too (batch65): it ran after the scan with no
+    // budget check, so scan+read could pass the detach budget and
+    // the left<1000 gate below was the only (late) guard.
+    if(Date.now()-lockStart>14_000){notes.push(`Could not detach ${domain} from hosting right now (detach budget exhausted by the claim check). Remove it in the Vercel project settings if it is still attached there.`);return notes}
     const d=self?domainOf(self):null;
     if(d?.customDomain&&domainHosts(d.customDomain).some(h=>domainHosts(domain).includes(h))
        &&(d.domainStatus==='verified'||d.domainStatus==='live'))return notes;
@@ -112,7 +116,7 @@ async function saveDomainIfStillClaimed(storeId:string,domain:string,token:strin
     if(!fresh)return{error:'changed' as const};
     const cur=parseJSON<any>(fresh.settings,{});
     if(cur.customDomain!==domain||(token&&cur.domainToken!==token))return{error:'changed' as const};
-    if(await claimedByOtherTx(tx,domain,storeId))return{error:'conflict' as const};
+    if(await claimedByOtherTx(tx,domain,storeId,Date.now()+10_000))return{error:'conflict' as const}; // locked scan budget (batch65)
     const next={...cur,...patch};
     await tx.store.update({where:{id:storeId},data:{settings:JSON.stringify(next)}});
     return{settings:next};
@@ -261,7 +265,7 @@ async function POSTHandler(req:Request){
       // between the availability check and this write.
       const outcome=await prisma.$transaction(async(tx:any)=>{
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:slug-claim'}))`;
-        if(await slugReservedByOther(v.slug,store.id,storeOwner?.email||ctx.user.email,tx))return{kind:'reserved' as const};
+        if(await slugReservedByOther(v.slug,store.id,storeOwner?.email||ctx.user.email,tx,Date.now()+10_000))return{kind:'reserved' as const}; // locked scan budget
         const holder=await tx.store.findUnique({where:{slug:v.slug},select:{id:true}});
         // Holder is THIS store (a concurrent rename already landed):
         // that is success, not another store's 409.
@@ -284,14 +288,16 @@ async function POSTHandler(req:Request){
           detail:`slug=${store.slug} store=${store.id} owner=${(storeOwner?.email||ctx.user.email).toLowerCase()}`.slice(0,500)}});
         return{kind:'ok' as const};
       },{maxWait:15_000,timeout:20_000});
-      if(outcome.kind==='reserved')return err(`"${v.slug}" is reserved for its previous store for 30 days. Pick another address.`,409);
-      if(outcome.kind==='taken')return err(`"${v.slug}" is already taken.`,409);
+      // One answer for taken/reserved (batch65 oracle): distinguishing
+      // leaked a previous owner's rename/delete + reservation window.
+      if(outcome.kind==='reserved'||outcome.kind==='taken')return err(`"${v.slug}" is already taken or reserved. Pick another address.`,409);
       if(outcome.kind==='corrupt')return err('Store settings data is corrupted. Contact support before changing the address.',500);
       if(outcome.kind==='unchanged')return NextResponse.json({ok:true,slug:v.slug,unchanged:true});
       if(outcome.kind!=='ok')return err('Store address changed just now. Reload and try again.',409);
       return NextResponse.json({ok:true,slug:v.slug,path:`/s/${v.slug}`,subdomain:storeSubdomain(v.slug,await effectiveDomainConfig()),
         note:'Old /s/'+store.slug+' links stop working — share the new address. The old address stays reserved for your store for 30 days.'});}
-    catch(e:any){if(e?.code==='P2002'||String(e?.message||e).includes('Unique'))return err('That address was just taken. Pick another.',409);
+    catch(e:any){if(e?.code==='SCAN_DEADLINE')return err('Another address change is in progress. Try again in a few seconds.',409);
+      if(e?.code==='P2002'||String(e?.message||e).includes('Unique'))return err('That address was just taken. Pick another.',409);
       console.error('[domains] slug rename failed:',e instanceof Error?e.message:e);
       return err('Could not change the store address. Please try again.',500)}
   }
@@ -310,7 +316,7 @@ async function POSTHandler(req:Request){
       const fresh=await tx.store.findUnique({where:{id:store.id},select:{settings:true}});
       const cur=parseSettingsStrict(fresh?.settings);
       if(!cur)return{kind:'corrupt' as const,settings:{},previous:''};
-      if(await claimedByOtherTx(tx,v.domain,store.id))
+      if(await claimedByOtherTx(tx,v.domain,store.id,Date.now()+10_000)) // locked scan budget (batch65)
         return{kind:'conflict' as const,settings:cur,previous:''};
       if(cur.customDomain===v.domain&&(cur.domainToken||cur.domainStatus==='verified'||cur.domainStatus==='live')){
         // Re-connecting an EXPIRED unverified claim renews it: the old
@@ -328,7 +334,7 @@ async function POSTHandler(req:Request){
         domainClaimedAt:same&&cur.domainClaimedAt?cur.domainClaimedAt:new Date().toISOString()};
       await tx.store.update({where:{id:store.id},data:{settings:JSON.stringify(next)}});
       return{kind:'ok' as const,settings:next,previous:same?'':(typeof cur.customDomain==='string'?cur.customDomain:'')};
-    });}catch(e){if(isLockTimeout(e))return err('Another domain change is in progress. Try again in a few seconds.',409);throw e}
+    });}catch(e:any){if(isLockTimeout(e)||e?.code==='SCAN_DEADLINE')return err('Another domain change is in progress. Try again in a few seconds.',409);throw e}
     if(claim.kind==='corrupt')
       return err('Store settings data is corrupted. Contact support before connecting a domain.',500);
     if(claim.kind==='conflict')

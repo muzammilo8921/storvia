@@ -78,13 +78,16 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // choice in the returns form (server validates the exact title).
   const productIds = [...new Set(order.items.map((i: any) => i.productId).filter(Boolean))] as string[];
   const variantOptionsByProduct: Record<string, string[]> = {};
+  const kindByProduct: Record<string, any> = {};
   if (productIds.length) {
     const products = await prisma.product.findMany({
       where: { id: { in: productIds }, storeId: store.id },
-      select: { id: true, variants: { where: { active: true }, select: { title: true }, orderBy: { position: 'asc' } } },
+      select: { id: true, kind: true, requiresShipping: true, variants: { where: { active: true }, select: { title: true }, orderBy: { position: 'asc' } } },
     }).catch(() => []);
-    for (const pr of products as any[])
+    for (const pr of products as any[]) {
       variantOptionsByProduct[pr.id] = pr.variants.map((v: any) => String(v.title)).filter(Boolean);
+      kindByProduct[pr.id] = pr;
+    }
   }
   const rs = returnSettingsFromStore((store as any).settings);
   // dec28-next31: preorder total is only the advance — tracking COD
@@ -96,6 +99,13 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   return NextResponse.json({ order: toTrackedOrder(order,
     (order as any).currency === 'PKR' ? 'Rs' : ((order as any).currency || store.themeObj?.currency || 'Rs'),
     { courier, variantOptionsByProduct,
+      // dec29-next49: sab items download/membership hon to parcel/rider
+      // wording jhoot hai; product delete ho chuka ho to parcel wording
+      // hi rehti hai (ghalat umeed se behtar hai).
+      noShip: order.items.length > 0 && order.items.every((i: any) => {
+        const pr = i.productId ? kindByProduct[i.productId] : null;
+        return !!pr && (['digital', 'membership'].includes(pr.kind) || pr.requiresShipping === false);
+      }),
       preorderBalance: preorderAgg?._sum?.balanceDue || 0,
       preorderReleaseAt: preorderAgg?._min?.releaseAt ? new Date(preorderAgg._min.releaseAt).toISOString() : null,
       returnOptions: { enabled: rs.enabled, selfServe: rs.selfServe,

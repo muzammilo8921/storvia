@@ -3,7 +3,7 @@
 // existing order PATCH so stock restock / emails / webhooks / timeline stay
 // in exactly one place), export selected CSV. Draft rows are selectable for
 // export only — bulk status skips them (convert on the order page).
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
@@ -38,6 +38,12 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
   const [result, setResult] = useState<{ ok: string; err: string }>({ ok: '', err: '' });
   const base = `/dashboard/${slug}/orders`;
   const sel = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
+  // Prune ids that left the page (filter/search/paging): a ghost selection
+  // hid the bulk bar yet kept the unsaved guard warning, and resurrected
+  // ticked when the row came back.
+  useEffect(() => { setSelected((s) => { const ids = new Set(rows.map((r) => r.id));
+    const n = new Set([...s].filter((id) => ids.has(id))); return n.size === s.size ? s : n; }); }, [rows]);
+  const acting = useRef(false); // bulk lock from first tap, before the cancel confirm
   const allChecked = rows.length > 0 && sel.length === rows.length;
 
   const toggle = (id: string) => { setResult({ ok: '', err: '' }); setSelected((s) => {
@@ -45,9 +51,13 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
   }); };
   // A ticked selection used to vanish silently on sidebar/bottom-nav/tab
   // leave; guard it like unsaved edits (Clear/Apply are the explicit exits).
-  useUnsavedGuard(!busy && selected.size > 0, 'selected orders (bulk selection)');
+  useUnsavedGuard(!busy && sel.length > 0, 'selected orders (bulk selection)');
 
   async function applyBulk() {
+    if (acting.current) return; acting.current = true;
+    try { await applyBulkInner(); } finally { acting.current = false; }
+  }
+  async function applyBulkInner() {
     const targets = sel.filter((r) => r.status !== 'draft' && r.status !== bulkStatus
       && !['refunded', 'returned'].includes(r.status));
     const skipped = sel.length - targets.length;
@@ -58,15 +68,16 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
       confirmLabel: 'Cancel orders', cancelLabel: 'Keep orders',
     }))) return;
     setBusy(true); setResult({ ok: '', err: '' });
-    let ok = 0; const failed: string[] = [];
+    let ok = 0; const failed: string[] = []; const failedIds = new Set<string>();
     for (const r of targets) {
       try {
         const res = await fetch(`/api/dashboard/${slug}/orders/${r.id}`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: bulkStatus }),
         });
-        if (res.ok) ok++; else failed.push(r.number);
-      } catch { failed.push(r.number); }
+        const d = await res.json().catch(() => ({}));
+        if (res.ok && d?.ok !== false) ok++; else { failed.push(r.number); failedIds.add(r.id); }
+      } catch { failed.push(r.number); failedIds.add(r.id); }
     }
     setBusy(false);
     setResult({
@@ -74,7 +85,7 @@ export default function OrdersTable({ slug, rows, currency, canExport }: {
       err: failed.length ? `Could not update: ${failed.join(', ')} — still selected, tap Apply to retry.` : '',
     });
     // Only the failed orders stay selected, so retry acts on exactly them.
-    setSelected(new Set(targets.filter((r) => failed.includes(r.number)).map((r) => r.id)));
+    setSelected(failedIds); // by id, not number (duplicate numbers kept the wrong rows ticked)
     router.refresh();
   }
 

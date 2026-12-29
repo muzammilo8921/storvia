@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
+import {useEffect,useRef} from 'react';
 import styles from './panel-pagination.module.css';
 import {PER_PAGE_OPTIONS,parsePerPage} from './panel-pagination-util';
 
@@ -27,6 +28,15 @@ export function PanelPagination({page,perPage,total:rawTotal,hrefTemplate,onSele
  const cur=Math.min(Math.max(1,Math.floor(page)||1),pages);
  const from=total===0?0:(cur-1)*per+1;
  const to=Math.min(cur*per,total);
+ /* Client lists: Prev/Next becomes a disabled span on the first/last
+    page, so the tapped button unmounted and keyboard focus fell to
+    <body> (next Tab restarted at the page top). Land on the
+    "Showing…" line, which also announces the new range. */
+ const showingRef=useRef<HTMLSpanElement>(null);
+ const prevCur=useRef(cur);
+ useEffect(()=>{const changed=prevCur.current!==cur;prevCur.current=cur;
+  if(changed&&document.activeElement===document.body)
+   setTimeout(()=>showingRef.current?.focus(),50);},[cur]);
  const href=(p:number,per:number)=>hrefTemplate
   ?hrefTemplate.replaceAll('{page}',String(p)).replaceAll('{per}',String(per)):'#';
  const go=(p:number,per:number)=>{
@@ -40,7 +50,7 @@ export function PanelPagination({page,perPage,total:rawTotal,hrefTemplate,onSele
    :<Link className={styles.btn} href={href(p,per)} scroll={false} aria-label={aria}
       rel={aria.startsWith('Previous')?'prev':'next'}>{text}</Link>;
  return <nav className={styles.row} aria-label={`${label}, page ${cur} of ${pages}`}>
-  <span className={styles.showing} aria-live="polite">
+  <span ref={showingRef} tabIndex={-1} className={styles.showing} aria-live="polite">
    {total===0?<><span className={styles.word}>Showing </span><b>0</b> of <b>0</b></>
     :<><span className={styles.word}>Showing </span><b>{from}–{to}</b> of <b>{total}</b></>}
   </span>

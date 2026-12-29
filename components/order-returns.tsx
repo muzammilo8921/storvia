@@ -44,10 +44,19 @@ export function OrderReturns({ slug, order, products }: Props) {
   const touch = () => { setFieldErr(''); setResult(r => r?.zone === 'form' ? null : r); };
   const [fieldErr, setFieldErr] = useState('');
   const idem = useRef(`ui-${order.id}-${Math.random().toString(36).slice(2, 10)}`);
+  const lockRef = useRef(false); const payoutLockRef = useRef(false);
+  const formSnap = () => JSON.stringify({ kind, outcome, method, reasonCode, reasonNote, qty, restock, exchangeFor, includeShipping, includeTax, feePercent, returnShipFee, override, creditSplit });
+  const latestRef = useRef({ snap: '', payoutNote }); latestRef.current = { snap: formSnap(), payoutNote };
 
   async function load() {
-    const r = await fetch(`/api/dashboard/${slug}/orders/${order.id}/returns`);
-    if (r.ok) setData(await r.json());
+    try {
+      const r = await fetch(`/api/dashboard/${slug}/orders/${order.id}/returns`);
+      const d = await r.json().catch(() => null);
+      if (r.ok && d && d.ok !== false) setData({ ...d,
+        returnables: Array.isArray(d.returnables) ? d.returnables.filter((x: any) => x && typeof x === 'object') : [],
+        refunds: Array.isArray(d.refunds) ? d.refunds.filter((x: any) => x && typeof x === 'object') : [],
+        cases: Array.isArray(d.cases) ? d.cases.filter((x: any) => x && typeof x === 'object') : [] });
+    } catch { /* keep last known data */ }
   }
   useEffect(() => { load(); }, []); // eslint-disable-line
   const returnables = data?.returnables || [];
@@ -70,7 +79,7 @@ export function OrderReturns({ slug, order, products }: Props) {
   if (['cancelled', 'draft'].includes(order.status) && !data?.refunds?.length) return null;
 
   async function submit(e: React.FormEvent) {
-    e.preventDefault(); if (busy) return;
+    e.preventDefault(); if (lockRef.current) return;
     const lines = returnables.filter((r: any) => (qty[r.orderItemId] || 0) > 0).map((r: any) => ({
       orderItemId: r.orderItemId, qty: qty[r.orderItemId], restock: restock[r.orderItemId] !== false,
       exchangeProductId: kind === 'exchange' ? (exchangeFor[r.orderItemId] || '') : '',
@@ -80,6 +89,7 @@ export function OrderReturns({ slug, order, products }: Props) {
     if (kind === 'exchange' && lines.some((l: any) => !l.exchangeProductId)) {
       setFieldErr('Choose a replacement product for each exchanged item.'); return;
     }
+    lockRef.current = true; const sentSnap = formSnap();
     setBusy(true); setResult(null); setFieldErr('');
     try {
       const r = await fetch(`/api/dashboard/${slug}/orders/${order.id}/returns`, {
@@ -94,38 +104,42 @@ export function OrderReturns({ slug, order, products }: Props) {
           idempotencyKey: idem.current }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setResult({zone:'form',text:humanError({status:r.status,server:d.error,action:'Return update',dataSafe:'The return was not changed.'})}); return; }
+      if (!r.ok || d?.ok === false) { setResult({zone:'form',text:humanError({status:r.status,server:d.error,action:'Return update',dataSafe:'The return was not changed.'})}); return; }
       idem.current = `ui-${order.id}-${Math.random().toString(36).slice(2, 10)}`;
       const parts = (d.refunds || []).map((x: any) =>
         `${fmt(x.amountMinor)} ${plain(x.method)} (${plain(x.status)})${x.storeCreditCode ? ` code ${x.storeCreditCode}` : ''}`);
+      const newer = latestRef.current.snap !== sentSnap;
       setResult({zone:'form',ok:true,text:[`Case ${d.case?.number || ''} completed.`, ...parts,
-        d.replacementOrder ? `Replacement ${d.replacementOrder.number}.` : ''].filter(Boolean).join(' ')});
-      setQty({}); setRestock({}); setExchangeFor({}); setReasonNote(''); setFeePercent('');
-      setReturnShipFee(''); setOverride(''); setCreditSplit(''); setIncludeShipping(false);
-      setIncludeTax(false); setKind('refund_only'); setOutcome('refund'); setMethod(''); setReasonCode('damaged');
+        d.replacementOrder ? `Replacement ${d.replacementOrder.number}.` : '',
+        newer ? 'Newer choices are not settled yet.' : ''].filter(Boolean).join(' ')});
+      // Choices typed/ticked during the settle are the next case — keep them.
+      if (!newer) { setQty({}); setRestock({}); setExchangeFor({}); setReasonNote(''); setFeePercent('');
+        setReturnShipFee(''); setOverride(''); setCreditSplit(''); setIncludeShipping(false);
+        setIncludeTax(false); setKind('refund_only'); setOutcome('refund'); setMethod(''); setReasonCode('damaged'); }
       await load(); router.refresh();
     } catch { setResult({zone:'form',text:'Network error — nothing was saved.'}); }
-    finally { setBusy(false); }
+    finally { setBusy(false); lockRef.current = false; }
   }
 
   async function refundAction(id: string, action: string) {
-    if (payoutBusy) return;
+    if (payoutLockRef.current) return; payoutLockRef.current = true;
+    const sentNote = payoutNote;
     if (action === 'cancel' && !(await confirmDialog({ title: 'Cancel this payout?', danger: true,
       description: 'The customer will not be paid this refund. The order itself does not change.',
-      confirmLabel: 'Cancel payout', cancelLabel: 'Keep payout' }))) return;
+      confirmLabel: 'Cancel payout', cancelLabel: 'Keep payout' }))) { payoutLockRef.current = false; return; }
     setPayoutBusy(id + action); setResult(null);
     try {
       const r = await fetch(`/api/dashboard/${slug}/refunds/${id}/${action}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ note: action === 'mark-paid' ? payoutNote.trim() : '' }) });
+        body: JSON.stringify({ note: action === 'mark-paid' ? sentNote.trim() : '' }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setResult({zone:'payout',id,text:humanError({status:r.status,server:d.error,action:'Return update',dataSafe:'The payout was not changed.'})}); return; }
+      if (!r.ok || d?.ok === false) { setResult({zone:'payout',id,text:humanError({status:r.status,server:d.error,action:'Return update',dataSafe:'The payout was not changed.'})}); return; }
       setResult({zone:'payout',id,ok:true,text:action === 'mark-paid' ? 'Payout marked paid.' : 'Payout cancelled.'});
       // Cancelling one payout used to wipe the reference typed for Mark paid.
-      if (action === 'mark-paid') setPayoutNote('');
+      if (action === 'mark-paid' && latestRef.current.payoutNote === sentNote) setPayoutNote('');
       await load(); router.refresh();
     } catch { setResult({zone:'payout',id,text:'Network error — the payout was not changed.'}); }
-    finally { setPayoutBusy(''); }
+    finally { setPayoutBusy(''); payoutLockRef.current = false; }
   }
 
   const zoneResult = (zone: 'form'|'payout') => result?.zone === zone

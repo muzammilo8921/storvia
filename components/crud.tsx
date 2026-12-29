@@ -17,7 +17,14 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
  const [editing,setEditing]=useState<any>(null);const [show,setShow]=useState(false);
  const [form,setForm]=useState<any>({});const [err,setErr]=useState('');const [msg,setMsg]=useState('');
  const [deleting,setDeleting]=useState<any>(null);const formRef=useRef<HTMLFormElement>(null);
+ // deleting is set only after the confirm: a second row's Delete
+ // queued a second dialog and both deletes ran.
+ const deletingRef=useRef(false);
  const [saving,setSaving]=useState(false);const [snap,setSnap]=useState('');
+ // saving state is stale same-tick: double Enter/double-tap submitted
+ // twice and created two items. Lock + current-form mirror in refs.
+ const savingRef=useRef(false);const formRef2=useRef('');formRef2.current=JSON.stringify(form);
+ const triggerRef=useRef<HTMLElement|null>(null); // focus returns here when the form closes
  const [page,setPage]=useState(1);const [perPage,setPerPage]=useState(20);
  const [query,setQuery]=useState('');
  const dirty=show&&JSON.stringify(form)!==snap;
@@ -30,8 +37,9 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
  const curPage=Math.min(page,Math.max(1,Math.ceil(shown.length/perPage)));
  const pageItems=shown.slice((curPage-1)*perPage,curPage*perPage);
  useEffect(()=>{if(show){formRef.current?.scrollIntoView({behavior:'smooth',block:'start'});formRef.current?.querySelector<HTMLElement>('input,textarea,button.sv-select-btn')?.focus({preventScroll:true});}},[show]);
- async function open(item?:any){
-   if(saving)return; // a save finishing would close the newly opened form
+ async function open(item?:any,ev?:any){
+   if(savingRef.current)return; // a save finishing would close the newly opened form
+   if(ev?.currentTarget)triggerRef.current=ev.currentTarget;
    if(show&&JSON.stringify(form)!==snap&&!(await confirm({title:'Discard unsaved changes?',description:'What you typed here has not been saved. Opening another item discards it.',confirmLabel:'Discard',cancelLabel:'Keep editing',danger:true})))return;
    const f:any={};
    for(const field of fields){
@@ -48,22 +56,31 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
     requestAnimationFrame(()=>formRef.current?.scrollIntoView({behavior:'smooth',block:'start'}));
  }
  async function cancel(){
+   if(savingRef.current)return;
    if(JSON.stringify(form)!==snap&&!(await confirm({title:'Discard unsaved changes?',description:'What you typed here has not been saved. Discard it?',confirmLabel:'Discard',cancelLabel:'Keep editing',danger:true})))return;
-   setShow(false);setErr('');
+   setShow(false);setErr('');triggerRef.current?.focus?.();
  }
  async function save(e:any){
-   e.preventDefault();if(saving)return;setSaving(true);setErr('');
+   e.preventDefault();if(savingRef.current)return;savingRef.current=true;setSaving(true);setErr('');setMsg('');
+   const sentForm=JSON.stringify(form);const wasEditing=!!editing;
    const url=editing?`/api/dashboard/${slug}/${resource}/${editing.id}`:`/api/dashboard/${slug}/${resource}`;
    try{
-   const r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
+   const r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:sentForm});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setShow(false);setSnap(JSON.stringify(form));setMsg('Saved.');router.refresh()}
-   else setErr(humanError({status:r.status,server:d.error}));
+   // 200 {ok:false} is a refusal, not a save (payments route does this).
+   if(r.ok&&d?.ok!==false){setSnap(sentForm);
+     // Typing during the save was eaten by closing the form under a
+     // plain "Saved." — keep newer edits open and dirty instead.
+     if(formRef2.current===sentForm){setShow(false);setMsg('Saved.');requestAnimationFrame(()=>triggerRef.current?.focus?.());}
+     else setMsg('Saved — your newer edits are not saved yet.'+(wasEditing?' Tap Save again.':' Saving again creates another copy, so check the list first.'));
+     router.refresh()}
+   else setErr(humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,dataSafe:'Nothing was saved — your edits are still here.'}));
    }catch{setErr(NETWORK_ERROR())}
-   setSaving(false);
+   finally{savingRef.current=false;setSaving(false);}
  }
  async function del(item:any){
-   if(deleting)return;
+   if(deleting||deletingRef.current)return;deletingRef.current=true;
+   try{
    const label=String(item.title||item.name||item.subject||item.code||item.email||'this item');
    // Glass confirm (mounted ModalProvider) instead of native confirm();
    // danger dialogs focus Cancel, so a reflexive Enter cannot delete.
@@ -72,19 +89,21 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
    setDeleting(item.id);setMsg('');
    try{
      const r=await fetch(`/api/dashboard/${slug}/${resource}/${item.id}`,{method:'DELETE'});
-     if(r.ok){if(editing?.id===item.id){setShow(false);setEditing(null);}setMsg(`Deleted “${label}”.`);router.refresh();}
-     else{const d=await r.json().catch(()=>({}));
-       await alertDialog({title:'Delete failed',description:humanError({status:r.status,server:d.error,action:'Delete',dataSafe:'The item was not deleted.'}),confirmLabel:'OK'});}
+     const d=await r.json().catch(()=>({}));
+     if(r.ok&&d?.ok!==false){if(editing?.id===item.id){setShow(false);setEditing(null);}setMsg(`Deleted “${label}”.`);router.refresh();}
+     else{
+       await alertDialog({title:'Delete failed',description:humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Delete',dataSafe:'The item was not deleted.'}),confirmLabel:'OK'});}
    }catch{
      await alertDialog({title:'Delete failed',description:'Network error — check your connection and try again.',confirmLabel:'OK'});
    }finally{setDeleting(null);}
+   }finally{deletingRef.current=false;}
  }
  const fmt=(v:any)=>v===true?'Yes':v===false?'No':v==null||v===''?'—':String(v);
  return <div>
   <div className="row" style={{margin:'18px 0',gap:8,flexWrap:'wrap',width:'100%'}}>
   {items.length>0&&<input className="input" type="search" style={{flex:'1 1 200px',minWidth:0,width:'auto',minHeight:44}} placeholder="Search…" aria-label="Search this list" value={query} onChange={e=>{setQuery(e.target.value);setPage(1);setMsg('')}}/>}
   {q&&<span className="muted" role="status">{shown.length} of {items.length}</span>}
-  {fields.length>0&&<button className="btn" style={{minHeight:44,marginLeft:'auto'}} disabled={saving} onClick={()=>open()}>{addLabel}</button>}</div>
+  {fields.length>0&&<button className="btn" style={{minHeight:44,marginLeft:'auto'}} disabled={saving} onClick={e=>open(undefined,e)}>{addLabel}</button>}</div>
   {show&&<form ref={formRef} className="card" onSubmit={save} style={{marginBottom:20}}>
    <h3 style={{marginTop:0}}>{editing?'Edit':'New'}</h3>
    <div className="form-grid">{fields.map(f=><div key={f.key} style={f.type==='textarea'?{gridColumn:'1/-1'}:{}}>
@@ -103,16 +122,18 @@ export function Crud({slug,resource,items,fields,columns,addLabel='Add',readOnly
    shown.length===0?<p className="muted" style={{padding:16}}>Nothing matches “{query.trim()}”. <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>{setQuery('');setPage(1)}}>Clear search</button></p>:
    <table><thead><tr>{columns.map(c=><th key={c.key}>{c.label}</th>)}<th>Actions</th></tr></thead>
    <tbody>{pageItems.map(item=><tr key={item.id}>{columns.map(c=><td key={c.key}>{c.key==='image'&&item[c.key]?<img src={item[c.key]} alt="" loading="lazy" decoding="async" width={52} height={52} style={{width:52,height:52,objectFit:'cover',borderRadius:10}}/>:c.key==='status'||c.key==='role'?<span className="pill">{fmt(item[c.key])}</span>:fmt(item[c.key])}</td>)}
-    <td><div className="row">{fields.length>0&&!readOnly&&<button className="btn secondary small" style={{minHeight:44}} disabled={saving} onClick={()=>open(item)}>Edit</button>}{!readOnly&&!hideDelete&&<button className="btn danger small" style={{minHeight:44}} disabled={deleting===item.id} onClick={()=>del(item)}>{deleting===item.id?'Deleting…':'Delete'}</button>}</div></td></tr>)}</tbody></table>}
+    <td><div className="row">{fields.length>0&&!readOnly&&<button className="btn secondary small" style={{minHeight:44}} disabled={saving} onClick={e=>open(item,e)}>Edit</button>}{!readOnly&&!hideDelete&&<button className="btn danger small" style={{minHeight:44}} disabled={!!deleting} onClick={()=>del(item)}>{deleting===item.id?'Deleting…':'Delete'}</button>}</div></td></tr>)}</tbody></table>}
   </div>
   <PanelPagination page={curPage} perPage={perPage} total={shown.length} label="List pages"
-   onSelect={(pg,per)=>{setPerPage(per);setPage(pg);}}/>
+   onSelect={(pg,per)=>{setPerPage(per);setPage(pg);setMsg('');}}/>
  </div>
 }
 export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;label:string;count:number}[]}){
  const [form,setForm]=useState({subject:'',preheader:'',body:'',html:'',ctaLabel:'',ctaUrl:'',segment:'all'});
  const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [errField,setErrField]=useState('');
  const [busy,setBusy]=useState('');const [password,setPassword]=useState('');
+ const busyRef=useRef(''); // busy state is stale same-tick: double submit sent twice
+ const formCurRef=useRef('');formCurRef.current=JSON.stringify(form);
  // After a real send the form disarms: subject/body/password cleared and
  // Send stays off until a new subject+message are typed, so an accidental
  // second tap cannot re-send the same campaign.
@@ -131,7 +152,8 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
   // Single-flight from the FIRST tap: busy is set before validation,
   // the fresh-count fetch and the confirm, so double-click/Enter can
   // never stack two confirms or two sends.
-  if(busy)return;setBusy(mode);setErr('');setErrField('');setMsg('');let attempted=false;
+  if(busyRef.current)return;busyRef.current=mode;setBusy(mode);setErr('');setErrField('');setMsg('');let attempted=false;
+  const sentForm=JSON.stringify(form);
   try{
    const ctaHalf=!!form.ctaLabel.trim()!==!!form.ctaUrl.trim();
    const ctaBad=!!form.ctaUrl.trim()&&!/^https:\/\//i.test(form.ctaUrl.trim());
@@ -156,13 +178,16 @@ export function CampaignForm({slug,segments}:{slug:string;segments?:{id:string;l
    attempted=true;
    const r=await fetch(`/api/dashboard/${slug}/campaign`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,mode,password})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){
-    setMsg(mode==='test'?(d.dev?'Test created, but email is not configured yet (nothing delivered).':'Test email sent to you.')
-     :`Campaign sent to ${d.sent} of ${d.recipients} recipients.`+(d.failed?` ${d.failed} failed.`:'')+(d.suppressed?` ${d.suppressed} suppressed skipped.`:''));
-    if(mode==='send'){setSentOnce(true);setForm(f=>({...f,subject:'',preheader:'',body:'',html:'',ctaLabel:'',ctaUrl:''}))}
-   }else fail('password',humanError({status:r.status,server:d.error,action:'Campaign',dataSafe:'Nothing was sent.'}));
+   if(r.ok&&d?.ok!==false){
+    const newer=formCurRef.current!==sentForm;
+    setMsg((mode==='test'?(d.dev?'Test created, but email is not configured yet (nothing delivered).':'Test email sent to you.')
+     :`Campaign sent to ${d.sent} of ${d.recipients} recipients.`+(d.failed?` ${d.failed} failed.`:'')+(d.suppressed?` ${d.suppressed} suppressed skipped.`:''))
+     +(newer?' Your newer edits were not sent.':''));
+    // Clearing after a send ate a subject/body typed while it sent.
+    if(mode==='send'){setSentOnce(true);if(!newer)setForm(f=>({...f,subject:'',preheader:'',body:'',html:'',ctaLabel:'',ctaUrl:''}))}
+   }else fail('password',humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Campaign',dataSafe:'Nothing was sent.'}));
   }catch{fail('password',NETWORK_ERROR('Campaign'))}
-  finally{if(attempted)setPassword('');setBusy('')}
+  finally{if(attempted)setPassword('');busyRef.current='';setBusy('')}
  }
  const fieldErr=(f:string)=>err&&errField===f
   ?<p id={`campaign-${f}-err`} role="alert" style={{color:'#b91c1c',fontWeight:700,margin:'6px 0 0',fontSize:13}}>{err}</p>:null;

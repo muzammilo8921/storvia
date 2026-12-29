@@ -8,6 +8,7 @@
 // balance inside its transaction, so nothing is spent by checking.
 // Wiring: exact patch in improve100/r3-077.md (components/storefront.tsx).
 import { useEffect, useRef, useState } from 'react';
+import {currencyExponent} from '@/lib/markets'; // dec29-next55 JPY/KWD exponent
 // normalizeGiftCode inlined (same logic as lib/gift-cards) — that lib pulls node:crypto, unusable in client bundle
 const normalizeGiftCode = (c: unknown) => String(c ?? '').trim().toUpperCase().replace(/\s+/g, '');
 import s from './gift-card-apply.module.css';
@@ -15,7 +16,8 @@ import s from './gift-card-apply.module.css';
 export type AppliedGiftCard = {
   code: string; balance: number; applied: number;
   remainingBalance: number; expiresAt: string | null; message: string;
-  cards?: { code: string; balance: number; applied: number; remainingBalance: number }[];
+  cards?: { code: string; balance: number; applied: number; remainingBalance: number; expiresAt?: string | null }[];
+  truncated?: number;
 };
 
 export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApplied }: {
@@ -38,7 +40,11 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
   };
 
   async function apply(codeRaw: string) {
-    const codes = [...new Set(String(codeRaw || '').split(',').map(normalizeGiftCode).filter(Boolean))].slice(0, 10);
+    const allCodes = [...new Set(String(codeRaw || '').split(',').map(normalizeGiftCode).filter(Boolean))];
+    const codes = allCodes.slice(0, 10);
+    // dec29-next52: codes past 10 were silently dropped — the kul
+    // balance looked complete while an 11th card was never checked.
+    const truncated = allCodes.length - codes.length;
     const code = codes[0] || '';
     if (code.length < 3) { setState('error'); setMsg('Gift card ka code likhein.'); return; }
     const my = ++seq.current;
@@ -52,7 +58,7 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
       if (my !== seq.current) return; // a newer check/clear superseded this one
       if (r.ok && d.ok) {
         const a: AppliedGiftCard = { code: d.code, balance: d.balance, applied: d.applied,
-          remainingBalance: d.remainingBalance, expiresAt: d.expiresAt ?? null, message: d.message, cards: d.cards || [] };
+          remainingBalance: d.remainingBalance, expiresAt: d.expiresAt ?? null, message: d.message, cards: d.cards || [], truncated };
         setApplied(a); setState('applied'); onChange(codes.join(',')); onApplied?.(a);
       } else {
         setApplied(null); setState('error'); onApplied?.(null);
@@ -84,9 +90,15 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalDue, appliedBalance]);
 
-  const fmt = (n: number) => /^(rs|pkr)$/i.test(String(currency||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${currency} ${Number(n||0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const fmt = (n: number) => /^(rs|pkr)$/i.test(String(currency||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${currency} ${Number(n||0).toLocaleString(undefined, { maximumFractionDigits: currencyExponent(currency) })}`;
   const balanceOnly = totalDue == null; // balance page: checking must not look like spending
   const last4 = applied ? applied.code.slice(-4) : '';
+  // dec29-next52: multi-card expiry showed the FIRST card's date as
+  // "Aakhri tareekh" — a second card expiring sooner was hidden.
+  // Show the earliest expiry across cards, named as such.
+  const expiries = (applied?.cards?.length ? applied.cards.map(c => c.expiresAt) : [applied?.expiresAt])
+    .filter(Boolean).map(v => new Date(v as string).getTime()).filter(Number.isFinite);
+  const earliestExpiry = expiries.length ? Math.min(...expiries) : null;
   const usedPct = applied && applied.balance > 0
     ? Math.min(100, Math.round((applied.applied / applied.balance) * 100)) : 0;
   return (
@@ -118,7 +130,8 @@ export function GiftCardApply({ slug, currency, totalDue, value, onChange, onApp
               {balanceOnly
                 ? <>Itna balance hai — sirf check karne se paisay nahi katte. Checkout par code lagayein ge to kam hoga.{(applied.cards?.length || 0) > 1 ? ` (${applied.cards!.length} cards ka kul)` : ''}</>
                 : <>Balance {fmt(applied.balance)} · order ke baad {fmt(applied.remainingBalance)} bache ga{(applied.cards?.length || 0) > 1 ? ` · ${applied.cards!.length} cards` : ''}</>}
-              {applied.expiresAt ? ` · Aakhri tareekh: ${new Date(applied.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
+              {earliestExpiry ? ` · ${(applied.cards?.length || 0) > 1 ? 'Sab se pehli aakhri tareekh' : 'Aakhri tareekh'}: ${new Date(earliestExpiry).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
+              {applied.truncated ? ` · Sirf pehle 10 codes check hue hain — baaki ${applied.truncated} alag se check karein.` : ''}
             </p>
           </div>
         ) : msg ? (

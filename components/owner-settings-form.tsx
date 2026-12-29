@@ -68,33 +68,44 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
     return () => document.removeEventListener('click', onClick, true);
   }, [dirty, confirm, router]);
   const set = (k: keyof PlatformSettings) => (val: string) => { setErr(''); setFieldErr(f=>({...f,[k]:''})); setV(prev => ({...prev, [k]: val})); };
+  // Same-tick double submit queued a second maintenance confirm and
+  // saved twice; busy was only set after the confirms.
+  const submitLock = useRef(false);
+  const vRef = useRef(v); vRef.current = v;
   const fe=(k:string)=>fieldErr[k]?<p id={`os-${k}-err`} role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{fieldErr[k]}</p>:null;
 
   return (
     <form className={styles.form} aria-busy={busy} noValidate onSubmit={async e => {
-      e.preventDefault(); if (busy) return; setErr('');
+      e.preventDefault(); if (submitLock.current) return; setErr('');
       if (!v.siteName.trim()) { setFieldErr({siteName:'Site name cannot be blank — type a name, then save.'}); document.getElementById('os-site')?.focus(); return; }
       if (v.supportEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.supportEmail.trim())) { setFieldErr({supportEmail:'Support email looks incomplete — check it, or leave it blank.'}); document.getElementById('os-support')?.focus(); return; }
+      submitLock.current = true;
+      const sent = v;
       // Glass confirm dialogs (ModalProvider) instead of native window.confirm.
-      if (v.maintenance === 'on' && saved.maintenance !== 'on' &&
+      if (sent.maintenance === 'on' && saved.maintenance !== 'on' &&
           !await confirm({title: 'Turn maintenance mode ON?', danger: true,
             description: 'Visitors will see the maintenance message instead of the site until you turn it off.',
-            confirmLabel: 'Turn maintenance on', cancelLabel: 'Keep site live'})) return;
-      if (v.signupOpen === 'off' && saved.signupOpen !== 'off' &&
+            confirmLabel: 'Turn maintenance on', cancelLabel: 'Keep site live'})) { submitLock.current = false; return; }
+      if (sent.signupOpen === 'off' && saved.signupOpen !== 'off' &&
           !await confirm({title: 'Close new signups?', danger: true,
             description: 'New users will not be able to create an account until you reopen signups. Existing users can still log in.',
-            confirmLabel: 'Close signups', cancelLabel: 'Keep signups open'})) return;
+            confirmLabel: 'Close signups', cancelLabel: 'Keep signups open'})) { submitLock.current = false; return; }
       setBusy(true);
       try {
         const r = await fetch('/api/owner/settings', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({settings: v}),
+          body: JSON.stringify({settings: sent}),
         });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok) { setErr(humanError({status:r.status,server:d.error,permissionFrom:'an owner account'})); return; }
-        setV(d.settings); setSaved(d.settings); router.refresh(); // SaveStatus says Saved, once
+        if (!r.ok || d.ok === false || !d.settings || typeof d.settings.siteName !== 'string') {
+          setErr(humanError({status:r.status,server:d.error,permissionFrom:'an owner account'})); return; }
+        setSaved(d.settings);
+        // Typing during the confirm/save was overwritten and called Saved.
+        if (JSON.stringify(vRef.current) === JSON.stringify(sent)) setV(d.settings);
+        else setErr('Saved — newer edits are not saved yet.');
+        router.refresh(); // SaveStatus says Saved, once
       } catch { setErr(NETWORK_ERROR()); }
-      finally { setBusy(false); }
+      finally { submitLock.current = false; setBusy(false); }
     }}>
       <label className={styles.label} htmlFor="os-site">Site name <Count value={v.siteName} max={60} /></label>
       <input id="os-site" className={styles.input} value={v.siteName} maxLength={60}
@@ -147,9 +158,12 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
           {busy ? 'Saving…' : 'Save settings'}
         </button>
         {dirty && !busy && <button type="button" className={styles.discard}
-            onClick={async () => { if (await confirm({title:'Discard your unsaved settings?',danger:true,
+            onClick={async () => { if (submitLock.current) return; submitLock.current = true;
+              const ok = await confirm({title:'Discard your unsaved settings?',danger:true,
               description:'What you typed here has not been saved and will be lost.',
-              confirmLabel:'Discard',cancelLabel:'Keep editing'})) { setV(saved); setErr(''); } }}>Discard changes</button>}
+              confirmLabel:'Discard',cancelLabel:'Keep editing'})
+              .finally(() => { submitLock.current = false; });
+              if (ok) { setV(saved); setErr(''); } }}>Discard changes</button>}
         <SaveStatus busy={busy} dirty={dirty} />
         <span className={styles.dirty}>Save = live on the site</span>
       </div>

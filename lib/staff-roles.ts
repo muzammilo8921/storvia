@@ -1,3 +1,4 @@
+import {parseStrictDate} from './validation';
 // Staff hierarchy: owner > admin > staff (FEATURE-PARITY #16, Phase 0/2).
 // Pure helpers so routes, UI and tests share one rule set. No plan gates:
 // every role/invite feature is free on all plans.
@@ -34,7 +35,10 @@ export function isInviteExpired(
   row: { status?: string | null; inviteExpiresAt?: Date | string | null },
   now: Date = new Date(),
 ): boolean {
-  if (row.status !== 'invited' || !row.inviteExpiresAt) return false;
-  const t = new Date(row.inviteExpiresAt).getTime();
-  return Number.isFinite(t) && t <= now.getTime();
+  // next52 fail-closed: status " INVITED " dodged the exact match and a
+  // corrupt/wrong-type expiry parsed NaN, so the invite never expired.
+  // Present-but-unparseable expiry = expired; absent stays grandfathered.
+  if (String(row.status || '').trim().toLowerCase() !== 'invited' || !row.inviteExpiresAt) return false;
+  const at = parseStrictDate(row.inviteExpiresAt);
+  return !at || at.getTime() <= now.getTime();
 }

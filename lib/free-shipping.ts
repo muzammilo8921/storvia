@@ -8,7 +8,9 @@ export type FreeShippingProgress={
  state:FreeShippingState;threshold:number;total:number;remaining:number;
  percent:number;unlocked:boolean;
 };
-const finite=(v:unknown)=>{const n=Number(v);return Number.isFinite(n)?n:0};
+import {parseStrictNumber} from './validation';
+// Strict (next51): threshold:[1] promised free shipping over Rs 1.
+const finite=(v:unknown)=>parseStrictNumber(v)??0;
 /** Progress toward the free-shipping goal for a (discounted) subtotal. */
 export function freeShippingProgress(total:unknown,threshold:unknown):FreeShippingProgress{
  const over=Math.max(0,finite(threshold));

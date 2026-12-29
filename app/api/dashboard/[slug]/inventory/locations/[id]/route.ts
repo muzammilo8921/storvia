@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {resyncVariantTotals} from '@/lib/inventory-service';
@@ -9,9 +10,9 @@ const db=prisma as any;
 const Body=z.object({name:z.string().trim().min(1).max(80).optional(),address:z.string().max(500).optional(),
  city:z.string().max(100).optional(),country:z.string().max(100).optional(),phone:z.string().max(50).optional(),
  fulfillOnline:z.boolean().optional(),pickupEnabled:z.boolean().optional(),
- pickupReadyHours:z.coerce.number().int().min(0).max(720).optional(),
+ pickupReadyHours:strictNumber(z.number().int().min(0).max(720).optional()),
  pickupInstructions:z.string().max(1000).optional(),isDefault:z.boolean().optional(),
- active:z.boolean().optional(),rank:z.coerce.number().int().min(0).max(10000).optional()});
+ active:z.boolean().optional(),rank:strictNumber(z.number().int().min(0).max(10000).optional())});
 // PATCH: edit / set default / deactivate (soft; blocked with stock or open
 // transfers, and the default must be moved first). DELETE = deactivate.
 async function patch(req:Request,slug:string,id:string,forceDeactivate=false){

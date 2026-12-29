@@ -1,4 +1,5 @@
-import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
+import {isLoopbackHost} from './url-guard';
+import {isOffValue} from './validation'; // next52: active:" FALSE "/"off" resurrected disabled variants (exact false/'false'/0 only) // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 // Product options / swatches / media — FEATURE-PARITY §01 B1/B2/B23/B24,
 // C1/C2/C3/C5/C8. Pure/client-safe (no prisma): dashboard editor, API routes
 // and storefront share the same normalisation so stored JSON is always sane.
@@ -173,7 +174,7 @@ export function optionsForProduct(
 ): ProductOption[] {
   const stored = parseOptions(p.options);
   if (stored.length) return stored;
-  const active = variants.filter((v) => v.active !== false && v.title !== 'Default');
+  const active = variants.filter((v) => !isOffValue(v.active) && v.title !== 'Default');
   if (active.length < 2) return [];
   const parts = active.map((v) => v.title.split('/').map((s) => s.trim()));
   const width = parts[0].length;
@@ -203,24 +204,31 @@ export function generateCombinations(options: ProductOption[], cap = 200): Recor
 export const combinationTitle = (combo: Record<string, string>, options: ProductOption[]): string =>
   options.map((a) => combo[a.name]).filter(Boolean).join(' / ') || 'Default';
 
+/** Exact backorder allowlist. Unknown stored values ("allowed",
+ *  "allowance", "no", "false") must never sell past stock: several
+ *  decrement/cap paths used startsWith('allow') or !=='deny'. */
+export const isBackorderAllowed=(v:unknown):boolean=>
+  v==='allow'||v==='allow_notify';
+export const normalizeBackorder=(v:unknown):string=>
+  isBackorderAllowed(v)?String(v):'deny';
 /** Purchasable now (B13/B14/B19): inactive never; untracked always;
  *  backorder allow/allow_notify sells past 0; otherwise needs stock. */
 export function isPurchasable(v: VariantOptionLike, qty = 1): boolean {
-  if (v.active === false) return false;
+  if (isOffValue(v.active)) return false;
   if (v.trackStock === false) return true;
-  if (v.backorder === 'allow' || v.backorder === 'allow_notify') return true;
+  if (isBackorderAllowed(v.backorder)) return true;
   return v.stock >= qty;
 }
 /** Quantity cap for cart/UI: 99 when untracked/backorder, else stock. */
 export const purchasableCap = (v: VariantOptionLike): number =>
-  !isPurchasable(v) ? 0 : (v.trackStock === false || String(v.backorder || '').startsWith('allow') ? 99 : Math.min(99, v.stock));
+  !isPurchasable(v) ? 0 : (v.trackStock === false || isBackorderAllowed(v.backorder) ? 99 : Math.min(99, v.stock));
 
 /** Find the variant matching a (possibly partial) selection. */
 export function findVariant<T extends VariantOptionLike>(
   variants: T[], options: ProductOption[], selection: Record<string, string>,
 ): T | undefined {
   return variants.find((v) => {
-    if (v.active === false) return false;
+    if (isOffValue(v.active)) return false;
     const values = optionValuesFor(v, options);
     return options.every((a) => !selection[a.name] || values[a.name] === selection[a.name]);
   });
@@ -235,7 +243,7 @@ export function valueState(
   const probe = { ...selection, [axisName]: value };
   let exists = false;
   for (const v of variants) {
-    if (v.active === false) continue;
+    if (isOffValue(v.active)) continue;
     const values = optionValuesFor(v, options);
     if (!options.every((a) => !probe[a.name] || values[a.name] === probe[a.name])) continue;
     exists = true;
@@ -246,7 +254,7 @@ export function valueState(
 
 /** Default selection (B16): seller-chosen default, else first purchasable. */
 export function defaultVariant<T extends VariantOptionLike>(variants: T[]): T | undefined {
-  const active = variants.filter((v) => v.active !== false);
+  const active = variants.filter((v) => !isOffValue(v.active));
   return active.find((v) => v.isDefault && isPurchasable(v))
     || active.find((v) => isPurchasable(v)) || active[0] || variants[0];
 }

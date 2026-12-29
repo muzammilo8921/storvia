@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
@@ -19,7 +20,7 @@ const Body=z.object({originLocationId:z.string().min(1).max(100),
  destinationLocationId:z.string().min(1).max(100),note:z.string().max(1000).optional(),
  expectedAt:z.string().max(40).optional().nullable(),
  items:z.array(z.object({variantId:z.string().min(1).max(100),
-  qty:z.coerce.number().int().min(1).max(1_000_000)})).min(1).max(100)});
+  qty:strictNumber(z.number().int().min(1).max(1_000_000))})).min(1).max(100)});
 // POST creates a draft transfer (stock moves on ship, see transfers/[id]).
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});

@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/lib/auth';
 import {sendMail} from '@/lib/mailer';import {escapeHtml} from '@/lib/utils';
@@ -70,7 +71,7 @@ async function ownerBlast(actor:string,emails:string[],subject:string,bodyHtml:s
 }
 const S=z.object({action:z.string().max(60),id:z.string().max(100).optional().default(''),
  name:z.string().max(120).optional().default(''),body:z.string().max(5000).optional().default(''),
- price:z.coerce.number().min(0).max(10000000).optional().default(0),productLimit:z.coerce.number().int().min(0).max(1000000).optional().default(0),
+ price:strictNumber(z.number().min(0).max(10000000).optional().default(0)),productLimit:strictNumber(z.number().int().min(0).max(1000000).optional().default(0)),
  features:z.string().max(1000).optional().default(''),plan:z.string().max(60).optional().default(''),
  key:z.string().max(80).optional().default(''),value:z.string().max(1000).optional().default(''),
  subject:z.string().max(200).optional().default(''),

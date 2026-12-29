@@ -68,6 +68,7 @@ export type ProductCsvRow = {
 };
 
 const truthy = (v: string) => ['true', 'yes', '1', 'y'].includes(v.trim().toLowerCase());
+const falsy = (v: string) => ['false', 'no', '0', 'n'].includes(v.trim().toLowerCase());
 // Strict numeric cell: optional currency prefix/suffix + commas allowed,
 // anything else is NaN (callers error). The old strip-everything version
 // turned "abc" into Number('')===0 — a free product / zeroed stock — and
@@ -199,8 +200,11 @@ export function parseProductCsv(text: string):
         d.seoTitle = get(r, 'seo title').slice(0, 120);
         d.seoDescription = get(r, 'seo description').slice(0, 300);
         const status = get(r, 'status').toLowerCase();
+        // Unknown status / published=0|no read as active: an unpublished
+        // Shopify product went live on import. Absent keeps legacy.
         d.status = status === 'archived' ? 'archived'
-          : status === 'draft' || get(r, 'published').toLowerCase() === 'false' ? 'draft' : 'active';
+          : status === 'draft' || falsy(get(r, 'published'))
+            || (status !== '' && status !== 'active') ? 'draft' : 'active';
         d.presentFields = ['title','description','descriptionHtml','vendor','productType','tags','seoTitle','seoDescription','status','slug'];
       }
       const imgPos = parseInt(get(r, 'image position'), 10);
@@ -226,7 +230,7 @@ export function parseProductCsv(text: string):
         weightKg: Number.isFinite(grams) && grams > 0 ? grams / 1000 : 0,
         trackStock: get(r, 'variant inventory tracker') !== '',
         backorder: get(r, 'variant inventory policy').toLowerCase() === 'continue' ? 'allow' : 'deny',
-        requiresShipping: get(r, 'variant requires shipping').toLowerCase() !== 'false',
+        requiresShipping: !falsy(get(r, 'variant requires shipping')),
         active: true, isDefault: d.variants.length === 0, optionValues,
       }, line);
       if (get(r, 'variant image')) addMedia(d, get(r, 'variant image'), d.title, 0, variantTitle);
@@ -280,9 +284,13 @@ export function parseProductCsv(text: string):
       if (d.collections.length > 1)
         warn('woo-cats', 'A product keeps one collection in Storvia — the first WooCommerce category is assigned.');
       const published = get(r, 'published');
-      d.status = ['0', '-1', 'false'].includes(published.toLowerCase()) ? 'draft' : 'active';
+      // Unknown published value read as active; only known published
+      // values (or absent legacy) go live, private (-1) stays draft.
+      d.status = published === '' || truthy(published) ? 'active' : 'draft';
       const vis = get(r, 'visibility in catalog').toLowerCase();
-      d.visibility = vis === 'hidden' ? 'hidden' : vis === 'catalog' || vis === 'search' ? 'unlisted' : 'visible';
+      // Unknown visibility read as visible; absent/visible legacy only.
+      d.visibility = vis === 'hidden' ? 'hidden' : vis === 'catalog' || vis === 'search' ? 'unlisted'
+        : vis === '' || vis === 'visible' ? 'visible' : 'hidden';
       d.featured = truthy(get(r, 'is featured?'));
       d.weightKg = Math.max(0, money(get(r, 'weight')) || 0);
       if (d.weightKg) warn('woo-weight', 'WooCommerce weight is imported as kilograms — check the unit matches your old store.');
@@ -303,7 +311,7 @@ export function parseProductCsv(text: string):
         addVariant(d, {
           title: 'Default', ...nums, sku, barcode: get(r, 'gtin', 'barcode', '_barcode', 'meta: _barcode', 'meta: _gtin').slice(0, 64),
           image: d.media[0]?.url || '', weightKg: d.weightKg,
-          trackStock: get(r, 'manage stock?').toLowerCase() !== 'no',
+          trackStock: !['no', '0', 'false'].includes(get(r, 'manage stock?').toLowerCase()),
           backorder: truthy(get(r, 'backorders allowed?')) ? 'allow' : 'deny',
           requiresShipping: d.requiresShipping, active: true, isDefault: true, optionValues: {},
         }, line);

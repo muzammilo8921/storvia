@@ -45,7 +45,8 @@ export default function OrderStatusSelect({ slug, id, status, number }: { slug: 
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: next }),
       });
-      if (!r.ok) { const d=await r.json().catch(() => ({}));
+      const d=await r.json().catch(() => ({}));
+      if (!r.ok || d?.ok === false) {
         throw new Error(humanError({status:r.status,server:d?.error,action:'Status change',dataSafe:'The order status was not changed.'})); }
       confirmedRef.current = next;
       toast.success(`Order${number ? ` ${number}` : ''} marked ${plainStatus(next)}`, opts.isUndo ? undefined : {

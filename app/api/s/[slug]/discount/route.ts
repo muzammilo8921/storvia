@@ -156,13 +156,18 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     const hidden = ['not_found', 'inactive', 'not_started', 'expired', 'usage_limit'].includes(rawReason);
     const reason = hidden ? 'not_found' : rawReason;
     const minOrder = drop && 'minOrder' in drop ? (drop as any).minOrder : undefined;
+    // dec29-next51: product-scoped code ka min eligible cheezon par hai —
+    // poori cart se shortfall kam batata tha ("Rs 100 aur" jhoot).
     const shortfall = reason === 'min_order' && minOrder != null
-      ? Math.max(0, Math.round((minOrder - subtotal) * 100) / 100) : undefined;
+      ? Math.max(0, Math.round((minOrder - ((drop as any)?.minBase ?? subtotal)) * 100) / 100) : undefined;
     const error = shortfall != null
       ? `This code needs a minimum order of ${settings.currency} ${Number(minOrder).toLocaleString()}.`
       : hidden ? 'Discount code is not valid.'
       : (enteredList as any[]).length ? (drop?.message || 'Discount code is not valid.') : 'Discount code is not valid.';
-    return NextResponse.json({ ok: false, code, subtotal, discount: codelessDiscount, shippingDiscount: codelessShipping, ...memberFields, applied: codeless, discountedSubtotal: Math.max(0, subtotal - codelessDiscount), reason, minOrder, shortfall, currency: settings.currency, error }, { status: 400 });
+    // dec29-next55: valid entered code(s) beside the bad one — checkout
+    // rejects the WHOLE order while a bad code stays in the form, so the
+    // client needs the applied set to keep only those and name the rest.
+    return NextResponse.json({ ok: false, code, subtotal, discount: codelessDiscount, shippingDiscount: codelessShipping, ...memberFields, applied: codeless, appliedAll: applied, discountTotal: resolved.merchandiseDiscount + memberDiscount, shippingDiscountTotal: resolved.shippingDiscount, discountedSubtotal: Math.max(0, subtotal - codelessDiscount), reason, minOrder, shortfall, minQty: (drop as any)?.minQty, maxOrder: (drop as any)?.maxOrder, currency: settings.currency, error }, { status: 400 });
   }
   if (!applied.length) {
     // Automatic/member probe with nothing eligible: a normal 200 "none".

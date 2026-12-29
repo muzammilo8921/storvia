@@ -37,10 +37,15 @@ export function inSegment(seg: SegmentId, f: CustomerFacts, now = Date.now()): b
  *  are also customers in that segment. Pending/unsubscribed never included
  *  because callers pass only status='subscribed' emails. */
 export function segmentRecipients(seg: SegmentId, subscribedEmails: string[], facts: CustomerFacts[], now = Date.now()): string[] {
-  const byEmail = new Map(facts.map(f => [f.email.toLowerCase().trim(), f]));
+  const normE = (e: string) => e.toLowerCase().trim().replace(/\.+$/, '');
+  // A blocked fact under the dotted spelling must still exclude the
+  // plain subscriber (and dotted+plain subscribers dedupe to one mail).
+  const byEmail = new Map<string, CustomerFacts>();
+  for (const f of facts) { const k = normE(f.email); const prev = byEmail.get(k);
+    byEmail.set(k, prev ? { ...prev, ...f, blocked: !!(prev.blocked || f.blocked) } : f); }
   // Seller-blocked customers are out of every campaign audience, even
   // while still subscribed (blocklist beats marketing consent).
-  const subs = [...new Set(subscribedEmails.map(e => e.toLowerCase().trim()).filter(e => e.includes('@')))]
+  const subs = [...new Set(subscribedEmails.map(normE).filter(e => e.includes('@')))]
     .filter(e => !byEmail.get(e)?.blocked);
   if (seg === 'all') return subs;
   return subs.filter(e => { const f = byEmail.get(e); return !!f && inSegment(seg, f, now); });
@@ -85,13 +90,45 @@ const clamp = (n: unknown, lo: number, hi: number, fallback: number) => {
  *  delays clamped, winback delay stored in hours (UI shows days). */
 export function parseMarketingConfig(settingsJson: string | null | undefined): MarketingConfig {
   let saved: any = {};
-  try { saved = JSON.parse(settingsJson || '{}')?.marketing?.automations || {}; } catch { saved = {}; }
+  // Corrupt/non-object settings must not read as "never configured":
+  // defaults re-enabled welcome/abandoned flows the seller had turned
+  // off and the cron mailed them. Empty/absent keeps the defaults.
+  if (String(settingsJson || '').trim()) {
+    let parsed: any; try { parsed = JSON.parse(settingsJson as string); } catch { parsed = null; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      const off = {} as MarketingConfig;
+      for (const def of FLOW_DEFS) off[def.key] = { ...DEFAULT_MARKETING[def.key], enabled: false };
+      return off;
+    }
+    // Nested corrupt shapes are the same re-enable (next45): a
+    // non-object marketing/automations read as {} defaults, and a
+    // non-object flow entry (welcome:"off") read as the default-on
+    // flow. Present-but-corrupt container = all off; corrupt entry =
+    // that flow off. Absent keeps defaults.
+    const isObj = (v: any) => !!v && typeof v === 'object' && !Array.isArray(v);
+    if ((parsed.marketing !== undefined && !isObj(parsed.marketing))
+      || (parsed.marketing?.automations !== undefined && !isObj(parsed.marketing.automations))) {
+      const off = {} as MarketingConfig;
+      for (const def of FLOW_DEFS) off[def.key] = { ...DEFAULT_MARKETING[def.key], enabled: false };
+      return off;
+    }
+    saved = parsed?.marketing?.automations || {};
+  }
   const out = {} as MarketingConfig;
   for (const def of FLOW_DEFS) {
-    const d = DEFAULT_MARKETING[def.key]; const s = saved[def.key] || {};
+    const d = DEFAULT_MARKETING[def.key];
+    const entry = saved[def.key];
+    const corruptEntry = entry !== undefined
+      && (!entry || typeof entry !== 'object' || Array.isArray(entry));
+    const s = corruptEntry ? {} : (entry || {});
     const isDays = def.key === 'winback';
     out[def.key] = {
-      enabled: typeof s.enabled === 'boolean' ? s.enabled : d.enabled,
+      // Wrong-type enabled ("false"/0/unknown present) is OFF, never
+      // the default-on flow cron then mails.
+      enabled: corruptEntry ? false
+        : typeof s.enabled === 'boolean' ? s.enabled
+        : s.enabled === undefined || s.enabled === null || s.enabled === '' ? d.enabled
+        : s.enabled === 'true' || s.enabled === 1 || s.enabled === '1',
       delayHours: def.key === 'welcome' ? 0
         : clamp(s.delayHours, isDays ? def.minDelay * 24 : def.minDelay, isDays ? def.maxDelay * 24 : def.maxDelay, d.delayHours),
       subject: String(s.subject ?? d.subject).slice(0, 200),

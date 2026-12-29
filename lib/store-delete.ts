@@ -317,7 +317,7 @@ export async function sweepBlobPurgeMarkers(
       const match = /^store=([A-Za-z0-9_-]+) (v1:.+)$/.exec(String(m.detail || ''));
       const urls = match ? decryptBlobChunk(match[1], match[2]) : null;
       if (!urls) { undecryptable++; continue; }
-      const ok = await deleteBlobUrls(urls).catch(() => false);
+      const ok = await deleteBlobUrls(urls, Math.max(1, deadline - Date.now())).catch(() => false); // chunk fetch capped by remaining budget (batch65)
       if (ok) {
         const del = await (prisma as any).activityLog.deleteMany(
           {where: {id: m.id, detail: m.detail}}).catch(() => ({count: 0}));

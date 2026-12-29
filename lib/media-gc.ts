@@ -25,6 +25,11 @@ import {deleteUpload} from './uploads';
 export const MEDIA_GC_PENDING_MAX_MS=60*60_000;
 export const MEDIA_GC_QUARANTINE_RETENTION_MS=30*24*3600_000;
 export const MEDIA_GC_READY_GRACE_MS=30*24*3600_000;
+/** Stranded delete claim (batch65): a crash/restore-failure between
+ *  claim->'deleting' and row delete left the row in no GC class,
+ *  eating quota forever and never servable. Reclaim after 1h (a live
+ *  delete finishes in seconds), reference-checked like ready. */
+export const MEDIA_GC_DELETING_MAX_MS=60*60_000;
 
 type UploadRow={id:string;storeId:string;status:string;storage:string;url:string;ext:string;size:number;createdAt:Date};
 
@@ -119,16 +124,28 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
   return n>limit?Math.floor(now/86400_000)*limit%n:0;};
  const pendingWhere={status:'pending',createdAt:{lt:new Date(now-MEDIA_GC_PENDING_MAX_MS)}};
  const quarantineWhere={status:'quarantined',createdAt:{lt:new Date(now-MEDIA_GC_QUARANTINE_RETENTION_MS)}};
- const [pendingSkip,quarantineSkip]=await Promise.all([rotateSkip(pendingWhere),rotateSkip(quarantineWhere)]);
- const [pending,quarantined,ready]=await Promise.all([
+ const deletingWhere={status:'deleting',createdAt:{lt:new Date(now-MEDIA_GC_DELETING_MAX_MS)}};
+ const [pendingSkip,quarantineSkip,deletingSkip]=await Promise.all([rotateSkip(pendingWhere),rotateSkip(quarantineWhere),rotateSkip(deletingWhere)]);
+ const [pending,quarantined,ready,deleting]=await Promise.all([
   (prisma as any).uploadedImage.findMany({where:pendingWhere,
    orderBy:{createdAt:'asc'},skip:pendingSkip,take:limit,select:sel}),
   (prisma as any).uploadedImage.findMany({where:quarantineWhere,
    orderBy:{createdAt:'asc'},skip:quarantineSkip,take:limit,select:sel}),
   (prisma as any).uploadedImage.findMany({where:readyWhere,
    orderBy:{createdAt:'asc'},skip:readySkip,take:limit,select:sel}),
+  (prisma as any).uploadedImage.findMany({where:deletingWhere,
+   orderBy:{createdAt:'asc'},skip:deletingSkip,take:limit,select:sel}),
  ]).catch((e:any)=>{out.listFailed=true;
-  console.error('[media-gc] candidate query failed:',e?.code||'',e instanceof Error?e.message:e);return[[],[],[]]});
+  console.error('[media-gc] candidate query failed:',e?.code||'',e instanceof Error?e.message:e);return[[],[],[],[]]});
+ // Listing itself counts against the budget (batch65): counts+pages
+ // ran before any deadline check, so a slow list overran the cron
+ // window and the run died unrecorded. Past budget: report, delete
+ // nothing this run.
+ if(Date.now()>deadline){out.deadlineExceeded=true;
+  out.remaining=pending.length+quarantined.length+ready.length+deleting.length;
+  out.scanned=out.remaining;
+  console.error('[media-gc] deadline exceeded during listing:',out.remaining,'candidate(s) not reached');
+  return out;}
  // Ready grouped by store so each store's reference scan is taken
  // immediately before its deletes (the old all-stores pre-scan left
  // a window where a seller re-attaching an old upload mid-run still
@@ -137,7 +154,7 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
  for(const row of ready as UploadRow[]){
   const g=readyByStore.get(row.storeId)||[];g.push(row);readyByStore.set(row.storeId,g);
  }
- const candidates:UploadRow[]=[...pending,...quarantined,
+ const candidates:UploadRow[]=[...pending,...quarantined,...deleting,
   ...[...readyByStore.values()].flat()];
  out.scanned=candidates.length;
  const refText=new Map<string,string|null>();
@@ -145,12 +162,16 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
   const row=candidates[i];
   if(Date.now()>deadline){out.deadlineExceeded=true;out.remaining=candidates.length-i;
    console.error('[media-gc] deadline exceeded:',out.remaining,'candidate(s) not reached');break}
-  if(row.status==='ready'){
+  if(row.status==='ready'||row.status==='deleting'){ // deleting reclaim is reference-checked: prior status unknown
    if(!refText.has(row.storeId)){
     try{refText.set(row.storeId,await storeReferenceText(row.storeId))}
     catch(e){console.error('[media-gc] reference scan failed, skipping store:',row.storeId,e instanceof Error?e.message:e);
      refText.set(row.storeId,null);out.skippedStores++;}
    }
+   // The reference scan itself is unbounded per store; if it ate
+   // the budget, stop before deleting on a stale verdict.
+   if(Date.now()>deadline){out.deadlineExceeded=true;out.remaining=candidates.length-i;
+    console.error('[media-gc] deadline exceeded after reference scan:',out.remaining,'candidate(s) not reached');break}
    const text=refText.get(row.storeId);
    if(text==null)continue; // unknown -> keep
    if(await isUploadReferenced(row,text)){out.keptReferenced++;continue}
@@ -162,7 +183,7 @@ export async function collectOrphanedMedia(opts?:{dryRun?:boolean;limit?:number;
    out.bytesFreed+=row.size||0;continue;
   }
   try{
-   const {blobDeleted,skipped}=await deleteUpload(row,{keepRowOnBlobFailure:true});
+   const {blobDeleted,skipped}=await deleteUpload(row,{keepRowOnBlobFailure:true,reclaimDeleting:row.status==='deleting',blobTimeoutMs:Math.max(1,deadline-Date.now())});
    if(skipped){out.changedSkipped++;continue}
    if(blobDeleted===false){out.keptBlobDeleteFailed++;continue}
    if(row.status==='pending')out.deletedPending++;

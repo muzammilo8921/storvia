@@ -1,5 +1,5 @@
 'use client';
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {SaveStatus} from './save-status';
@@ -42,16 +42,24 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
   const [pw, setPw] = useState(''); const [busy, setBusy] = useState('');
   const [res, setRes] = useState<{msg: string; err: string} | null>(null);
   useUnsavedGuard(!!pw || Object.values(vals).some(v => v !== ''), 'payment keys');
+  const lockRef = useRef(false); const pwRef = useRef(''); pwRef.current = pw;
+  const valsRef = useRef(vals); valsRef.current = vals;
   async function act(body: any, key: string) {
+    if (lockRef.current) return; lockRef.current = true;
+    const sentPw = pwRef.current, sentVals = {...valsRef.current};
     setBusy(key); setRes(null);
     try {
       const d = await post('/api/owner/billing', body);
-      setRes({msg: d.message || 'Saved.', err: ''}); setPw(''); setVals({});
+      setRes({msg: d.message || 'Saved.', err: ''});
+      // Only clear what was sent — keys/password typed during the
+      // save are newer work, not part of it.
+      if (pwRef.current === sentPw) setPw('');
+      setVals(v => Object.fromEntries(Object.entries(v).filter(([k, val]) => sentVals[k] !== val)));
       const fresh = await fetch('/api/owner/settings').then(r => r.json()).catch(() => null);
       if (fresh?.providers) setProviders(fresh.providers.filter((x: any) => x.id === 'stripe'));
       router.refresh();
     } catch (e: any) { setRes({msg: '', err: e.message}); }
-    setBusy('');
+    lockRef.current = false; setBusy('');
   }
   return (
     <section className="card" style={{marginTop: 18}}>
@@ -77,7 +85,7 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
                 if (fk === 'mode') return (
                   <select key={key} className="input" aria-label={`${p.label} mode`}
                     value={vals[key] || p.mode || 'live'}
-                    onChange={e => setVals(v => ({...v, [key]: e.target.value}))}>
+                    onChange={e => { setRes(null); setVals(v => ({...v, [key]: e.target.value})); }}>
                     <option value="live">Live</option><option value="test">Test</option>
                   </select>);
                 return (
@@ -85,7 +93,7 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
                     placeholder={p.connected ? `${label} (saved — paste to change)` : label}
                     aria-label={`${p.label} ${label}`}
                     value={vals[key] || ''}
-                    onChange={e => setVals(v => ({...v, [key]: e.target.value}))} />);
+                    onChange={e => { setRes(null); setVals(v => ({...v, [key]: e.target.value})); }} />);
               })}
             </div>
             <div style={{...row, marginTop: 12}}>
@@ -106,10 +114,13 @@ export function OwnerPaymentsSection({initial}: {initial: any[]}) {
                 onClick={() => act({action: 'test', provider: p.id, password: pw}, p.id)}>Test</button>}
               {p.connected && p.source === 'saved' &&
                 <button type="button" className="btn small secondary" style={{minHeight:48}} disabled={!!busy || !pw}
-                  onClick={async () => { if (await confirm({title:'Disconnect Stripe?',danger:true,
+                  onClick={async () => { if (lockRef.current) return; lockRef.current = true;
+                    try { if (await confirm({title:'Disconnect Stripe?',danger:true,
                     description:'Card payment for plans stops until keys are saved again.',
-                    confirmLabel:'Disconnect',cancelLabel:'Keep connected'}))
-                    act({action: 'disconnect', provider: p.id, password: pw}, p.id); }}>Disconnect</button>}
+                    confirmLabel:'Disconnect',cancelLabel:'Keep connected'})) {
+                    lockRef.current = false;
+                    await act({action: 'disconnect', provider: p.id, password: pw}, p.id); } }
+                    finally { lockRef.current = false; } }}>Disconnect</button>}
               {!pw && <span className="muted" style={{fontSize:13}}>Type your password first.</span>}
               {p.connected && Object.entries(vals).some(([k,v])=>k.startsWith(p.id+':')&&v!==''&&v!==(p.mode||'live')) &&
                 <span className="muted" style={{fontSize:13}}>Unsaved key changes — Test uses the saved keys, so save first.</span>}
@@ -141,17 +152,31 @@ export function OwnerMailSection({initial}: {initial: any}) {
   const emailBad = provider === 'smtp'
     ? (!!user && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(user.trim()))
     : (!!fromEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fromEmail.trim()));
+  const lockRef = useRef(false);
+  const secretRef = useRef(''); secretRef.current = secret;
+  const pwRef = useRef(''); pwRef.current = pw;
+  const formRef = useRef(''); formRef.current = mailSnap();
   async function run(body: any) {
+    if (lockRef.current) return; lockRef.current = true;
+    const sentSecret = secretRef.current, sentPw = pwRef.current, sentForm = formRef.current;
     setBusy(true); setMsg('');
     try {
       const d = await post('/api/owner/settings', body);
       if (d.mail) setMail(d.mail);
-      if (body.action === 'mail.save') setSavedSnap(mailSnap());
-      setSecret(''); setPw('');
+      if (body.action === 'mail.save') setSavedSnap(sentForm);
+      if (body.action === 'mail.clear' && formRef.current === sentForm) {
+        // Removed settings must not stay filled in as a ghost form
+        // that looks saved and cannot be re-saved (not dirty).
+        setProvider('smtp'); setHost('smtp.gmail.com'); setPort('587');
+        setUser(''); setFromEmail(''); setFromName('Storvia');
+        setSavedSnap(JSON.stringify({provider:'smtp',host:'smtp.gmail.com',port:'587',user:'',fromEmail:'',fromName:'Storvia'}));
+      }
+      if (secretRef.current === sentSecret) setSecret('');
+      if (pwRef.current === sentPw) setPw('');
       setMsg(d.message || 'Saved.'); router.refresh();
       return d;
     } catch (e: any) { setMsg(e.message); }
-    finally { setBusy(false); }
+    finally { lockRef.current = false; setBusy(false); }
   }
   return (
     <section className="card" style={{marginTop: 18}}>
@@ -164,39 +189,39 @@ export function OwnerMailSection({initial}: {initial: any}) {
 
       <div style={grid2}>
         <label>Send with
-          <select className="input" value={provider} onChange={e => setProvider(e.target.value)}>
+          <select className="input" value={provider} onChange={e => { setMsg(''); setProvider(e.target.value); }}>
             <option value="smtp">Gmail / SMTP</option>
             <option value="brevo">Brevo (free)</option>
             <option value="resend">Resend</option>
           </select></label>
         <label>Sender name
-          <input className="input" value={fromName} onChange={e => setFromName(e.target.value)} /></label>
+          <input className="input" value={fromName} onChange={e => { setMsg(''); setFromName(e.target.value); }} /></label>
         {provider === 'smtp' ? <>
           <label>Email
             <input className="input" id="own-mail-email" type="email" autoComplete="off" placeholder="you@gmail.com"
               aria-invalid={emailBad || undefined} aria-describedby={emailBad ? 'own-mail-email-err' : undefined}
-              value={user} onChange={e => setUser(e.target.value)} />
+              value={user} onChange={e => { setMsg(''); setUser(e.target.value); }} />
             {emailBad && <span id="own-mail-email-err" role="alert" style={{color: '#b91c1c', fontWeight: 650, fontSize: 13}}>That email looks incomplete — check it before saving.</span>}</label>
           <label>App password
             <input className="input" type="password" autoComplete="off"
               placeholder={mail?.source === 'saved' ? 'Saved — paste to change' : '16-character app password'}
-              value={secret} onChange={e => setSecret(e.target.value)} /></label>
+              value={secret} onChange={e => { setMsg(''); setSecret(e.target.value); }} /></label>
           <label>SMTP host
-            <input className="input" value={host} onChange={e => setHost(e.target.value)} /></label>
+            <input className="input" value={host} onChange={e => { setMsg(''); setHost(e.target.value); }} /></label>
           <label>Port
-            <select className="input" value={port} onChange={e => setPort(e.target.value)}>
+            <select className="input" value={port} onChange={e => { setMsg(''); setPort(e.target.value); }}>
               <option value="587">587</option><option value="465">465</option><option value="2525">2525</option>
             </select></label>
         </> : <>
           <label>Verified sender email
             <input className="input" id="own-mail-email" type="email" autoComplete="off" placeholder="you@gmail.com"
               aria-invalid={emailBad || undefined} aria-describedby={emailBad ? 'own-mail-email-err' : undefined}
-              value={fromEmail} onChange={e => setFromEmail(e.target.value)} />
+              value={fromEmail} onChange={e => { setMsg(''); setFromEmail(e.target.value); }} />
             {emailBad && <span id="own-mail-email-err" role="alert" style={{color: '#b91c1c', fontWeight: 650, fontSize: 13}}>That email looks incomplete — check it before saving.</span>}</label>
           <label>API key
             <input className="input" type="password" autoComplete="off"
               placeholder={mail?.source === 'saved' ? 'Saved — paste to change' : 'Paste API key'}
-              value={secret} onChange={e => setSecret(e.target.value)} /></label>
+              value={secret} onChange={e => { setMsg(''); setSecret(e.target.value); }} /></label>
         </>}
       </div>
       {provider === 'smtp' && host.includes('gmail') &&
@@ -212,19 +237,23 @@ export function OwnerMailSection({initial}: {initial: any}) {
             : {provider, fromEmail, apiKey: secret, fromName},
         })}>Save email</button>
         <button type="button" className="btn small secondary" style={{minHeight:48}} disabled={busy || !pw || mailDirty} onClick={async () => {
+          if (lockRef.current) return; lockRef.current = true;
           setBusy(true); setMsg('');
           try {
             const d = await post('/api/owner/settings', {action: 'testEmail', password: pw});
             setMsg('Test email sent — check your inbox and spam folder.');
           } catch (e: any) { setMsg(e.message); }
-          setBusy(false);
+          lockRef.current = false; setBusy(false);
         }}>Send test email</button>
         {mail?.source === 'saved' &&
           <button type="button" className="btn small secondary" style={{minHeight:48}} disabled={busy || !pw}
-            onClick={async () => { if (await confirm({title:'Remove saved email settings?',danger:true,
+            onClick={async () => { if (lockRef.current) return; lockRef.current = true;
+              try { if (await confirm({title:'Remove saved email settings?',danger:true,
               description:'Login codes and store email stop sending until email is set up again.',
-              confirmLabel:'Remove',cancelLabel:'Keep them'}))
-              run({action: 'mail.clear', password: pw}); }}>Remove saved</button>}
+              confirmLabel:'Remove',cancelLabel:'Keep them'})) {
+              lockRef.current = false;
+              await run({action: 'mail.clear', password: pw}); } }
+              finally { lockRef.current = false; } }}>Remove saved</button>}
         {!pw && <span className="muted" style={{fontSize:13}}>Type your password first.</span>}
         {mailDirty && <span className="muted" style={{fontSize:13}}>Unsaved changes — the test uses the saved email, so save first.</span>}
         <SaveStatus busy={busy} dirty={mailDirty}
@@ -243,14 +272,22 @@ export function OwnerOwnersSection({initial, meEmail}: {initial: any[]; meEmail:
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<{msg: string; err: string} | null>(null);
   useUnsavedGuard(!!email || !!pw, 'owner changes');
+  const lockRef = useRef(false);
+  const emailRef = useRef(''); emailRef.current = email;
+  const pwRef = useRef(''); pwRef.current = pw;
   async function run(body: any) {
+    if (lockRef.current) return; lockRef.current = true;
+    const sentEmail = emailRef.current, sentPw = pwRef.current;
     setBusy(true); setRes(null);
     try {
       const d = await post('/api/owner/settings', body);
       if (d.owners) setOwners(d.owners);
-      setEmail(''); setPw(''); setRes({msg: d.message || 'Saved.', err: ''}); router.refresh();
+      // Typed-next email/password survive; only the sent ones clear.
+      if (emailRef.current === sentEmail) setEmail('');
+      if (pwRef.current === sentPw) setPw('');
+      setRes({msg: d.message || 'Saved.', err: ''}); router.refresh();
     } catch (e: any) { setRes({msg: '', err: e.message}); }
-    setBusy(false);
+    lockRef.current = false; setBusy(false);
   }
   return (
     <section className="card" style={{marginTop: 18}}>
@@ -267,10 +304,13 @@ export function OwnerOwnersSection({initial, meEmail}: {initial: any[]; meEmail:
                 {o.status === 'suspended' ? 'Suspended' : o.verified ? 'Verified' : 'Unverified'}</span></span>
             {!o.primary && o.email !== meEmail &&
               <button type="button" className="btn small secondary" style={{minHeight:48}} disabled={busy || !pw}
-                onClick={async () => { if (await confirm({title:`Remove owner ${o.email}?`,danger:true,
+                onClick={async () => { if (lockRef.current) return; lockRef.current = true;
+                  try { if (await confirm({title:`Remove owner ${o.email}?`,danger:true,
                   description:'They lose owner access straight away. Their normal account stays.',
-                  confirmLabel:'Remove owner',cancelLabel:'Keep owner'}))
-                  run({action: 'owner.remove', id: o.id, password: pw}); }}>Remove</button>}
+                  confirmLabel:'Remove owner',cancelLabel:'Keep owner'})) {
+                  lockRef.current = false;
+                  await run({action: 'owner.remove', id: o.id, password: pw}); } }
+                  finally { lockRef.current = false; } }}>Remove</button>}
           </div>
         ))}
       </div>
@@ -280,7 +320,7 @@ export function OwnerOwnersSection({initial, meEmail}: {initial: any[]; meEmail:
         <input className="input" id="own-owner-email" type="email" placeholder="Owner email"
           aria-label="Owner email" aria-invalid={!!err || undefined}
           aria-describedby={err ? 'own-owner-email-err' : undefined}
-          value={email} onChange={e => { setEmail(e.target.value); setErr(''); }} />
+          value={email} onChange={e => { setEmail(e.target.value); setErr(''); setRes(null); }} />
         {err && <span id="own-owner-email-err" role="alert" style={{color: '#b91c1c', fontWeight: 650, fontSize: 13}}>{err}</span>}</span>
         <input className="input" style={{flex: '1 1 200px'}} type="password" autoComplete="current-password"
           placeholder="Your password (to save)" aria-label="Your password"
@@ -366,17 +406,25 @@ export function OwnerIntegrationsSection({initial}: {initial: any}) {
   const [res, setRes] = useState<{msg: string; err: string} | null>(null);
   useUnsavedGuard(!!pw || live !== liveSnap || Object.values(vals).some(v => v !== ''), 'integration settings');
   const v = (k: string, fb = '') => vals[k] ?? fb;
-  const set = (k: string, val: string) => setVals(x => ({...x, [k]: val}));
+  const set = (k: string, val: string) => { setRes(null); setVals(x => ({...x, [k]: val})); };
+  const lockRef = useRef(false);
+  const pwRef = useRef(''); pwRef.current = pw;
+  const valsRef = useRef(vals); valsRef.current = vals;
   async function act(body: any, key: string) {
+    if (lockRef.current) return; lockRef.current = true;
+    const sentPw = pwRef.current, sentVals = {...valsRef.current}, sentLive = live;
     setBusy(key); setRes(null);
     try {
       const d = await post('/api/owner/settings', body);
       if (d.integrations) setSt(d.integrations);
-      setRes({msg: d.message || 'Saved.', err: ''}); setPw(''); setVals({});
-      if (body.action === 'integration.save' && body.group === 'site') setLiveSnap(live);
+      setRes({msg: d.message || 'Saved.', err: ''});
+      // Typing in another card during this save must not be wiped.
+      if (pwRef.current === sentPw) setPw('');
+      setVals(v => Object.fromEntries(Object.entries(v).filter(([k, val]) => sentVals[k] !== val)));
+      if (body.action === 'integration.save' && body.group === 'site') setLiveSnap(sentLive);
       router.refresh();
     } catch (e: any) { setRes({msg: '', err: e.message}); }
-    setBusy('');
+    lockRef.current = false; setBusy('');
   }
   const card = (title: string, ok: boolean, source: string, children: any, group: string, values: any, dirty = false) => (
     <section className="card" style={{marginTop: 14}}>
@@ -393,10 +441,13 @@ export function OwnerIntegrationsSection({initial}: {initial: any}) {
           onClick={() => act({action: 'integration.test', group, password: pw}, group + 'test')}>
           {busy === group + 'test' ? 'Testing…' : 'Test'}</button>
         {source === 'saved' && <button type="button" className="btn small ghost" style={{minHeight:48}} disabled={!!busy || !pw}
-          onClick={async () => { if (await confirm({title:`Remove saved ${title} settings?`,danger:true,
+          onClick={async () => { if (lockRef.current) return; lockRef.current = true;
+            try { if (await confirm({title:`Remove saved ${title} settings?`,danger:true,
             description:'This stops working until the settings are saved again.',
-            confirmLabel:'Remove',cancelLabel:'Keep them'}))
-            act({action: 'integration.clear', group, password: pw}, group + 'clear'); }}>Remove</button>}
+            confirmLabel:'Remove',cancelLabel:'Keep them'})) {
+            lockRef.current = false;
+            await act({action: 'integration.clear', group, password: pw}, group + 'clear'); } }
+            finally { lockRef.current = false; } }}>Remove</button>}
         {dirty && <span className="muted" style={{fontSize:13}}>Unsaved changes — Test uses the saved settings, so save first.</span>}
         {!ok && !dirty && <span className="muted" style={{fontSize:13}}>Nothing saved yet — fill this in and Save, then Test.</span>}
         <SaveStatus busy={busy === group + 'save'} dirty={dirty}

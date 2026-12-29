@@ -17,12 +17,18 @@ export interface PlatformMailConfig{
 const EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const PRIVATE=/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1|0\.)|\.(localhost|local|internal|home\.arpa)\.?$/i; // x.localhost sibling, see lib/store-mail
 
+export const SAVED_MAIL_UNREADABLE='Saved mail config could not be read. Re-save it in Owner Settings.';
 export async function getPlatformMailConfig():Promise<PlatformMailConfig|null>{
- try{
+  // No catch-to-null (next45, billing/integrations sibling): a saved
+  // row that is undecryptable/incomplete, or a failed DB read, read
+  // as "nothing saved" and sendMail fell through to ENV credentials —
+  // resurrecting rotated-away OTP mail secrets. Only a genuinely
+  // absent row is null (env-only setups unaffected). Throw instead;
+  // re-saving full config in Owner Settings is the recovery path.
   const row=await prisma.platformSetting.findUnique({where:{key:KEY}});
   if(!row?.value)return null;
   const c=decryptCredentials(row.value);
-  if(!c)return null;
+  if(!c)throw new Error(SAVED_MAIL_UNREADABLE);
   const cfg:PlatformMailConfig={
    provider:(c.provider==='brevo'||c.provider==='resend')?c.provider:'smtp',
    host:String(c.host||'').toLowerCase(),port:Number(c.port)||587,
@@ -30,18 +36,27 @@ export async function getPlatformMailConfig():Promise<PlatformMailConfig|null>{
    fromEmail:String(c.fromEmail||'').toLowerCase(),
    fromName:String(c.fromName||'Storvia'),apiKey:String(c.apiKey||'')};
   // Legacy saved rows predate the host binding: OTP codes must never
-  // be routed through a foreign SMTP server. Refusing here makes
-  // sendMail fall back to env config; re-saving in Owner Settings
-  // re-validates host + password before anything is stored.
-  if(cfg.provider==='smtp')return cfg.host&&cfg.user&&cfg.pass
-   &&smtpHostAllowedForSender(cfg.host,cfg.user.split('@')[1]||'')?cfg:null;
-  return cfg.apiKey&&EMAIL.test(cfg.fromEmail)?cfg:null;
- }catch{return null}
+  // be routed through a foreign SMTP server — and must not silently
+  // fall back to env either (same resurrection). Refuse loudly;
+  // re-saving in Owner Settings re-validates host + password.
+  const usable=cfg.provider==='smtp'
+   ?!!(cfg.host&&cfg.user&&cfg.pass
+     &&smtpHostAllowedForSender(cfg.host,cfg.user.split('@')[1]||''))
+   :!!(cfg.apiKey&&EMAIL.test(cfg.fromEmail));
+  if(!usable)throw new Error(SAVED_MAIL_UNREADABLE);
+  return cfg;
 }
 
 /** Masked status for the owner browser — never any secret value. */
 export async function platformMailStatus(){
- const cfg=await getPlatformMailConfig();
+ // Honest unreadable state, not env/none: claiming env configured
+ // while sends refuse on the saved row hid the breakage, and a throw
+ // here 500'd the whole Owner Settings page (no recovery UI).
+ let cfg:PlatformMailConfig|null;
+ try{cfg=await getPlatformMailConfig()}
+ catch{return{configured:false,source:'saved' as const,provider:'smtp' as const,host:null,port:587,
+  user:null,fromEmail:null,fromName:'Storvia',hasSecret:false,passLooksLikeAppPassword:null,
+  unreadable:true,error:SAVED_MAIL_UNREADABLE}}
  const envSmtp=!!(process.env.SMTP_HOST&&process.env.SMTP_USER&&process.env.SMTP_PASS);
  const envProvider=process.env.BREVO_API_KEY?'brevo':process.env.RESEND_API_KEY?'resend':null;
  if(cfg)return{configured:true,source:'saved' as const,provider:cfg.provider,
@@ -63,7 +78,10 @@ export async function platformMailStatus(){
 /** Save (owner reauth is enforced by the API route). Blank secret fields
  *  keep the previously saved secret, so changing only the email works. */
 export async function savePlatformMailConfig(input:any){
- const prev=await getPlatformMailConfig();
+ // Recovery path: an unreadable saved row must not block re-saving
+ // (owner reauth is enforced by the route, and with prev=null a full
+ // new secret is required below — blank-keep has nothing to keep).
+ const prev=await getPlatformMailConfig().catch(()=>null);
  const provider:PlatformMailProvider=
   input?.provider==='brevo'||input?.provider==='resend'?input.provider:'smtp';
  const fromName=sanitizeHeaderValue(String(input?.fromName||'Storvia'),80)||'Storvia';

@@ -1,35 +1,69 @@
 'use client';
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {useConfirm} from './modal-drawer';
 import {SaveStatus} from './save-status';
 import {useUnsavedGuard} from './use-unsaved-guard';
-import {toast} from './toast';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 /** Header & footer editor (complete100/050): edits theme.header/theme.footer
  * via POST /api/dashboard/[slug]/header-footer, with live preview. */
 type LinkT={label:string;href:string};
-export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFooter}:{slug:string;storeName:string;theme:any;initialHeader:any;initialFooter:any}){
+export function HeaderFooterEditor({slug:slugRaw,storeName:storeNameRaw,theme:themeRaw,initialHeader,initialFooter}:{slug:string;storeName:string;theme:any;initialHeader:any;initialFooter:any}){
  const router=useRouter();const confirmDialog=useConfirm();
- const [h,setH]=useState<any>(initialHeader);const [f,setF]=useState<any>(initialFooter);
+ /* Corrupt stored header/footer crashed this page ERROR 500
+    (next51 probe: nav "bad", columns null, object text, theme
+    null; sticky/showCart "false" read ON). Normalise field by
+    field like lib/header-footer's tolerant read, so the editor
+    opens and the seller can fix/save instead of a dead page. */
+ const txt=(v:any,fb='')=>typeof v==='string'?v
+  :typeof v==='number'&&Number.isFinite(v)?String(v):fb;
+ const yes=(v:any,fb=false)=>v===true||v===1||(typeof v==='string'&&['true','1'].includes(v.trim().toLowerCase()))
+  ?true:v===false||v===0||(typeof v==='string'&&['false','0'].includes(v.trim().toLowerCase()))?false:fb;
+ const links=(v:any):LinkT[]=>Array.isArray(v)
+  ?v.filter((l:any)=>l&&typeof l==='object'&&!Array.isArray(l))
+    .map((l:any)=>({label:txt(l.label),href:txt(l.href,'/')||'/'})):[];
+ const obj=(v:any)=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
+ const slug=txt(slugRaw).trim();
+ const storeName=txt(storeNameRaw).trim()||'Your store';
+ const theme={background:'#ffffff',text:'#111827',font:'Inter, system-ui, sans-serif',
+  primary:'#111827',accent:'#6d28d9',announcement:'',headerStyle:'classic',...obj(themeRaw)};
+ for(const k of ['background','text','font','primary','accent','announcement','headerStyle'])
+  if(typeof theme[k]!=='string')theme[k]={background:'#ffffff',text:'#111827',font:'Inter, system-ui, sans-serif',primary:'#111827',accent:'#6d28d9',announcement:'',headerStyle:'classic'}[k];
+ const normH=(v:any)=>{const x=obj(v);return{...x,logoText:txt(x.logoText),logoImage:txt(x.logoImage),
+  logoWidth:typeof x.logoWidth!=='boolean'&&x.logoWidth!=null&&x.logoWidth!==''&&Number.isFinite(Number(x.logoWidth))?Number(x.logoWidth):140,
+  sticky:yes(x.sticky,true),showAnnouncement:yes(x.showAnnouncement,true),showCart:yes(x.showCart,true),
+  announcementLink:txt(x.announcementLink),background:/^#[0-9a-f]{3,8}$/i.test(txt(x.background).trim())?txt(x.background).trim():'',textColor:/^#[0-9a-f]{3,8}$/i.test(txt(x.textColor).trim())?txt(x.textColor).trim():'',
+  nav:links(x.nav)};};
+ const normF=(v:any)=>{const x=obj(v);return{...x,about:txt(x.about),background:/^#[0-9a-f]{3,8}$/i.test(txt(x.background).trim())?txt(x.background).trim():'',
+  textColor:/^#[0-9a-f]{3,8}$/i.test(txt(x.textColor).trim())?txt(x.textColor).trim():'',showContact:yes(x.showContact,true),showSocial:yes(x.showSocial,true),
+  showPages:yes(x.showPages,true),showNewsletter:yes(x.showNewsletter),
+  showPoweredBy:yes(x.showPoweredBy,true),newsletterTitle:txt(x.newsletterTitle),
+  copyright:txt(x.copyright),
+  columns:Array.isArray(x.columns)?x.columns.filter((c:any)=>c&&typeof c==='object'&&!Array.isArray(c))
+   .map((c:any)=>({title:txt(c.title),links:links(c.links)})):[]};};
+ const [h,setH]=useState<any>(()=>normH(initialHeader));
+ const [f,setF]=useState<any>(()=>normF(initialFooter));
  const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
- const [saved,setSaved]=useState(()=>JSON.stringify({header:initialHeader,footer:initialFooter}));
+ const [saved,setSaved]=useState(()=>JSON.stringify({header:normH(initialHeader),footer:normF(initialFooter)}));
  const dirty=JSON.stringify({header:h,footer:f})!==saved;
+ const curRef=useRef('');curRef.current=JSON.stringify({header:h,footer:f});
+ const lockRef=useRef(false); // double-tap must not queue a 2nd confirm/save
  // Shared guard: reload/close AND in-app sidebar clicks (beforeunload
  // alone let a sidebar tap discard every header/footer edit silently).
  useUnsavedGuard(dirty,'header & footer changes');
  // Removing a column drops all its links at once; confirm first (glass
  // ModalProvider dialog) when it actually holds links. Removal is local
  // until Save, so say so instead of implying it is already live.
- async function removeColumn(col:any){const n=(col.links||[]).filter((l:LinkT)=>l.label?.trim()).length;
+ async function removeColumn(col:any){if(lockRef.current)return;lockRef.current=true;
+  try{const n=(col.links||[]).filter((l:LinkT)=>l.label?.trim()).length;
   if(n&&!(await confirmDialog({title:`Remove “${col.title||'Untitled'}” column?`,danger:true,
    description:`Its ${n} link${n===1?'':'s'} will be removed from your footer when you save. Nothing changes on your store until then.`,
    confirmLabel:'Remove column',cancelLabel:'Keep it'})))return;
-  setFv('columns',(f.columns||[]).filter((c:any)=>c!==col))}
- const set=(k:string,v:any)=>{setMsg('');setH((p:any)=>({...p,[k]:v}))};const setFv=(k:string,v:any)=>{setMsg('');setF((p:any)=>({...p,[k]:v}))};
+  setFv('columns',(f.columns||[]).filter((c:any)=>c!==col))}finally{lockRef.current=false}}
+ const set=(k:string,v:any)=>{setMsg('');setErr('');setH((p:any)=>({...p,[k]:v}))};const setFv=(k:string,v:any)=>{setMsg('');setErr('');setF((p:any)=>({...p,[k]:v}))};
  const move=(arr:any[],i:number,dir:number)=>{const a=[...arr];const j=i+dir;if(j<0||j>=a.length)return a;[a[i],a[j]]=[a[j],a[i]];return a};
- async function save(){setMsg('');setErr('');
+ async function save(){if(lockRef.current)return;setMsg('');setErr('');const sentSnap=curRef.current;
   // Clean before POST: blank rows from "+ Add link/column" would fail the API
   // schema (label/title min 1) with a cryptic error; the API drops them anyway.
   const cleanLinks=(links:LinkT[]=[])=>(links||[]).filter(l=>l.label?.trim()).map(l=>({label:l.label.trim(),href:(l.href||'/').trim()||'/'}));
@@ -60,32 +94,37 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
    ['Footer background',footer.background],['Footer text',footer.textColor]]
    .find(([,v])=>v&&!/^#[0-9a-f]{3,8}$/i.test(v));
   if(badColor){setErr(`${badColor[0]} colour “${badColor[1]}” is not a hex colour — use one like #111827, or clear it to use the theme colour.`);return}
-  setBusy(true);
+  lockRef.current=true;setBusy(true);
   try{
-   const r=await fetch(`/api/dashboard/${slug}/header-footer`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({header,footer})});
+   const r=await fetch(`/api/dashboard/${encodeURIComponent(slug)}/header-footer`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({header,footer})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setH(header);setF(footer);setSaved(JSON.stringify({header,footer}));
-    setMsg('Live on your store now.');
-    toast.success('Header & footer are live.',{action:{label:'View store',href:`/s/${slug}`}});
+   /* 200 {ok:false} read "Live on your store now" (next51 probe
+      shape, same as billing) — only a real ok is saved. */
+   if(r.ok&&d?.ok!==false){setSaved(JSON.stringify({header,footer}));
+    // Typing during the save must not be eaten by the sent snapshot,
+    // nor marked saved: keep the newer edits, baseline = what was sent.
+    // One result line only (was banner + toast saying the same thing).
+    if(curRef.current===sentSnap){setH(header);setF(footer);setMsg('Live on your store now.')}
+    else setMsg('Saved — your newer edits are not saved yet. Tap Save again.');
     router.refresh()}
-   else{setErr(humanError({status:r.status,server:d.error,action:'Save header & footer',dataSafe:'Your live header and footer are unchanged.'}))}
+   else{setErr(humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Save header & footer',dataSafe:'Your live header and footer are unchanged.'}))}
   }catch{setErr(NETWORK_ERROR('Save header & footer'))}
-  finally{setBusy(false)}}
+  finally{lockRef.current=false;setBusy(false)}}
  const check=(label:string,v:boolean,on:(v:boolean)=>void)=><label className="row" style={{gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}>
   <input type="checkbox" checked={!!v} onChange={e=>on(e.target.checked)} style={{width:20,height:20}}/>{label}</label>;
  const colorField=(label:string,v:string,on:(v:string)=>void)=><div><label>{label} (blank = theme)</label>
   <div className="row"><input type="color" aria-label={`${label} colour picker`} value={/^#[0-9a-f]{6}$/i.test(v||'')?v:'#111827'} onChange={e=>on(e.target.value)} style={{width:52,height:44,border:0,background:'none'}}/>
   <input className="input" style={{flex:1,minWidth:0}} aria-label={`${label} hex colour`} placeholder="#111827" value={v||''} onChange={e=>on(e.target.value)}/>
-  {v&&<button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>on('')}>Clear</button>}</div></div>;
- const linkRows=(links:LinkT[],on:(l:LinkT[])=>void)=><div>
+  {v&&<button type="button" className="btn secondary small" style={{minHeight:44}} aria-label={`Clear ${label}`} onClick={()=>on('')}>Clear</button>}</div></div>;
+ const linkRows=(links:LinkT[],on:(l:LinkT[])=>void,ctx='Navigation')=><div>
   {links.map((l,i)=><div key={i} className="row" style={{marginBottom:8,flexWrap:'wrap'}}>
-   <input className="input" style={{flex:'1 1 120px',minWidth:0}} aria-label={`Link ${i+1} label`} placeholder="Label" maxLength={60} value={l.label} onChange={e=>{const a=[...links];a[i]={...a[i],label:e.target.value};on(a)}}/>
-   <input className="input" style={{flex:'2 1 160px',minWidth:0}} aria-label={`Link ${i+1} address`} placeholder="/shop or https://…" maxLength={500} value={l.href} onChange={e=>{const a=[...links];a[i]={...a[i],href:e.target.value};on(a)}}/>
-   <button type="button" className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={`Move link ${i+1} up`} title="Move up" disabled={i===0} onClick={()=>on(move(links,i,-1))}>↑</button>
-   <button type="button" className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={`Move link ${i+1} down`} title="Move down" disabled={i===links.length-1} onClick={()=>on(move(links,i,1))}>↓</button>
-   <button type="button" className="btn danger small" style={{minWidth:44,minHeight:44}} aria-label={`Remove link ${i+1}${l.label?` (${l.label})`:''}`} title="Remove link" onClick={()=>on(links.filter((_,j)=>j!==i))}>✕</button>
+   <input className="input" style={{flex:'1 1 120px',minWidth:0}} aria-label={`${ctx} link ${i+1} label`} placeholder="Label" maxLength={60} value={l.label} onChange={e=>{const a=[...links];a[i]={...a[i],label:e.target.value};on(a)}}/>
+   <input className="input" style={{flex:'2 1 160px',minWidth:0}} aria-label={`${ctx} link ${i+1} address`} placeholder="/shop or https://…" maxLength={500} value={l.href} onChange={e=>{const a=[...links];a[i]={...a[i],href:e.target.value};on(a)}}/>
+   <button type="button" className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={`Move ${ctx} link ${i+1} up`} title="Move up" disabled={i===0} onClick={()=>on(move(links,i,-1))}>↑</button>
+   <button type="button" className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={`Move ${ctx} link ${i+1} down`} title="Move down" disabled={i===links.length-1} onClick={()=>on(move(links,i,1))}>↓</button>
+   <button type="button" className="btn danger small" style={{minWidth:44,minHeight:44}} aria-label={`Remove ${ctx} link ${i+1}${l.label?` (${l.label})`:''}`} title="Remove link" onClick={()=>on(links.filter((_,j)=>j!==i))}>✕</button>
   </div>)}
-  <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={links.length>=12}
+  <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={links.length>=12} aria-label={`Add link to ${ctx}`}
    title={links.length>=12?'Maximum 12 links here':undefined}
    onClick={()=>on([...links,{label:'',href:'/'}])}>+ Add link</button>
   {links.length>=12?<span className="muted" role="status" style={{marginLeft:8}}>12/12 - remove a link to add another</span>:links.length>=10&&<span className="muted" style={{marginLeft:8}}>{links.length}/12 links</span>}
@@ -129,7 +168,7 @@ export function HeaderFooterEditor({slug,storeName,theme,initialHeader,initialFo
      <button type="button" className="btn secondary small" style={{minWidth:44,minHeight:44}} aria-label={`Move column ${i+1} down`} title="Move down" disabled={i===f.columns.length-1} onClick={()=>setFv('columns',move(f.columns,i,1))}>↓</button>
      <button type="button" className="btn danger small" style={{minHeight:44}} aria-label={`Remove column ${i+1}${col.title?` (${col.title})`:''}`} title="Remove column" onClick={()=>removeColumn(col)}>Remove</button>
     </div>
-    {linkRows(col.links||[],l=>{const a=[...f.columns];a[i]={...a[i],links:l};setFv('columns',a)})}
+    {linkRows(col.links||[],l=>{const a=[...f.columns];a[i]={...a[i],links:l};setFv('columns',a)},`Footer column ${i+1}`)}
    </div>)}
    {(f.columns||[]).length<4
     ?<button type="button" className="btn secondary small" style={{minHeight:44}}

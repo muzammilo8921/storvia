@@ -52,6 +52,8 @@ export function CollectionsCrud({ slug, items, products }: {
   // Collection already created in this form session: if assigning products
   // then fails part-way, retry must reuse it, not create a duplicate.
   const createdIdRef = useRef('');
+  const acting = useRef(false); // first-tap lock incl. confirms
+  const formRef = useRef(form); formRef.current = form;
   const dirty = show && serialize(form) !== snapshotRef.current;
   // Was beforeunload-only: sidebar/bottom-nav clicks discarded edits silently.
   useUnsavedGuard(dirty, 'collection changes');
@@ -68,46 +70,56 @@ export function CollectionsCrud({ slug, items, products }: {
     });
   }
   async function open(item?: CollectionLike) {
-    if (busy === 'save') return; // a save finishing would close the new form
+    if (acting.current) return; acting.current = true;
+    try {
     if (!(await discardOk())) return;
     createdIdRef.current = '';
     const next = item ? collectionToForm(item, products) : emptyCollectionForm();
     snapshotRef.current = serialize(next);
     setForm(next);
     setEditing(item || null); setShow(true); setErr(''); setTitleErr(''); setPq('');
+    } finally { acting.current = false; }
   }
   async function closeForm() {
-    if (busy === 'save') return;
-    if (await discardOk()) setShow(false);
+    if (acting.current) return; acting.current = true;
+    try { if (await discardOk()) setShow(false); }
+    finally { acting.current = false; }
   }
   async function call(url: string, method: string, body?: any) {
     let r: Response;
     try { r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); }
     catch { throw new Error(NETWORK_ERROR('That change')); }
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(humanError({ status: r.status, server: d.error, action: 'That change',
+    if (!r.ok || d?.ok === false) throw new Error(humanError({ status: r.status, server: typeof d?.error==='string'?d.error:undefined, action: 'That change',
       dataSafe: 'Nothing else was changed.' }));
     return d;
   }
   async function save(e: any) {
-    e.preventDefault(); setErr(''); setTitleErr('');
-    const problem = validateCollectionForm(form);
+    e.preventDefault();
+    if (acting.current) return;
+    const sentForm = form;
+    const problem = validateCollectionForm(sentForm);
     if (problem) { // Title problems under the title field, not at editor top far from Save.
       if (/^Title/.test(problem)) { setTitleErr(problem); document.getElementById('col-title')?.focus(); }
       else setErr(problem);
       return; }
+    acting.current = true; setErr(''); setTitleErr('');
     setBusy('save');
     try {
-      const payload = collectionPayload(form);
+      const payload = collectionPayload(sentForm);
       let id = editing?.id || createdIdRef.current; let savedSlug = editing?.slug;
       if (id) { const d = await call(`/api/dashboard/${slug}/collections/${id}`, 'PATCH', payload); savedSlug = d.data?.slug || savedSlug; }
       else { const d = await call(`/api/dashboard/${slug}/collections`, 'POST', payload); id = d.data?.id; savedSlug = d.data?.slug; createdIdRef.current = id || ''; }
       if (!id) throw new Error('The collection may be saved — refresh the page and check before adding it again, so you do not get two copies.');
-      const { assign, unassign } = assignmentDiff(form.productIds, products, id);
+      const { assign, unassign } = assignmentDiff(sentForm.productIds, products, id);
       for (const pid of assign) await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: id });
       for (const pid of unassign) await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: null });
-      setShow(false);
-      toast.success(`“${payload.title}” ${editing ? 'updated' : 'created'} · ${form.productIds.length} product(s) assigned.`,
+      // Newer edits typed during the save keep the form open + dirty.
+      const newer = serialize(formRef.current) !== serialize(sentForm);
+      if (newer) { snapshotRef.current = serialize(sentForm);
+        if (!editing) setEditing({ id, title: payload.title, slug: savedSlug || '' } as CollectionLike); }
+      else setShow(false);
+      toast.success(`“${payload.title}” ${editing ? 'updated' : 'created'} · ${sentForm.productIds.length} product(s) assigned.${newer ? ' Newer edits are not saved yet.' : ''}`,
         savedSlug ? { action: { label: 'View', href: `/s/${slug}/collections/${savedSlug}` } } : undefined);
       router.refresh();
     } catch (ex: any) {
@@ -115,9 +127,10 @@ export function CollectionsCrud({ slug, items, products }: {
         ? `“${form.title}” itself is saved, but putting products in it didn't finish. Press save again to retry — it uses the same collection, no duplicate. (${ex.message})`
         : ex.message;
       setErr(m); router.refresh();
-    } finally { setBusy(''); }
+    } finally { setBusy(''); acting.current = false; }
   }
   async function duplicate(c: CollectionLike) {
+    if (acting.current) return; acting.current = true;
     setBusy(`dup-${c.id}`); setRowResult(null); // row action must not clear the open form's error
     try {
       await call(`/api/dashboard/${slug}/collections`, 'POST',
@@ -125,9 +138,11 @@ export function CollectionsCrud({ slug, items, products }: {
       // Result in the row tapped, said once — was toast-only, far from the row.
       setRowResult({id:c.id, ok:true, text:`“${c.title}” duplicated (products stay in the original — assign them by editing the copy).`});
       router.refresh();
-    } catch (ex: any) { setRowResult({id:c.id, ok:false, text:ex.message}); } finally { setBusy(''); }
+    } catch (ex: any) { setRowResult({id:c.id, ok:false, text:ex.message}); } finally { setBusy(''); acting.current = false; }
   }
   async function del(c: CollectionLike) {
+    if (acting.current) return; acting.current = true;
+    try {
     const n = productCountOf(c);
     const openDirty = show && editing?.id === c.id && dirty;
     const ok = await confirm({ title: `Delete “${c.title}”?`, danger: true, confirmLabel: 'Delete',
@@ -141,6 +156,7 @@ export function CollectionsCrud({ slug, items, products }: {
       if (show && editing?.id === c.id) { setShow(false); setEditing(null); setErr(''); }
       setRowResult({id:c.id, ok:true, text:`“${c.title}” deleted.`}); router.refresh(); }
     catch (ex: any) { setRowResult({id:c.id, ok:false, text:ex.message}); } finally { setBusy(''); }
+    } finally { acting.current = false; }
   }
   const toggleProduct = (id: string) => { setErr(''); setForm((f) => ({
     ...f, productIds: f.productIds.includes(id) ? f.productIds.filter((x) => x !== id) : [...f.productIds, id],

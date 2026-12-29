@@ -12,6 +12,10 @@ const FONTS=['Inter, system-ui, sans-serif',"'Segoe UI', sans-serif",'Georgia, s
 const isHex=(v:any)=>/^#[0-9a-fA-F]{6}$/.test(String(v||''));
 const lum=(h:string)=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
 const contrast=(a:string,b:string)=>{if(!isHex(a)||!isHex(b))return 0;const[x,y]=[lum(a),lum(b)].sort((m,n)=>n-m);return (x+.05)/(y+.05)};
+/* Wrong-type name/desc/usage crashed owner themes ERROR 500
+   (next44 probe). Only text/numbers survive. */
+const txt=(v:any,fb='')=>typeof v==='string'?v
+ :typeof v==='number'&&Number.isFinite(v)?String(v):fb;
 const blank={name:'',desc:'',theme:{primary:'#111827',accent:'#6d28d9',background:'#ffffff',text:'#111827',font:FONTS[0],headerStyle:'classic',cardStyle:'soft',radius:18}};
 
 const SAMPLE=[{img:'/products/classic-t-shirt.webp',name:'Classic Tee',price:'Rs 1,499'},
@@ -61,8 +65,12 @@ function Preview({t}:{t:OwnerTheme['theme']}){
   </div>;
 }
 
-export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initialThemes:OwnerTheme[];stores:OwnerThemeStore[];totalStores:number;customised:number}){
+export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,customised:customisedRaw}:{initialThemes:OwnerTheme[];stores:OwnerThemeStore[];totalStores:number;customised:number}){
   const router=useRouter();
+  /* NaN/-2 store counts rendered literally (next45 probe). */
+  /* totalStores:true printed "1" (Number(true)). */
+  const countOrDash=(v:any)=>typeof v!=='boolean'&&v!=null&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0?String(Math.round(Number(v))):'—';
+  const totalStores=countOrDash(totalStoresRaw),customised=countOrDash(customisedRaw);
   const confirmRaw=useConfirm();
   /* busy is set only after a confirm, so a double-tap on Reset/
      Delete/Cancel queued two dialogs; confirming both ran it
@@ -75,7 +83,46 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
   const confirm=async(opts:any)=>{if(confirmingRef.current)return false;
    confirmingRef.current=true;
    try{return await confirmRaw(opts)}finally{confirmingRef.current=false}};
-  const [themes,setThemes]=useState(initialThemes);
+  /* A null theme/store entry crashed the page on t.key/x.preset
+     (next43 probe, ERROR 500). Drop non-object entries. */
+  /* String flags ("false") are truthy: TWO Active themes and
+     TWO Customize buttons, "Default: Minimal", "-3 stores",
+     "v-1" (next45 probe). Only real booleans count, counts
+     clamp at 0, first entry per key wins. */
+  const cleanThemes=(v:any)=>{const seen=new Set<string>();let seenDefault=false;
+   /* A second theme keyed " Studio " rendered beside Studio as an
+      enabled copy with its own Activate (next50 probe) — dedupe
+      trimmed/lowercased like seller presets (next49). */
+   return Array.isArray(v)?v.filter((t:any)=>t&&typeof t==='object'&&typeof t.key==='string'&&t.key.trim()&&t.theme&&typeof t.theme==='object'&&!Array.isArray(t.theme)
+    &&!seen.has(t.key.trim().toLowerCase())&&!!seen.add(t.key.trim().toLowerCase()))
+   .map((t:any)=>{/* Two real isDefault:true rows showed TWO
+       Active themes and TWO Customize buttons (next46 probe) —
+       Customize is Live/Active only, exactly one. First wins.
+       Wrong-type theme fields (primary:{...}, font:{...}) reached
+       styles/inputs raw; only sane values survive. */
+    const yes=(x:any)=>x===true||x===1||(typeof x==='string'&&['true','1'].includes(x.trim().toLowerCase()));
+    const isDef=yes(t.isDefault)&&!seenDefault; /* " TRUE "/'1' read Disabled/not-default (next50) */
+    if(isDef)seenDefault=true;
+    const th=t.theme;const hex=(x:any,fb:string)=>isHex(x)?x:fb;
+    return {...t,key:t.key.trim(),name:txt(t.name).trim()?txt(t.name):t.key.trim(),desc:txt(t.desc),
+    enabled:yes(t.enabled),
+    isDefault:isDef,
+    builtin:yes(t.builtin),
+    usage:typeof t.usage!=='boolean'&&Number.isFinite(Number(t.usage))?Math.max(0,Math.round(Number(t.usage))):0,
+    version:typeof t.version!=='boolean'&&Number.isFinite(Number(t.version))?Math.max(1,Math.round(Number(t.version))):1,
+    theme:{...th,primary:hex(th.primary,'#111827'),accent:hex(th.accent,'#0058a3'),
+     background:hex(th.background,'#ffffff'),text:hex(th.text,'#111111'),
+     font:txt(th.font).trim()?txt(th.font):FONTS[0],
+     headerStyle:txt(th.headerStyle).trim().toLowerCase()||'classic',cardStyle:txt(th.cardStyle).trim().toLowerCase()||'soft',
+     radius:typeof th.radius!=='boolean'&&Number.isFinite(Number(th.radius))?Math.min(Math.max(Number(th.radius),0),40):14,
+     preset:typeof th.preset==='string'&&th.preset.trim()?th.preset.trim().toLowerCase():undefined}};}) :[];};
+  /* preset " Studio "/"STUDIO" never matched the theme key, so
+     "Used by" vanished though stores use it; blank names all read
+     "Store" (next54 probe). Normalise preset, fall back to slug. */
+  const cleanStores=Array.isArray(stores)?stores.filter((x:any)=>x&&typeof x==='object')
+   .map((x:any)=>({...x,name:txt(x.name).trim()||txt(x.slug).trim()||'Store',
+    preset:txt(x.preset).trim().toLowerCase()})):[];
+  const [themes,setThemes]=useState(()=>cleanThemes(initialThemes));
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState('');
   const [editing,setEditing]=useState<string|null>(null); // key, 'new', or null
   const [form,setForm]=useState<any>(blank);
@@ -141,17 +188,42 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
     try{
       const r=await fetch('/api/owner/themes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...payload,...(sensitive?{password:pw}:{})})});
       const d=await r.json().catch(()=>({}));
-      if(!r.ok||!d.ok)throw new Error(d.error||'Request failed.');
-      if(Array.isArray(d.themes))setThemes(d.themes);
+      if(!r.ok||!d.ok)throw new Error(txt(d.error)||'Request failed.');
+      /* Ok with no theme list read "Saved." over a stale catalog —
+         the next Activate/Delete could act on a gone theme. */
+      /* Empty/all-invalid list wiped the catalog to "0 of 0 shown"
+         under a "Duplicated." banner (next47 probe) — the catalog
+         always has built-ins, so that is a failed refresh. */
+      const cleaned=Array.isArray(d.themes)?cleanThemes(d.themes):[];
+      /* A list with NO Active theme wiped Customize to 0 under
+         "Duplicated."; a Duplicate returning the same list read
+         "Duplicated." with no copy; Activate whose returned list
+         still defaults another theme read as done (next48 probes).
+         Verify the effect in the returned list, else stale warning
+         and keep the old catalog + open editor. */
+      const freshKey=(action==='duplicate'||action==='create')
+       ?cleaned.find(t=>!themes.some(x=>x.key===t.key))?.key:undefined;
+      const verified=cleaned.length>0&&cleaned.some(t=>t.isDefault)
+       &&(action!=='setDefault'||cleaned.find(t=>t.isDefault)?.key===payload.key)
+       &&(action!=='delete'||!cleaned.some(t=>t.key===payload.key))
+       &&(action!=='toggle'||cleaned.find(t=>t.key===payload.key)?.enabled===payload.enabled)
+       &&(action!=='reset'||cleaned.some(t=>t.key===payload.key))
+       /* Update echo still carrying the OLD name read "Saved."
+          while the catalog kept the old name (next54 probe) —
+          the renamed theme must come back renamed. */
+       &&(action!=='update'||cleaned.find(t=>t.key===payload.key)?.name.trim()
+         ===txt(payload.input?.name).trim())
+       &&(!['duplicate','create'].includes(action)||!!freshKey);
+      if(!verified){const m='Done — but the theme list could not refresh and may be out of date. Reload before acting on a theme again.';
+       setErr(m);toast.warning(m);return;}
+      setThemes(cleaned);
       if(action==='setDefault'&&payload.key)setSelected(payload.key);
       /* Duplicate/Create under a search/filter (e.g. Default) left
          the new theme invisible — only "Duplicated as…" showed, so
          the owner tapped Duplicate again. Select the new key and
          clear the filter/search hiding it. */
-      if((action==='duplicate'||action==='create')&&Array.isArray(d.themes)){
-       const fresh=d.themes.find((t:any)=>!themes.some(x=>x.key===t.key));
-       if(fresh){setSelected(fresh.key);setQ('');setFilter('all');}}
-      setMsg(d.message||'Saved.');
+      if(freshKey){setSelected(freshKey);setQ('');setFilter('all');}
+      setMsg(txt(d.message)||'Saved.');
       /* Activate unmounts the tapped button (Customize takes its
          place): land on Customize, not <body>. */
       if(action==='setDefault')setTimeout(()=>{
@@ -173,7 +245,7 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
       if(sensitive){setPw('');setShowPw(false);}router.refresh();
       // Toast as well as the inline banner: actions start from cards far
       // down the grid, where the banner at the top is off-screen.
-      toast.success(d.message||'Saved.');
+      toast.success(txt(d.message)||'Saved.');
     }catch(e:any){setErr(e.message||'Request failed.');toast.error(e.message||'Request failed.')}finally{setBusy('')}
   }
   const startEdit=async(t?:OwnerTheme)=>{
@@ -337,8 +409,14 @@ export function OwnerThemes({initialThemes,stores,totalStores,customised}:{initi
           {sel.builtin&&<button className="ot-btn" disabled={!!busy} aria-label={`Reset ${sel.name}${nameTag(sel)} to built-in defaults`} onClick={async()=>{if(await confirm({title:`Reset “${sel.name}” to its built-in defaults?`,description:'Any edits you made to this built-in theme will be discarded. Stores already using it keep their current look until the theme is applied again.',confirmLabel:'Reset theme',danger:true}))act('reset',{key:sel.key},'res'+sel.key)}}>Reset</button>}
           {!sel.builtin&&<button className="ot-btn ot-danger" disabled={!!busy||sel.isDefault||sel.usage>0} aria-label={`Delete custom theme ${sel.name}${nameTag(sel)}`} title={sel.isDefault?'The Active theme cannot be deleted — activate another first':sel.usage>0?`Used by ${sel.usage} store${sel.usage===1?'':'s'} — cannot delete`:undefined} onClick={async()=>{if(await confirm({title:`Delete custom theme “${sel.name}”?`,description:'This theme disappears from the catalog and pickers. This cannot be undone.',confirmLabel:'Delete theme',danger:true}))act('delete',{key:sel.key},'del'+sel.key)}}>Delete</button>}
         </div>
-        {stores.filter(x=>x.preset===sel.key).length>0&&<p className="muted" style={{fontSize:12.5,marginTop:8,overflowWrap:'anywhere'}}>
-          Used by: {stores.filter(x=>x.preset===sel.key).slice(0,6).map(x=>x.name).join(', ')}{stores.filter(x=>x.preset===sel.key).length>6?'…':''}</p>}
+        {/* Disabled Delete/Disable reasons were title-only — phones
+            have no hover, so the dead button explained nothing. */}
+        {((sel.enabled&&sel.isDefault)||(!sel.builtin&&(sel.isDefault||sel.usage>0)))&&
+         <p className="muted" style={{fontSize:12.5,marginTop:8}}>
+          {sel.isDefault?'The Active theme cannot be disabled or deleted — activate another first.'
+           :`Used by ${sel.usage} store${sel.usage===1?'':'s'} — cannot delete.`}</p>}
+        {cleanStores.filter(x=>x.preset===sel.key.toLowerCase()).length>0&&<p className="muted" style={{fontSize:12.5,marginTop:8,overflowWrap:'anywhere'}}>
+          Used by: {cleanStores.filter(x=>x.preset===sel.key.toLowerCase()).slice(0,6).map(x=>x.name).join(', ')}{cleanStores.filter(x=>x.preset===sel.key.toLowerCase()).length>6?'…':''}</p>}
       </main>
     </div>})()}
     <style>{`.ot-sel-row>.ot-btn,.ot-sel-row>.btn{display:none} @media (max-width:820px){.ot-themes-wrap{grid-template-columns:minmax(0,1fr)!important}.ot-themes-wrap>aside{position:static!important;max-height:none!important;order:2}.ot-themes-wrap>main{order:1}.ot-themes-wrap aside>div{display:grid}.ot-active-row{order:-1}.ot-stats{display:none!important}.ot-themes-wrap .ot-btn,.ot-themes-wrap .btn{padding-left:10px;padding-right:10px}}`}</style>

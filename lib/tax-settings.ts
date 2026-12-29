@@ -6,24 +6,35 @@
 // on invoices), taxRegionRates [{region,rate}] overriding the base rate when
 // the customer's city or country matches (case-insensitive).
 import {canonicalCountryCode} from './countries';
+import {parseStrictNumber,badNumericValue,isOnValue} from './validation';
 export type TaxRegionRate={region:string;rate:number};
 export type TaxSettings={
  taxPercent:number;taxEnabled:boolean;taxLabel:string;taxInclusive:boolean;
  taxOnShipping:boolean;taxId:string;taxRegionRates:TaxRegionRate[];
 };
-const clampRate=(v:any)=>{const n=Number(v);return Number.isFinite(n)?Math.min(100,Math.max(0,n)):0};
+// Strict (next51): taxPercent:[16] manufactured a rate, region rate:[]
+// passed the drop-filter as a 0% tax-free override.
+const clampRate=(v:any)=>{const n=parseStrictNumber(v);return n!==null?Math.min(100,Math.max(0,n)):0};
 export function normalizeTaxSettings(o:Record<string,any>):TaxSettings{
  const rate=clampRate(o?.taxPercent);
  const rates=Array.isArray(o?.taxRegionRates)?o.taxRegionRates:[];
  return{
   taxPercent:rate,
   // Legacy blobs have no taxEnabled: a non-zero rate meant tax was on.
-  taxEnabled:typeof o?.taxEnabled==='boolean'?o.taxEnabled:rate>0,
+  // Wrong-type boolean: "false" is OFF (was: non-boolean -> rate>0 -> on);
+  // absent keeps the legacy rate>0 rule; unknown present value = off.
+  taxEnabled:typeof o?.taxEnabled==='boolean'?o.taxEnabled
+   :o?.taxEnabled===undefined?rate>0
+   :isOnValue(o.taxEnabled),
   taxLabel:(typeof o?.taxLabel==='string'&&o.taxLabel.trim()?o.taxLabel.trim():'Tax').slice(0,30),
-  taxInclusive:o?.taxInclusive===true,
-  taxOnShipping:o?.taxOnShipping===true,
+  taxInclusive:isOnValue(o?.taxInclusive),
+  taxOnShipping:isOnValue(o?.taxOnShipping),
   taxId:typeof o?.taxId==='string'?o.taxId.slice(0,50).trim():'',
-  taxRegionRates:rates.slice(0,50).map((r:any)=>({
+  // A region with a present-but-invalid rate read as 0% = tax-free
+  // override for that region; drop it so the base rate applies.
+  taxRegionRates:rates.slice(0,50).filter((r:any)=>r&&typeof r==='object'
+   &&!badNumericValue(r.rate))
+  .map((r:any)=>({
    region:String(r?.region??'').slice(0,80).trim(),rate:clampRate(r?.rate),
   })).filter(r=>r.region),
  };

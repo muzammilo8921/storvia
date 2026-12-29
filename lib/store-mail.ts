@@ -201,9 +201,22 @@ export async function saveStoreMail(storeId:string,input:any){
   clearStoreMailBreaker(storeId);
   return publicStoreMail(row);
 }
+/** Stored alert prefs: absent/empty keeps defaults (alert on);
+ *  corrupt/non-object or wrong-type "false" must not re-enable an
+ *  alert the seller turned off. */
+export function parseStoreMailAlerts(raw:unknown):Record<string,boolean>{
+  if(raw===undefined||raw===null||raw==='')return{};
+  let o:any=raw;
+  if(typeof raw==='string'){try{o=JSON.parse(raw)}catch{return{newSubscriber:false}}}
+  if(!o||typeof o!=='object'||Array.isArray(o))return{newSubscriber:false};
+  const out:Record<string,boolean>={};
+  for(const[k,v]of Object.entries(o))
+    out[k]=v===true||v==='true'||v===1||v==='1';
+  return out;
+}
 export function publicStoreMail(row:any){
   if(!row) return null;
-  let alerts={}; try{alerts=JSON.parse(row.alerts||'{}')}catch{}
+  const alerts=parseStoreMailAlerts(row.alerts);
   return {provider:row.provider,host:row.host,port:row.port,username:row.username,fromEmail:row.fromEmail,
     fromName:row.fromName,replyTo:row.replyTo,status:row.status,alerts,hasPassword:!!row.encryptedPassword,
     lastVerifiedAt:row.lastVerifiedAt};

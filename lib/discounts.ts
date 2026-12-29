@@ -1,4 +1,5 @@
 import {canonicalCountryCode} from './countries';
+import {parseStrictNumber,parseStrictDate,isOnValue} from './validation';
 // Discount / coupon helpers (agent 38). Single source of truth for coupon
 // evaluation so checkout and the storefront preview endpoint agree exactly.
 export type DiscountLike = {
@@ -12,17 +13,52 @@ export type DiscountLike = {
   scope?: string | Record<string, unknown> | null;
 };
 export type DiscountScope = { firstOrderOnly: boolean; excludeSale: boolean };
+/** Parse a stored JSON-object column; null = corrupt/non-object.
+ *  Corrupt scope/bxgy/combine must never read as {} — {} widens a
+ *  product/email/country-scoped discount to everyone/everything. */
+export const parseDiscountJson = (v: unknown): Record<string, any> | null => {
+  if (v == null || v === '') return {};
+  if (typeof v === 'object') return Array.isArray(v) ? null : v as Record<string, any>;
+  if (typeof v !== 'string' || !v.trim()) return {};
+  try { const o = JSON.parse(v); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; }
+  catch { return null; }
+};
+// Field-level wrong types (next48): combine/perItem "false" read as
+// !!true widened stacking / multiplied a fixed discount per item;
+// firstOrderOnly/excludeSale corrupt values dropped the restriction.
+// "true"/1 on, "false"/0 off; other present values take the restrictive
+// side for that flag. Absent = off (legacy).
+const trueish = (v: unknown) => v === true || v === 'true' || v === 1 || v === '1';
+// Active flag only (next51): active:" FALSE "/"off" saved the discount
+// LIVE. Off is the safe side here; scope flags above keep exact
+// semantics because broadening "off" there lifts a restriction.
+const offish = (v: unknown) => v === false || v === 0
+  || (typeof v === 'string' && ['false','0','off','no'].includes(v.trim().toLowerCase()));
+const falsish = (v: unknown) => v === false || v === 'false' || v === 0 || v === '0';
+// next53: evaluator itself failed open on corrupt rows (writer fixed
+// next51): active:"false" truthy-live, startsAt:true/garbage epoch/Invalid
+// never future, expiresAt:garbage never < now, usageLimit:'x'/minOrder:[x]
+// NaN comparisons false = unlimited/no-minimum, value:[100]/'0x64'
+// manufactured, maxDiscount:[] dropped the cap. Present-corrupt fails
+// closed; absent/null keeps legacy meaning.
+const present = (v: unknown) => v !== undefined && v !== null && v !== '';
+const badNum = (v: unknown) => present(v) && parseStrictNumber(v) === null;
+const numOf = (v: unknown) => parseStrictNumber(v) ?? 0;
+const permissiveFlag = (v: unknown) => trueish(v);
+const restrictiveFlag = (v: unknown) => v === undefined ? false : !falsish(v);
 /** Flags stored in Discount.scope JSON ({firstOrderOnly, excludeSaleItems}). */
 export function discountScope(d: Pick<DiscountLike, 'scope'> | null | undefined): DiscountScope {
-  let o: any = d?.scope;
-  if (typeof o === 'string') { try { o = JSON.parse(o || '{}'); } catch { o = {}; } }
-  return { firstOrderOnly: !!o?.firstOrderOnly, excludeSale: !!(o?.excludeSaleItems ?? o?.excludeSale) };
+  const o = parseDiscountJson(d?.scope);
+  // Corrupt scope: most-restrictive flags (evaluators hard-fail too).
+  if (!o) return { firstOrderOnly: true, excludeSale: true };
+  return { firstOrderOnly: restrictiveFlag(o.firstOrderOnly),
+    excludeSale: restrictiveFlag(o.excludeSaleItems ?? o.excludeSale) };
 }
 /** Merge the two flags into an existing scope JSON, preserving other keys. */
 export function withDiscountScope(scope: unknown, flags: Partial<DiscountScope>): string {
-  let o: any = scope;
-  if (typeof o === 'string') { try { o = JSON.parse(o || '{}'); } catch { o = {}; } }
-  o = { ...(o && typeof o === 'object' ? o : {}) };
+  const parsed = parseDiscountJson(scope);
+  if (!parsed) throw new Error('Discount scope data is corrupted. Contact support before saving.');
+  const o: any = { ...parsed };
   if ('firstOrderOnly' in flags) o.firstOrderOnly = !!flags.firstOrderOnly;
   if ('excludeSale' in flags) o.excludeSaleItems = !!flags.excludeSale;
   return JSON.stringify(o);
@@ -31,11 +67,14 @@ export const normalizeCode = (c: unknown) => String(c ?? '').trim().toUpperCase(
 
 /** Amount taken off `subtotal`; never negative, never more than the subtotal. */
 export function discountAmount(d: Pick<DiscountLike, 'type' | 'value' | 'maxDiscount'>, subtotal: number): number {
-  const base = Math.max(0, subtotal || 0);
+  const base = Math.max(0, numOf(subtotal));
+  if (badNum(d.value) || badNum(d.maxDiscount)) return 0;
+  const value = numOf(d.value);
   let raw = d.type === 'percent'
-    ? base * Math.min(100, Math.max(0, d.value || 0)) / 100
-    : Math.min(Math.max(0, d.value || 0), base);
-  if (d.maxDiscount != null && d.maxDiscount > 0) raw = Math.min(raw, d.maxDiscount);
+    ? base * Math.min(100, Math.max(0, value)) / 100
+    : Math.min(Math.max(0, value), base);
+  const capN = parseStrictNumber(d.maxDiscount);
+  if (capN !== null && capN > 0) raw = Math.min(raw, capN);
   return Math.round(Math.min(raw, base) * 100) / 100;
 }
 
@@ -71,13 +110,20 @@ export function expiryInstant(expiresAt: Date | string): Date {
 /** Validate a coupon against a subtotal WITHOUT consuming a use. */
 export function evaluateDiscount(d: DiscountLike | null | undefined, subtotal: number, now = new Date(), ctx: DiscountEvalCtx = {}): DiscountEval {
   if (!d) return { ok: false, amount: 0, reason: 'not_found', message: 'Discount code is not valid.' };
-  if (!d.active) return { ok: false, amount: 0, reason: 'inactive', message: 'This discount code is no longer active.' };
-  if (d.startsAt && new Date(d.startsAt) > now) return { ok: false, amount: 0, reason: 'not_started', message: 'This discount has not started yet.' };
-  if (d.expiresAt && expiryInstant(d.expiresAt) < now) return { ok: false, amount: 0, reason: 'expired', message: 'This discount code has expired.' };
-  if (d.usageLimit != null && d.usedCount >= d.usageLimit) return { ok: false, amount: 0, reason: 'usage_limit', message: 'This discount code has reached its usage limit.' };
-  if (subtotal < (d.minOrder || 0)) return { ok: false, amount: 0, reason: 'min_order', minOrder: d.minOrder, message: `This code needs a minimum order of ${d.minOrder}.` };
-  if (d.minQty != null && d.minQty > 0 && ctx.quantity != null && ctx.quantity < d.minQty)
+  if (!isOnValue(d.active)) return { ok: false, amount: 0, reason: 'inactive', message: 'This discount code is no longer active.' };
+  // Corrupt type read as fixed money (value 10 = Rs 10, not 10%): fail closed.
+  if (d.type !== 'percent' && d.type !== 'fixed')
+    return { ok: false, amount: 0, reason: 'no_eligible', message: 'This discount code is not valid.' };
+  if (badNum(d.value) || badNum(d.maxDiscount) || badNum(d.minOrder) || badNum(d.minQty) || badNum(d.usageLimit))
+    return { ok: false, amount: 0, reason: 'no_eligible', message: 'This discount code is not valid.' };
+  if (isScheduled(d, now)) return { ok: false, amount: 0, reason: 'not_started', message: 'This discount has not started yet.' };
+  if (isExpired(d, now)) return { ok: false, amount: 0, reason: 'expired', message: 'This discount code has expired.' };
+  if (isExhausted(d)) return { ok: false, amount: 0, reason: 'usage_limit', message: 'This discount code has reached its usage limit.' };
+  if (numOf(subtotal) < numOf(d.minOrder)) return { ok: false, amount: 0, reason: 'min_order', minOrder: numOf(d.minOrder), message: `This code needs a minimum order of ${numOf(d.minOrder)}.` };
+  if (d.minQty != null && numOf(d.minQty) > 0 && ctx.quantity != null && ctx.quantity < numOf(d.minQty))
     return { ok: false, amount: 0, reason: 'min_qty', minQty: d.minQty, message: `This discount needs at least ${d.minQty} item${d.minQty === 1 ? '' : 's'} in the cart.` };
+  if (!parseDiscountJson(d.scope))
+    return { ok: false, amount: 0, reason: 'no_eligible', message: 'This discount code is not valid.' };
   const scope = discountScope(d);
   // Fail closed on unknown identity: undefined must not read as "first
   // order" (preview without email/phone promised identity-bound codes).
@@ -107,12 +153,21 @@ export function bestAutomatic<T extends DiscountLike>(list: T[], subtotal: numbe
 export const discountSharePath = (slug: string, code: string) =>
   `/s/${slug}/discount/${encodeURIComponent(normalizeCode(code))}`;
 
-export const isScheduled = (d: Pick<DiscountLike, 'startsAt'>, now = new Date()) =>
-  !!d.startsAt && new Date(d.startsAt) > now;
-export const isExpired = (d: Pick<DiscountLike, 'expiresAt'>, now = new Date()) =>
-  !!d.expiresAt && expiryInstant(d.expiresAt) < now;
-export const isExhausted = (d: Pick<DiscountLike, 'usageLimit' | 'usedCount'>) =>
-  d.usageLimit != null && d.usedCount >= d.usageLimit;
+export const isScheduled = (d: Pick<DiscountLike, 'startsAt'>, now = new Date()) => {
+  if (!present(d.startsAt)) return false;
+  const at = parseStrictDate(d.startsAt);
+  return !at || at > now; // corrupt schedule = not started, never epoch-live
+};
+export const isExpired = (d: Pick<DiscountLike, 'expiresAt'>, now = new Date()) => {
+  if (!present(d.expiresAt)) return false;
+  const at = parseStrictDate(d.expiresAt);
+  return !at || expiryInstant(at) < now; // corrupt expiry = expired, not eternal
+};
+export const isExhausted = (d: Pick<DiscountLike, 'usageLimit' | 'usedCount'>) => {
+  if (!present(d.usageLimit)) return false;
+  const limit = parseStrictNumber(d.usageLimit), used = parseStrictNumber(d.usedCount);
+  return limit === null || used === null || used >= limit;
+};
 
 /** Human label e.g. "10% off", "Rs 500 off". */
 export const discountLabel = (d: Pick<DiscountLike, 'type' | 'value'>, currency = '') =>
@@ -136,9 +191,9 @@ export function generateCode(prefix = 'SAVE'): string {
 
 /** Whole calendar days (UTC dates) until expiry: 0 = expires today, negative = past. */
 export function daysUntilExpiry(d: Pick<DiscountLike, 'expiresAt'>, now = new Date()): number | null {
-  if (!d.expiresAt) return null;
-  const e = new Date(d.expiresAt);
-  if (isNaN(e.getTime())) return null;
+  if (!present(d.expiresAt)) return null;
+  const e = parseStrictDate(d.expiresAt);
+  if (!e) return null;
   const day = (x: Date) => Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate());
   return Math.round((day(e) - day(now)) / 86400000);
 }
@@ -148,15 +203,15 @@ export function daysUntilExpiry(d: Pick<DiscountLike, 'expiresAt'>, now = new Da
  * left doesn't read the same as a healthy "Live" code (improve100 r4-026).
  */
 export function discountStatus(d: DiscountLike & {startsAt?:Date|string|null;method?:string}, now = new Date()): string {
-  if (!d.active) return 'Paused';
-  if (isScheduled(d, now)) return `Scheduled · starts ${new Date(d.startsAt!).toISOString().slice(0, 10)}`;
+  if (!isOnValue(d.active)) return 'Paused';
+  if (isScheduled(d, now)) { const at = parseStrictDate(d.startsAt); return at ? `Scheduled · starts ${at.toISOString().slice(0, 10)}` : 'Scheduled'; }
   if (isExpired(d, now)) return 'Expired';
   if (isExhausted(d)) return 'Used up';
   const notes: string[] = [];
   const days = daysUntilExpiry(d, now);
   if (days != null && days <= 7) notes.push(days <= 0 ? 'expires today' : `expires in ${days} day${days === 1 ? '' : 's'}`);
-  if (d.usageLimit != null) {
-    const left = d.usageLimit - d.usedCount;
+  if (present(d.usageLimit) && !badNum(d.usageLimit) && !badNum(d.usedCount)) {
+    const left = numOf(d.usageLimit) - numOf(d.usedCount);
     if (left <= 3) notes.push(`${left} use${left === 1 ? '' : 's'} left`);
   }
   return notes.length ? `Live · ${notes.join(' · ')}` : 'Live';
@@ -164,8 +219,10 @@ export function discountStatus(d: DiscountLike & {startsAt?:Date|string|null;met
 
 /** "2026-12-25 · in 3 days" / "2026-12-25 · today" / "—" for table display. */
 export function expiryLabel(d: Pick<DiscountLike, 'expiresAt'>, now = new Date()): string {
-  if (!d.expiresAt) return '—';
-  const iso = new Date(d.expiresAt).toISOString().slice(0, 10);
+  if (!present(d.expiresAt)) return '—';
+  const parsed = parseStrictDate(d.expiresAt);
+  if (!parsed) return '—';
+  const iso = parsed.toISOString().slice(0, 10);
   const days = daysUntilExpiry(d, now);
   if (days == null) return iso;
   if (days < 0) return `${iso} · ${-days} day${days === -1 ? '' : 's'} ago`;
@@ -198,14 +255,19 @@ export type DiscountCtxV2 = {
   now?: Date;
 };
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-const parseObj = (v: any): any => { if (!v) return {}; if (typeof v === 'object') return v; try { const o = JSON.parse(v); return o && typeof o === 'object' ? o : {}; } catch { return {}; } };
+const parseObj = (v: any): any => parseDiscountJson(v) ?? {};
 const idList = (v: any): string[] => Array.isArray(v) ? v.map(String).filter(Boolean) : String(v || '').split(',').map(s => s.trim()).filter(Boolean);
+// Stored scope list present-but-corrupt (null/object/number/bool) read
+// as [] = unrestricted. Sentinel never matches a product/email/country.
+const scopeList = (v: any): string[] => v === undefined ? []
+  : Array.isArray(v) || typeof v === 'string' ? idList(v) : ['\u0000corrupt'];
 export const discountKind = (d: DiscountDef): DiscountKind =>
   (['order', 'products', 'bxgy', 'shipping'].includes(d.kind || '') ? d.kind : 'order') as DiscountKind;
 export const discountClass = (d: DiscountDef): DiscountClass => {
   const k = discountKind(d); return k === 'shipping' ? 'shipping' : k === 'order' ? 'order' : 'product';
 };
-export const combineRules = (d: DiscountDef) => { const c = parseObj(d.combine); return { product: !!c.product, order: !!c.order, shipping: !!c.shipping }; };
+export const combineRules = (d: DiscountDef) => { const c = parseObj(d.combine);
+  return { product: permissiveFlag(c.product), order: permissiveFlag(c.order), shipping: permissiveFlag(c.shipping) }; };
 /** Shopify rule: a pair combines only when BOTH opt in to each other's class. */
 export const canCombine = (a: DiscountDef, b: DiscountDef) =>
   combineRules(a)[discountClass(b)] && combineRules(b)[discountClass(a)];
@@ -214,14 +276,14 @@ export const discountTitle = (d: DiscountDef) => (d.title || '').trim() || d.cod
 function scopeOf(d: DiscountDef) {
   const s = parseObj(d.scope);
   return {
-    productIds: idList(s.productIds), collectionIds: idList(s.collectionIds),
-    excludeProductIds: idList(s.excludeProductIds), excludeSaleItems: !!s.excludeSaleItems,
-    perItem: !!s.perItem, emails: idList(s.emails).map(e => e.toLowerCase().replace(/\.+$/, '')), // a@gmail.com. / *@gmail.com. = same mailbox/domain
-    firstOrderOnly: !!s.firstOrderOnly,
+    productIds: scopeList(s.productIds), collectionIds: scopeList(s.collectionIds),
+    excludeProductIds: scopeList(s.excludeProductIds), excludeSaleItems: restrictiveFlag(s.excludeSaleItems ?? s.excludeSale),
+    perItem: permissiveFlag(s.perItem), emails: scopeList(s.emails).map(e => e.toLowerCase().replace(/\.+$/, '')), // a@gmail.com. / *@gmail.com. = same mailbox/domain
+    firstOrderOnly: restrictiveFlag(s.firstOrderOnly),
     // Name/alias -> ISO canonical. Unknown tokens are kept (uppercased),
     // never dropped: dropping all of them would widen the scope to every
     // country. Kept unknowns simply never match a canonical destination.
-    countries: [...new Set(idList(s.countries).map(c => canonicalCountryCode(c) || c.toUpperCase()))],
+    countries: [...new Set(scopeList(s.countries).map(c => canonicalCountryCode(c) || c.toUpperCase()))],
   };
 }
 const inScope = (line: CartLine, productIds: string[], collectionIds: string[]) =>
@@ -230,7 +292,7 @@ const inScope = (line: CartLine, productIds: string[], collectionIds: string[]) 
 
 export type DiscountEvalV2 =
   | { ok: true; amount: number; shippingAmount: number; allocations: { productId: string; amount: number }[]; message: string }
-  | { ok: false; amount: 0; shippingAmount: 0; allocations: []; reason: string; message: string; minOrder?: number };
+  | { ok: false; amount: 0; shippingAmount: 0; allocations: []; reason: string; message: string; minOrder?: number; minBase?: number; minQty?: number; maxOrder?: number };
 
 /**
  * Evaluate one discount against cart lines. `remaining` (optional) is the
@@ -245,17 +307,29 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
   if (!d) return fail('not_found', 'Discount code is not valid.');
   const now = ctx.now || new Date();
   const name = d.method === 'automatic' ? discountTitle(d) : 'This discount code';
-  if (!d.active) return fail('inactive', `${name} is no longer active.`);
-  if (d.startsAt && new Date(d.startsAt) > now) return fail('not_started', `${name} has not started yet.`);
-  if (d.expiresAt && expiryInstant(d.expiresAt) < now) return fail('expired', `${name} has expired.`);
-  if (d.usageLimit != null && d.usedCount >= d.usageLimit) return fail('usage_limit', `${name} has reached its usage limit.`);
+  if (!isOnValue(d.active)) return fail('inactive', `${name} is no longer active.`);
+  if (badNum(d.value) || badNum(d.maxDiscount) || badNum(d.minOrder) || badNum(d.minQty)
+    || badNum(d.maxOrder) || badNum(d.usageLimit) || badNum(d.perCustomerLimit))
+    return fail('not_eligible', `${name} is not available.`);
+  // Corrupt kind read as 'order' (product/BXGY scope widened to the whole
+  // cart) and corrupt type as fixed money. Absent kind = legacy order.
+  if ((d.kind != null && d.kind !== '' && !['order', 'products', 'bxgy', 'shipping'].includes(d.kind))
+    || (d.type !== 'percent' && d.type !== 'fixed'))
+    return fail('not_eligible', `${name} is not available.`);
+  if (isScheduled(d, now)) return fail('not_started', `${name} has not started yet.`);
+  if (isExpired(d, now)) return fail('expired', `${name} has expired.`);
+  if (isExhausted(d)) return fail('usage_limit', `${name} has reached its usage limit.`);
   // Fail closed on unknown identity: customerUses undefined = no email/
   // phone given, so a per-customer code (e.g. seeded WELCOME10, limit 1)
   // must neither apply nor reveal its value in an anonymous preview.
   if (d.perCustomerLimit != null && ctx.customerUses === undefined)
     return fail('identity_required', 'Enter your email or mobile number to check this code.');
-  if (d.perCustomerLimit != null && d.id && (ctx.customerUses?.[d.id] || 0) >= d.perCustomerLimit)
-    return fail('per_customer_limit', `${name} can only be used ${d.perCustomerLimit} time${d.perCustomerLimit === 1 ? '' : 's'} per customer.`);
+  if (d.perCustomerLimit != null && d.id && (badNum(ctx.customerUses?.[d.id]) || numOf(ctx.customerUses?.[d.id]) >= numOf(d.perCustomerLimit)))
+    return fail('per_customer_limit', `${name} can only be used ${numOf(d.perCustomerLimit)} time${numOf(d.perCustomerLimit) === 1 ? '' : 's'} per customer.`);
+  // Corrupt scope/bxgy/combine: {} would widen eligibility (all
+  // products/emails/countries, BOGO on everything) — fail closed.
+  if (!parseDiscountJson(d.scope) || !parseDiscountJson((d as any).bxgy) || !parseDiscountJson((d as any).combine))
+    return fail('not_eligible', `${name} is not available.`);
   const scope = scopeOf(d);
   if (scope.emails.length) {
     const email = (ctx.email || '').trim().toLowerCase().replace(/\.+$/, '');
@@ -274,8 +348,8 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
   }
   const subtotal = r2(lines.reduce((a, l) => a + l.price * l.quantity, 0));
   const totalQty = lines.reduce((a, l) => a + l.quantity, 0);
-  if (d.minQty != null && totalQty < d.minQty) return fail('min_qty', `${name} needs at least ${d.minQty} items.`);
-  if (d.maxOrder != null && subtotal > d.maxOrder) return fail('max_order', `${name} applies to orders up to ${d.maxOrder}.`);
+  if (d.minQty != null && totalQty < numOf(d.minQty)) return fail('min_qty', `${name} needs at least ${numOf(d.minQty)} items.`, { minQty: numOf(d.minQty) });
+  if (d.maxOrder != null && subtotal > numOf(d.maxOrder)) return fail('max_order', `${name} applies to orders up to ${numOf(d.maxOrder)}.`, { maxOrder: numOf(d.maxOrder) });
   const kind = discountKind(d);
   const eligible = lines.filter(l =>
     inScope(l, scope.productIds, scope.collectionIds) &&
@@ -285,11 +359,11 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
   // Minimum purchase counts eligible items for product-scoped discounts
   // (Shopify), whole subtotal otherwise.
   const minBase = kind === 'products' ? eligibleSubtotal : subtotal;
-  if (minBase < (d.minOrder || 0))
-    return fail('min_order', `${name} needs a minimum order of ${d.minOrder}.`, { minOrder: d.minOrder });
+  if (minBase < numOf(d.minOrder))
+    return fail('min_order', `${name} needs a minimum order of ${numOf(d.minOrder)}.`, { minOrder: numOf(d.minOrder), minBase }); // dec29-next51: shortfall eligible base se, poori cart se nahi
   const cap = (amt: number, ceiling: number) => {
     let a = Math.min(Math.max(0, amt), Math.max(0, ceiling));
-    if (d.maxDiscount != null) a = Math.min(a, Math.max(0, d.maxDiscount));
+    if (d.maxDiscount != null) a = Math.min(a, Math.max(0, numOf(d.maxDiscount)));
     return r2(a);
   };
   const alloc = (pool: CartLine[], amount: number) => {
@@ -304,16 +378,22 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
 
   if (kind === 'shipping') {
     const fee = Math.max(0, opts.shippingFee || 0);
-    const raw = d.type === 'percent' ? fee * Math.min(100, Math.max(0, d.value || 0)) / 100 : Math.min(Math.max(0, d.value || 0), fee);
+    const raw = d.type === 'percent' ? fee * Math.min(100, Math.max(0, numOf(d.value))) / 100 : Math.min(Math.max(0, numOf(d.value)), fee);
     const shippingAmount = cap(raw, fee);
     return { ok: true, amount: 0, shippingAmount, allocations: [], message: shippingAmount >= fee && fee > 0 ? 'Free shipping applied.' : `${shippingAmount} off shipping applied.` };
   }
   if (kind === 'bxgy') {
     const b = parseObj(d.bxgy);
-    const buyQty = Math.min(99, Math.max(1, Math.floor(Number(b.buyQty) || 1)));
-    const getQty = Math.min(99, Math.max(1, Math.floor(Number(b.getQty) || 1)));
-    const buyIds = idList(b.buyProductIds), buyCols = idList(b.buyCollectionIds);
-    const getIds = idList(b.getProductIds), getCols = idList(b.getCollectionIds);
+    // Corrupt buyQty read as buy-1 (was buy-5); corrupt getPercent NaN'd
+    // the amount. Present-but-invalid numbers fail closed; absent legacy.
+    const badBxgyNum = (v: any) => v !== undefined
+      && (parseStrictNumber(v) === null || numOf(v) <= 0); // next53: [1]/[100]/hex manufactured
+    if (badBxgyNum(b.buyQty) || badBxgyNum(b.getQty) || badBxgyNum(b.getPercent) || badBxgyNum(b.getFixed))
+      return fail('not_eligible', `${name} is not available.`);
+    const buyQty = Math.min(99, Math.max(1, Math.floor(numOf(b.buyQty) || 1)));
+    const getQty = Math.min(99, Math.max(1, Math.floor(numOf(b.getQty) || 1)));
+    const buyIds = scopeList(b.buyProductIds), buyCols = scopeList(b.buyCollectionIds);
+    const getIds = scopeList(b.getProductIds), getCols = scopeList(b.getCollectionIds);
     const buyLines = lines.filter(l => inScope(l, buyIds, buyCols) && !scope.excludeProductIds.includes(l.productId));
     // Get pool defaults to the buy pool (classic BOGO on the same items).
     const getLines = (getIds.length || getCols.length)
@@ -354,10 +434,10 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
     const discounted = getUnits.slice(0, Math.min(getUnits.length, sets * getQty));
     if (!discounted.length)
       return fail('bxgy_incomplete', `Buy ${buyQty} get ${getQty} — add the qualifying items to use ${name}.`);
-    const getPercent = b.getFixed != null && Number(b.getFixed) > 0 ? null
-      : Math.min(100, Math.max(0, Number(b.getPercent ?? d.value ?? 100)));
+    const getPercent = b.getFixed != null && numOf(b.getFixed) > 0 ? null
+      : Math.min(100, Math.max(0, numOf(b.getPercent ?? d.value ?? 100)));
     const perUnit = (price: number) => getPercent == null
-      ? Math.min(price, Math.max(0, Number(b.getFixed) || 0)) : price * getPercent / 100;
+      ? Math.min(price, Math.max(0, numOf(b.getFixed))) : price * getPercent / 100;
     let amount = cap(discounted.reduce((a, u) => a + perUnit(u.price), 0), subtotal);
     const byProduct = new Map<string, number>();
     for (const u of discounted) byProduct.set(u.productId, r2((byProduct.get(u.productId) || 0) + perUnit(u.price)));
@@ -373,8 +453,8 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
     if (!eligible.length || eligibleSubtotal <= 0) return fail('no_eligible_items', `${name} does not apply to items in your cart.`);
     const eligibleQty = eligible.reduce((a, l) => a + l.quantity, 0);
     const raw = d.type === 'percent'
-      ? eligibleSubtotal * Math.min(100, Math.max(0, d.value || 0)) / 100
-      : scope.perItem ? Math.max(0, d.value || 0) * eligibleQty : Math.max(0, d.value || 0);
+      ? eligibleSubtotal * Math.min(100, Math.max(0, numOf(d.value))) / 100
+      : scope.perItem ? Math.max(0, numOf(d.value)) * eligibleQty : Math.max(0, numOf(d.value));
     const amount = cap(raw, Math.min(eligibleSubtotal, opts.remaining ?? eligibleSubtotal));
     if (amount <= 0) return fail('no_eligible_items', `${name} does not apply to items in your cart.`);
     return { ok: true, amount, shippingAmount: 0, allocations: alloc(eligible, amount),
@@ -396,7 +476,7 @@ export type AppliedDiscountV2 = {
 };
 export type ResolvedDiscounts = {
   applied: AppliedDiscountV2[];
-  dropped: { discount: DiscountDef; reason: string; message: string }[];
+  dropped: { discount: DiscountDef; reason: string; message: string; minOrder?: number; minBase?: number; minQty?: number; maxOrder?: number }[];
   merchandiseDiscount: number; shippingDiscount: number;
 };
 
@@ -418,7 +498,7 @@ export function resolveDiscounts(candidates: DiscountDef[], lines: CartLine[], c
     const key = d.id || d.code || discountTitle(d);
     if (seen.has(key)) continue; seen.add(key);
     const ev = evaluateDiscountV2(d, lines, ctx, { shippingFee: opts.shippingFee });
-    if (!ev.ok) { dropped.push({ discount: d, reason: (ev as any).reason, message: ev.message }); continue; }
+    if (!ev.ok) { dropped.push({ discount: d, reason: (ev as any).reason, message: ev.message, minOrder: (ev as any).minOrder, minBase: (ev as any).minBase, minQty: (ev as any).minQty, maxOrder: (ev as any).maxOrder }); continue; }
     const saving = r2(ev.amount + ev.shippingAmount);
     // A shipping discount with no fee quoted yet still counts (fee known at
     // checkout); a zero-saving merch discount never consumes a use.
@@ -471,27 +551,36 @@ export function resolveDiscounts(candidates: DiscountDef[], lines: CartLine[], c
 /** Dashboard label for any kind/method, e.g. "Buy 2 get 1 free", "Free shipping". */
 export function discountOfferLabel(d: DiscountDef, currency = ''): string {
   const kind = discountKind(d);
-  if (kind === 'bxgy') { const b = parseObj(d.bxgy); const gp = Number(b.getPercent ?? d.value ?? 100);
-    return `Buy ${Math.max(1, Math.floor(Number(b.buyQty) || 1))} get ${Math.max(1, Math.floor(Number(b.getQty) || 1))}${gp >= 100 ? ' free' : ` ${gp}% off`}`; }
+  if (kind === 'bxgy') { const b = parseObj(d.bxgy); const gp = numOf(b.getPercent ?? d.value ?? 100);
+    return `Buy ${Math.max(1, Math.floor(numOf(b.buyQty) || 1))} get ${Math.max(1, Math.floor(numOf(b.getQty) || 1))}${gp >= 100 ? ' free' : ` ${gp}% off`}`; }
   if (kind === 'shipping') return d.type === 'percent' && d.value >= 100 ? 'Free shipping' : `${discountLabel(d, currency)} shipping`;
   if (kind === 'products') return `${discountLabel(d, currency)} (selected products)`;
   return discountLabel(d, currency);
 }
 
 // --- Dashboard form <-> Discount row (flat fields, JSON columns) -----------
-const numOrNull = (v: any) => v === '' || v == null ? null : Number(v);
-const intOrNull = (v: any) => { const n = numOrNull(v); return n == null || !Number.isFinite(n) ? null : Math.floor(n); };
-const dateOrNull = (v: any) => { if (!v) return null; const d = v instanceof Date ? v : new Date(v); return isNaN(d.getTime()) ? null : d; };
+// Strict: Number(true)=1 / Number([])=0 / Number('x')=NaN->null turned a
+// corrupt cap/limit into Rs1 or UNLIMITED, and new Date(true|[]) is the
+// epoch (scheduled discount live instantly). Present-invalid errors in
+// discountFromForm below; absent/blank stays null (legacy unlimited).
+const strictNum = (v: any): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v
+  : typeof v === 'string' && /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v.trim()) ? Number(v.trim()) : null;
+const numOrNull = (v: any) => v === '' || v == null ? null : strictNum(v);
+const intOrNull = (v: any) => { const n = numOrNull(v); return n == null ? null : Math.floor(n); };
+const dateOrNull = (v: any) => { if (!v) return null;
+  const d = v instanceof Date ? v : typeof v === 'string' ? new Date(v) : null;
+  return d && !isNaN(d.getTime()) ? d : null; };
 const csv = (v: any) => idList(v).join(',');
 /** Flatten a Discount row into dashboard form fields. */
 export function discountToForm(d: any) {
   const s = parseObj(d.scope), b = parseObj(d.bxgy), c = combineRules(d);
   return { ...d,
     code: d.code || '', title: d.title || '', method: d.method || 'code', kind: d.kind || 'order',
-    startsAt: d.startsAt ? new Date(d.startsAt).toISOString().slice(0, 10) : '',
+    startsAt: parseStrictDate(d.startsAt)?.toISOString().slice(0, 10) ?? '', // corrupt date must not crash form
     productIds: csv(s.productIds), collectionIds: csv(s.collectionIds),
-    excludeProductIds: csv(s.excludeProductIds), excludeSaleItems: !!s.excludeSaleItems,
-    perItem: !!s.perItem, firstOrderOnly: !!s.firstOrderOnly,
+    excludeProductIds: csv(s.excludeProductIds), excludeSaleItems: restrictiveFlag(s.excludeSaleItems ?? s.excludeSale),
+    perItem: permissiveFlag(s.perItem), firstOrderOnly: restrictiveFlag(s.firstOrderOnly),
     eligibleEmails: csv(s.emails), countries: csv(s.countries),
     buyQty: b.buyQty ?? 2, getQty: b.getQty ?? 1,
     buyProductIds: csv(b.buyProductIds), getProductIds: csv(b.getProductIds),
@@ -507,13 +596,20 @@ export function discountFromForm(f: any): { data: any } | { error: string } {
   const code = method === 'automatic' ? null : normalizeCode(f.code);
   if (method === 'code' && (!code || code.length < 2)) return { error: 'Code must be at least 2 characters.' };
   if (method === 'automatic' && !title) return { error: 'Automatic discounts need a title (shown to customers).' };
-  const value = Number(f.value);
-  if (!Number.isFinite(value) || value < 0 || value > 100000000) return { error: 'Value must be 0 or more.' };
+  const value = strictNum(f.value);
+  if (value == null || value < 0 || value > 100000000) return { error: 'Value must be 0 or more.' };
+  // Present-but-invalid numerics/dates reject the save: dropping them
+  // silently removed the cap/limit/schedule the seller set.
+  for (const k of ['minOrder','minQty','maxOrder','maxDiscount','usageLimit','perCustomerLimit','buyQty','getQty','getPercent'])
+    if (f[k] !== undefined && f[k] !== '' && f[k] != null && strictNum(f[k]) == null)
+      return { error: 'Discount numbers must be valid numbers, or blank.' };
+  for (const k of ['startsAt','expiresAt'])
+    if (f[k] && !dateOrNull(f[k])) return { error: 'Discount dates must be valid dates, or blank.' };
   if (kind !== 'bxgy' && value <= 0) return { error: 'Value must be more than 0.' };
   if (type === 'percent' && value > 100) return { error: 'Percent discount cannot exceed 100.' };
   // Discount cap guard: a big % with no cap and no usage limit can empty
   // the store on one large order. Require one brake before it can save.
-  if (type === 'percent' && value >= 50 && f.active !== false && f.active !== 'false' && numOrNull(f.maxDiscount) == null && intOrNull(f.usageLimit) == null) // pausing must always work
+  if (type === 'percent' && value >= 50 && !offish(f.active) && numOrNull(f.maxDiscount) == null && intOrNull(f.usageLimit) == null) // pausing must always work
     return { error: 'This is 50% or more off with no brake. Add a Max discount cap or a Usage limit, then save.' };
   const buyQty = intOrNull(f.buyQty) ?? 2, getQty = intOrNull(f.getQty) ?? 1;
   const getPercent = numOrNull(f.getPercent) ?? 100;
@@ -535,15 +631,15 @@ export function discountFromForm(f: any): { data: any } | { error: string } {
   if (startsAt && expiresAt && expiryInstant(expiresAt) < startsAt) return { error: 'Expiry must be after the start date.' };
   return { data: {
     code, title, method, kind, type, value,
-    minOrder: Math.max(0, Number(f.minOrder) || 0),
+    minOrder: Math.max(0, strictNum(f.minOrder) ?? 0),
     minQty: intOrNull(f.minQty), maxOrder: numOrNull(f.maxOrder),
     maxDiscount: numOrNull(f.maxDiscount), usageLimit: intOrNull(f.usageLimit),
     perCustomerLimit: intOrNull(f.perCustomerLimit),
-    active: f.active !== false && f.active !== 'false', startsAt, expiresAt,
+    active: !offish(f.active), startsAt, expiresAt,
     scope: JSON.stringify({
       productIds: idList(f.productIds), collectionIds: idList(f.collectionIds),
-      excludeProductIds: idList(f.excludeProductIds), excludeSaleItems: !!f.excludeSaleItems,
-      perItem: !!f.perItem, firstOrderOnly: !!f.firstOrderOnly,
+      excludeProductIds: idList(f.excludeProductIds), excludeSaleItems: trueish(f.excludeSaleItems),
+      perItem: trueish(f.perItem), firstOrderOnly: trueish(f.firstOrderOnly),
       emails: idList(f.eligibleEmails).map((e: string) => e.toLowerCase().replace(/\.+$/, '')), countries,
     }),
     bxgy: JSON.stringify(kind === 'bxgy' ? {
@@ -551,6 +647,6 @@ export function discountFromForm(f: any): { data: any } | { error: string } {
       buyProductIds: idList(f.buyProductIds), getProductIds: idList(f.getProductIds),
       buyCollectionIds: idList(f.buyCollectionIds), getCollectionIds: idList(f.getCollectionIds),
     } : {}),
-    combine: JSON.stringify({ product: !!f.combineProduct, order: !!f.combineOrder, shipping: !!f.combineShipping }),
+    combine: JSON.stringify({ product: trueish(f.combineProduct), order: trueish(f.combineOrder), shipping: trueish(f.combineShipping) }),
   } };
 }

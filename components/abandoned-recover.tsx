@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import {currencyExponent} from '@/lib/markets'; // dec29-next55 JPY/KWD exponent
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getCart, setCart, type CartItem } from './storefront';
@@ -8,13 +9,13 @@ import { poolCapFor } from '@/lib/cart-pool';
 /** Landing for the recovery-email link: restores the abandoned cart
  *  (live prices/stock from the server) into this browser, then checkout. */
 export function AbandonedRecover({ slug, currency='Rs', whatsappNumber='' }: { slug: string; currency?: string; whatsappNumber?: string }) {
-  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:currencyExponent(currency)})}`;
   const list=(items:CartItem[],label:string)=>(<div style={{textAlign:'start',border:'1px solid #e7e9df',borderRadius:14,padding:'10px 14px',flex:'1 1 240px',minWidth:0}}>
     <b>{label}</b>
     {items.map((i,k)=><p key={k} className="row between" style={{gap:10,flexWrap:'wrap',margin:'8px 0 0'}}><span style={{minWidth:0,overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity}{i.planLabel?` · ${i.planLabel}`:''}{i.preorderBalance?` · ${i.sellingPlanId?'aaj subscription wali qeemat hai, pre-order ke baaki':i.price>0?'ye advance hai, baaki':'abhi advance nahi hai, kul'} ${fmt(i.preorderBalance*i.quantity)} release par`:''}</span><b>{fmt(i.price*i.quantity)}</b></p>)}
-    <p className="row between" style={{gap:10,borderTop:'1px solid #f0eef7',paddingTop:8,margin:'10px 0 0'}}><span>Kul (shipping baghair)</span><b>{fmt(items.reduce((a,i)=>a+i.price*i.quantity,0))}</b></p>
+    <p className="row between" style={{gap:10,borderTop:'1px solid #f0eef7',paddingTop:8,margin:'10px 0 0'}}><span>Cheezon ka kul (shipping / tax / COD fee baghair — checkout par saaf dikhega)</span><b>{fmt(items.reduce((a,i)=>a+i.price*i.quantity,0))}</b></p>
     {items.some(i=>i.preorderBalance)&&<p className="row between" style={{gap:10,margin:'4px 0 0',color:'#b45309',fontWeight:600}}><span>Pre-order ke baaki paisay (release par, kul mein shamil nahi)</span><b>{fmt(items.reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0))}</b></p>}
-    <p className="muted" style={{fontSize:13,margin:'4px 0 0'}}>{items.some(i=>i.requiresShipping!==false)?'Shipping checkout par add hogi.':'Is cart mein delivery wali cheez nahi hai — delivery charges nahi lagenge.'}</p></div>);
+    <p className="muted" style={{fontSize:13,margin:'4px 0 0'}}>{items.some(i=>i.requiresShipping!==false)?'Delivery charges hon to checkout par add honge — tax / COD fee bhi wahan saaf dikhega.':'Is cart mein delivery wali cheez nahi hai — delivery charges nahi lagenge; tax / COD fee ho to checkout par add hoga.'}</p></div>);
   const router = useRouter();
   const token = useSearchParams().get('t') || '';
   const [err, setErr] = useState('');

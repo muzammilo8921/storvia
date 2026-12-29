@@ -15,7 +15,8 @@ export function MailTestButton(){
  return <div style={{marginTop:10}}>
   <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
    <input className="input" type="password" autoComplete="current-password" placeholder="Your password" aria-label="Your password" value={pw}
-    onChange={e=>{setPw(e.target.value);setMsg('');}} style={{maxWidth:260,minHeight:48,fontSize:16}}/>
+    onChange={e=>{setPw(e.target.value);setMsg('');setBad(false);}}
+    onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();run();}}} style={{maxWidth:260,minHeight:48,fontSize:16}}/>
    <button type="button" className="btn small" onClick={run} disabled={busy||!pw} style={{minHeight:48}}>
     {busy?'Sending…':'Send test email to me'}</button>
    {!pw&&<span className="muted" style={{fontSize:13}}>Type your password first.</span>}

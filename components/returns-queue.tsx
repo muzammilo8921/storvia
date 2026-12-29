@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import CustomSelect from './custom-select';
@@ -30,6 +30,13 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
   const [receive, setReceive] = useState<Record<string, Record<string, { r: number; s: number; d: number }>>>({});
   const [notes, setNotes] = useState<Record<string, string>>({}); // payout ref / instructions / decline reason, typed inline
   const [busy, setBusy] = useState('');
+  // First-tap lock incl. confirms (busy state was stale same-tick, so a
+  // double-tap queued a second Mark-paid/Settle confirm).
+  const acting = useRef(false); const loadSeq = useRef(0);
+  const withLock = async (fn: () => Promise<void>) => { if (acting.current) return;
+    acting.current = true; try { await fn(); } finally { acting.current = false; } };
+  const notesRef = useRef(notes); notesRef.current = notes;
+  const receiveRef = useRef(receive); receiveRef.current = receive;
   // Guard true changes only: deleting prefilled instructions counts, and
   // quantities typed back to their starting values do not.
   const notesDirty = !!data && [...(data.cases||[]), ...(data.pendingPayouts||[])].some((c:any) =>
@@ -40,23 +47,34 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
   }));
   useUnsavedGuard(notesDirty || receiveDirty, 'return notes / quantities');
   async function load() {
+    const seq = ++loadSeq.current;
     try {
       const r = await fetch(`/api/dashboard/${slug}/returns${filter ? `?status=${filter}` : ''}`);
-      if (r.ok) { setData(await r.json()); setErr(''); }
+      const d = await r.json().catch(() => ({}));
+      if (seq !== loadSeq.current) return; // stale filter reply cannot land last
+      if (r.ok && d?.ok !== false && Array.isArray(d.cases)) { setData(d); setErr(''); }
       else setErr('Could not load returns.');
-    } catch { setErr('Could not load returns. Check your connection.'); }
+    } catch { if (seq === loadSeq.current) setErr('Could not load returns. Check your connection.'); }
   }
   useEffect(() => { load(); }, [filter]); // eslint-disable-line
+  // Callers hold the first-tap lock (withLock) incl. their confirm.
   async function act(url: string, body: any, okMsg: string, key = url) {
     setResult(null); setBusy(key);
+    const sentNote = notesRef.current[key];
+    const sentReceive = JSON.stringify(receiveRef.current[key] || null);
     let r: Response;
     try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
     catch { setBusy(''); setResult({zone:key,text:NETWORK_ERROR('Save')}); return; }
     const d = await r.json().catch(() => ({})); setBusy('');
-    if (!r.ok) { setResult({zone:key,text:humanError({ status: r.status, server: d.error, action: 'Save', dataSafe: 'Nothing was changed.' })}); return; }
-    setResult({zone:key,ok:true,text:okMsg});
-    setNotes(n => { const x = { ...n }; delete x[key]; return x; });
-    setReceive(rv => { const x = { ...rv }; delete x[key]; return x; });
+    if (!r.ok || d?.ok === false) { setResult({zone:key,text:humanError({ status: r.status, server: d.error, action: 'Save', dataSafe: 'Nothing was changed.' })}); return; }
+    // Typing during the save is kept, not cleared as if it had saved.
+    const newer = notesRef.current[key] !== sentNote ||
+      JSON.stringify(receiveRef.current[key] || null) !== sentReceive;
+    setResult({zone:key,ok:true,text:okMsg + (newer ? ' Your newer edits are not saved yet.' : '')});
+    if (notesRef.current[key] === sentNote)
+      setNotes(n => { const x = { ...n }; delete x[key]; return x; });
+    if (JSON.stringify(receiveRef.current[key] || null) === sentReceive)
+      setReceive(rv => { const x = { ...rv }; delete x[key]; return x; });
     await load(); router.refresh();
   }
   const fmt = (minor: number, cur = 'PKR') => `${cur} ${toMajor(minor, cur).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
@@ -72,13 +90,13 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
         {FILTERS.map(([s, label]) => (
           <button key={s || 'all'} type="button" className={`btn small ${filter === s ? '' : 'secondary'}`} style={B44}
             aria-pressed={filter === s}
-            onClick={async () => { if (s === filter) return;
+            onClick={() => withLock(async () => { if (s === filter) return;
               // Typed notes/quantities live on cases this filter may hide;
               // switching used to drop the unsaved guard with them unseen.
               if ((notesDirty || receiveDirty) && !(await confirmDialog({ title: 'Discard typed return notes / quantities?', danger: true,
                 description: 'What you typed on a return below is not saved yet. Changing the filter hides that return and discards it.',
                 confirmLabel: 'Discard and filter', cancelLabel: 'Stay here' }))) return;
-              setNotes({}); setReceive({}); setFieldErr({}); setFilter(s); setPage(1); }}>{label}</button>
+              setNotes({}); setReceive({}); setFieldErr({}); setResult(null); setFilter(s); setPage(1); })}>{label}</button>
         ))}
         <Link className="btn secondary small" style={B44} href={`/dashboard/${slug}/settings#settings-orders-returns`}>Return rules in Settings</Link>
       </div>
@@ -105,9 +123,9 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                     placeholder="e.g. bank transfer ref" value={notes[r.id] || ''}
                     onChange={e => { if (result?.zone === r.id) setResult(null); setNotes(n => ({ ...n, [r.id]: e.target.value })); }} />
                   <button type="button" className="btn small" style={B44} disabled={busy === r.id}
-                    onClick={async () => { if (!await confirmDialog({ title: `Mark payout ${r.number} paid?`, description: `${fmt(r.amountMinor, r.currency)} to ${r.order.email}. Only mark paid after you have actually sent the money.`, confirmLabel: 'Mark paid', cancelLabel: 'Not yet' })) return;
-                      act(`/api/dashboard/${slug}/refunds/${r.id}/mark-paid`,
-                      { note: (notes[r.id] || '').trim() }, `Payout ${r.number} marked paid.`, r.id); }}>
+                    onClick={() => withLock(async () => { if (!await confirmDialog({ title: `Mark payout ${r.number} paid?`, description: `${fmt(r.amountMinor, r.currency)} to ${r.order.email}. Only mark paid after you have actually sent the money.`, confirmLabel: 'Mark paid', cancelLabel: 'Not yet' })) return;
+                      await act(`/api/dashboard/${slug}/refunds/${r.id}/mark-paid`,
+                      { note: (notes[r.id] || '').trim() }, `Payout ${r.number} marked paid.`, r.id); })}>
                     {busy === r.id ? 'Saving…' : 'Mark paid'}</button>
                 </div>)}
               {zoneResult(r.id)}
@@ -170,19 +188,19 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                       value={notes[c.id] ?? c.instructions ?? ''}
                       aria-invalid={!!fieldErr[c.id]} aria-describedby={fieldErr[c.id] ? `ret-note-${c.id}-err` : undefined}
                       onChange={e => { setFieldErr(f => ({ ...f, [c.id]: '' })); setNotes(n => ({ ...n, [c.id]: e.target.value })); }} />
-                    <button type="button" className="btn small" style={B44} disabled={busy === c.id} onClick={async () => {
+                    <button type="button" className="btn small" style={B44} disabled={busy === c.id} onClick={() => withLock(async () => {
                       const text = (notes[c.id] ?? c.instructions ?? '').trim();
                       if (!await confirmDialog({ title: `Approve return ${c.number}?`,
                         description: text ? `The customer will see: “${text}”` : 'No message will be sent with it — type return instructions in the box first if the customer needs them.',
                         confirmLabel: 'Approve return', cancelLabel: 'Not yet' })) return;
-                      act(`/api/dashboard/${slug}/returns/${c.id}/approve`,
-                        { instructions: text }, `Return ${c.number} approved.`, c.id); }}>Approve</button>
-                    <button type="button" className="btn secondary small" style={B44} disabled={busy === c.id} onClick={async () => {
+                      await act(`/api/dashboard/${slug}/returns/${c.id}/approve`,
+                        { instructions: text }, `Return ${c.number} approved.`, c.id); })}>Approve</button>
+                    <button type="button" className="btn secondary small" style={B44} disabled={busy === c.id} onClick={() => withLock(async () => {
                       const reason = (notes[c.id] ?? c.instructions ?? '').trim(); // box shows prefilled text — Decline must read what seller sees
                       if (!reason) { setFieldErr(f => ({ ...f, [c.id]: 'Type the reason in the message box first — the customer sees it.' })); document.getElementById(`ret-note-${c.id}`)?.focus(); return; }
                       if (!await confirmDialog({ title: `Decline return ${c.number}?`, description: `The customer will see: “${reason}”`, confirmLabel: 'Decline return', cancelLabel: 'Keep it open', danger: true })) return;
-                      act(`/api/dashboard/${slug}/returns/${c.id}/decline`, { declineReason: reason }, `Return ${c.number} declined.`, c.id);
-                    }}>Decline</button>
+                      await act(`/api/dashboard/${slug}/returns/${c.id}/decline`, { declineReason: reason }, `Return ${c.number} declined.`, c.id);
+                    })}>Decline</button>
                   </div>
                   {fieldErr[c.id] && <p id={`ret-note-${c.id}-err`} role="alert" style={{ margin: '6px 0 0', color: '#b91c1c', fontWeight: 650, fontSize: 13.5 }}>{fieldErr[c.id]}</p>}
                 </div>)}
@@ -191,19 +209,19 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
                   return v.r < 0 || v.s < 0 || v.d < 0 || v.s + v.d > v.r || v.r > l.qtyRequested; });
                 return <>
                 {bad && <p role="alert" style={{ flex: '1 1 100%', margin: 0, color: '#92400e', fontWeight: 600 }}>Numbers cannot be below 0. Restock + Damaged cannot be more than Received, and Received cannot pass the requested quantity. Fix the numbers to save.</p>}
-                <button type="button" className="btn secondary small" style={B44} disabled={busy === c.id || bad} onClick={() =>
+                <button type="button" className="btn secondary small" style={B44} disabled={busy === c.id || bad} onClick={() => withLock(async () =>
                   act(`/api/dashboard/${slug}/returns/${c.id}/receive`, {
                     lines: c.lines.map((l: any) => { const v = receive[c.id]?.[l.id] || { r: l.qtyReceived || l.qtyRequested, s: l.qtyRestock || l.qtyRequested, d: l.qtyDamaged || 0 };
                       return { lineId: l.id, qtyReceived: v.r, qtyRestock: v.s, qtyDamaged: v.d }; }),
-                  }, `Items for ${c.number} received and restocked.`, c.id)}>Receive items</button></>; })()}
+                  }, `Items for ${c.number} received and restocked.`, c.id))}>Receive items</button></>; })()}
               {['approved', 'in_transit', 'received', 'inspected'].includes(c.status) && (
-                <button type="button" className="btn small" style={B44} disabled={busy === c.id} onClick={async () => {
+                <button type="button" className="btn small" style={B44} disabled={busy === c.id} onClick={() => withLock(async () => {
                   const early = ['return', 'exchange'].includes(c.kind) && !['received', 'inspected'].includes(c.status);
                   if (!await confirmDialog(early
                     ? { title: 'Settle before items are received?', description: 'Items have not been marked received yet. Settling now pays out before you have them back.', confirmLabel: 'Settle anyway', cancelLabel: 'Wait for items', danger: true }
                     : { title: `Settle ${c.number} as ${plain(c.outcome).toLowerCase()}?`, description: 'This finishes the return and pays out / completes the exchange. It cannot be undone from here.', confirmLabel: 'Settle now', cancelLabel: 'Not yet' })) return;
-                  act(`/api/dashboard/${slug}/returns/${c.id}/settle`, {}, `Return ${c.number} settled.`, c.id);
-                }}>
+                  await act(`/api/dashboard/${slug}/returns/${c.id}/settle`, {}, `Return ${c.number} settled.`, c.id);
+                })}>
                   Settle {plain(c.outcome)}</button>)}
             </div>
           )}
@@ -214,7 +232,7 @@ export function ReturnsQueue({ slug, canWrite }: { slug: string; canWrite: boole
       {!!data.cases.length && <PanelPagination
         page={Math.min(page, Math.max(1, Math.ceil(data.cases.length / perPage)))}
         perPage={perPage} total={data.cases.length} label="Returns pages"
-        onSelect={(pg, per) => { setPerPage(per); setPage(pg); }} />}
+        onSelect={(pg, per) => { setPerPage(per); setPage(pg); setResult(null); }} />}
       {(data.report.byReason.length > 0 || data.report.topReturned.length > 0) && <div className="card" style={{ marginTop: 16 }}>
         <h3 style={{ marginTop: 0 }}>Returns report</h3>
         <p className="muted" style={{ fontSize: 13 }}>

@@ -22,6 +22,9 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
   // loaded HTML design. Track our own writes so typing doesn't flip tabs.
   const ownHtml = useRef(html);
   const setHtmlTracked = (v: string) => { ownHtml.current = v; setHtml(v); };
+  const bodyRef = useRef(body); bodyRef.current = body;
+  const subjectRef = useRef(subject); subjectRef.current = subject;
+  const confirmLock = useRef(false); // double-tap must not queue a 2nd confirm
   useEffect(() => {
     if (html !== ownHtml.current) { ownHtml.current = html; setMode(html.trim() ? 'html' : 'simple'); }
   }, [html]);
@@ -39,29 +42,38 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
 
   function insert(snippet: string) {
     const el = ta.current;
-    if (!el) { setHtmlTracked(html + '\n' + snippet); return; }
-    const s = el.selectionStart ?? html.length, e = el.selectionEnd ?? html.length;
-    const next = html.slice(0, s) + snippet + html.slice(e);
+    const base = ownHtml.current; // prop is stale on a same-tick second insert
+    if (!el) { setHtmlTracked(base + '\n' + snippet); return; }
+    const s = Math.min(el.selectionStart ?? base.length, base.length), e = Math.min(el.selectionEnd ?? base.length, base.length);
+    const next = base.slice(0, s) + snippet + base.slice(e);
     setHtmlTracked(next);
     requestAnimationFrame(() => { el.focus(); el.selectionStart = el.selectionEnd = s + snippet.length; });
   }
   const tab = (m: 'simple' | 'html', label: string) =>
     <button type="button" className={mode === m ? 'btn small' : 'btn secondary small'} style={B44} aria-pressed={mode === m}
       onClick={async () => {
-        if (m === mode) return;
+        if (m === mode || confirmLock.current) return;
+        confirmLock.current = true;
+        try {
         // Switching to Simple discards the HTML design (the server prefers
         // HTML when present) — never do that silently, and never with the
         // browser's native popup.
-        if (m === 'simple' && html.trim()
-          && !await confirmDialog({ title: 'Switch to Simple text?', description: 'Your HTML design will be discarded. The simple text message stays.', confirmLabel: 'Discard design', cancelLabel: 'Keep design', danger: true })) return;
+        const snapshot = ownHtml.current;
+        if (m === 'simple' && snapshot.trim()) {
+          if (!await confirmDialog({ title: 'Switch to Simple text?', description: 'Your HTML design will be discarded. The simple text message stays.', confirmLabel: 'Discard design', cancelLabel: 'Keep design', danger: true })) return;
+          // Typed while the dialog was up: that newer design was never
+          // part of the discard the seller confirmed — keep it.
+          if (ownHtml.current !== snapshot) return;
+        }
         setMode(m);
         if (m === 'simple') setHtmlTracked('');
-        else if (!html.trim()) setHtmlTracked(body.trim()
+        else if (!ownHtml.current.trim()) setHtmlTracked(bodyRef.current.trim()
           // Typed simple text must survive the switch: seeding a
           // starter template hid the message and Send would ship
           // the template instead of what was written.
-          ? body.split(/\n{2,}/).map(p => `<p style="margin:0 0 16px;line-height:1.65;color:#374151;font-size:16px">${p.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>')}</p>`).join('\n')
+          ? bodyRef.current.split(/\n{2,}/).map(p => `<p style="margin:0 0 16px;line-height:1.65;color:#374151;font-size:16px">${p.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>')}</p>`).join('\n')
           : EMAIL_TEMPLATES[0].html);
+        } finally { confirmLock.current = false; }
       }}>{label}</button>;
 
   return <div>
@@ -84,10 +96,17 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 12px' }}>
             {EMAIL_TEMPLATES.map(t => <button key={t.id} type="button" className="btn secondary small" style={B44}
               onClick={async () => {
+                if (confirmLock.current) return;
+                confirmLock.current = true;
+                try {
                 // A template replaces the whole design — never silently.
-                if (html.trim() && html !== t.html
-                  && !await confirmDialog({ title: `Start from “${t.name}”?`, description: 'Your current HTML design will be replaced.', confirmLabel: 'Replace design', cancelLabel: 'Keep mine', danger: true })) return;
-                setHtmlTracked(t.html); if (t.subject && setSubject && !subject.trim()) setSubject(t.subject);
+                const snapshot = ownHtml.current;
+                if (snapshot.trim() && snapshot !== t.html) {
+                  if (!await confirmDialog({ title: `Start from “${t.name}”?`, description: 'Your current HTML design will be replaced.', confirmLabel: 'Replace design', cancelLabel: 'Keep mine', danger: true })) return;
+                  if (ownHtml.current !== snapshot) return; // newer typing wins
+                }
+                setHtmlTracked(t.html); if (t.subject && setSubject && !subjectRef.current.trim()) setSubject(t.subject);
+                } finally { confirmLock.current = false; }
               }}>{t.name}</button>)}
           </div>
           <label>Insert block</label>

@@ -297,8 +297,13 @@ export async function confirmSubscription(token: string, expectedStoreId: string
       }
       const owner = await prisma.user.findUnique({ where: { id: store.ownerId }, select: { email: true } });
       const conn = await (prisma as any).storeEmailConnection.findUnique({ where: { storeId } }).catch(() => null);
-      let alerts: any = {}; try { alerts = JSON.parse(conn?.alerts || '{}'); } catch {}
-      if (owner && alerts.newSubscriber !== false) {
+      // Corrupt alerts / "false" re-enabled the owner alert (next48).
+      let alerts: any = null;
+      try { alerts = conn?.alerts ? JSON.parse(conn.alerts) : {}; } catch { alerts = null; }
+      const alertOn = !!alerts && typeof alerts === 'object' && !Array.isArray(alerts)
+        && (alerts.newSubscriber === undefined || alerts.newSubscriber === true
+          || alerts.newSubscriber === 'true' || alerts.newSubscriber === 1);
+      if (owner && alertOn) {
         const { sendStoreTemplate } = await import('./email-templates');
         await sendStoreTemplate(store as any, 'newsletter_alert', owner.email, { customer_name: t.email }).catch(() => {});
       }

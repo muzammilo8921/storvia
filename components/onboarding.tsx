@@ -35,7 +35,7 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
  const [restored,setRestored]=useState(false);
  const [logo,setLogo]=useState<File|null>(null);const [logoPreview,setLogoPreview]=useState('');
  const timer=useRef<any>(null);
- const slugReq=useRef(0);const stepBox=useRef<HTMLDivElement>(null);const firstStep=useRef(true);
+ const slugReq=useRef(0);const busyRef=useRef(false);const stepBox=useRef<HTMLDivElement>(null);const firstStep=useRef(true);
  const skipFirstSave=useRef(true);const currencyTouched=useRef(false);
  const set=(patch:Partial<typeof form>)=>setForm(f=>({...f,...patch}));
  // Typed text survives in the session draft, but a picked logo file cannot:
@@ -91,7 +91,7 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
     if(r.status===401){router.push('/login?next=/onboarding');return}
     const d=await r.json().catch(()=>({}));
     if(req!==slugReq.current)return;
-    if(r.ok)setSlugState({status:d.available?'available':'taken',slug:d.slug||candidate,suggestion:d.suggestion});
+    if(r.ok&&d.ok!==false)setSlugState({status:d.available?'available':'taken',slug:d.slug||candidate,suggestion:d.suggestion});
     else setSlugState({status:'error',slug:candidate});
    }catch{if(req===slugReq.current)setSlugState({status:'error',slug:candidate})}
   },400);
@@ -125,7 +125,7 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    try{
     const r=await fetch('/api/stores');
     if(r.ok){const d=await r.json().catch(()=>({}));
-     const mine=(d.stores||[]).find((x:any)=>x.role==='owner');
+     const mine=(Array.isArray(d.stores)?d.stores:[]).find((x:any)=>x&&x.role==='owner');
      if(mine)return mine;}
    }catch{/* still offline: retry below */}
    if(i<2)await new Promise(res=>setTimeout(res,1500));
@@ -142,16 +142,16 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
   return 'Store abhi nahi bani. Thodi dair baad dobara koshish karein — likha hua yahin hai, dobara likhne ki zaroorat nahi.';
  }
  async function create(){
-  if(busy||created)return; // double-tap / Enter re-entry must not create two stores
-  setBusy(true);setErr('');
+  if(busyRef.current||created)return; // busy state is stale same-tick: double-tap created two stores
+  busyRef.current=true;setBusy(true);setErr('');
   const ctrl=new AbortController();
   const killer=setTimeout(()=>ctrl.abort(),90000);
   try{
    const fd=new FormData();fd.set('data',JSON.stringify(form));if(logo)fd.set('logo',logo);
    const r=await fetch('/api/stores',{method:'POST',body:fd,signal:ctrl.signal});
    const d=await r.json().catch(()=>({}));
-   if(r.status===401){setBusy(false);router.push('/login?next=/onboarding');return}
-   if(r.ok&&d.store)finish(d.store,d);
+   if(r.status===401){busyRef.current=false;setBusy(false);router.push('/login?next=/onboarding');return}
+   if(r.ok&&d.ok!==false&&d.store)finish(d.store,d);
    else if(r.status>=500){
     const mine=await reconcile();
     if(mine)finish(mine,{logoWarning:logo?'Store live hai. Agar logo header mein nazar na aaye to Dashboard → Theme → Header se laga lein.':''});
@@ -163,7 +163,7 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    if(mine)finish(mine,{logoWarning:logo?'Store live hai. Agar logo header mein nazar na aaye to Dashboard → Theme → Header se laga lein.':''});
    else setErr('Internet ka masla hai — store nahi bani. Connection check karke dobara koshish karein; likha hua yahin hai.');
   }finally{clearTimeout(killer);}
-  setBusy(false);
+  busyRef.current=false;setBusy(false);
  }
 
  if(created)return <div className="ob-success">
@@ -172,7 +172,7 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    :<div className="ob-tick" aria-hidden="true">✓</div>}
   {created.logoWarning&&<p className="ob-hint" role="alert" style={{color:'#b45309',fontWeight:700}}>{created.logoWarning}</p>}
   <h2>{created.name} live ho gayi hai 🎉</h2>
-  <p className="ob-hint"><Link href={`/s/${created.slug}`} target="_blank" rel="noopener noreferrer">/s/{created.slug}</Link></p>
+  <p className="ob-hint"><Link href={`/s/${created.slug}`} target="_blank" rel="noopener noreferrer" style={{display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 8px'}}>/s/{created.slug}</Link></p>
   {created.trial?.resumed&&<p className="ob-hint">{created.trial.daysLeft>0
     ?`Muft mahina wapas shuru ho gaya hai — ${created.trial.daysLeft} din baqi hain.`
     :'Muft mahina khatam ho gaya hai — Settings → Billing mein plan chunein.'}</p>}

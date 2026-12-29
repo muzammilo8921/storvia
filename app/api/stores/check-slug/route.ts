@@ -73,7 +73,12 @@ async function GETHandler(req:Request){
      &&!(await slugReservedByOther(cand,undefined,user.email)))suggestion=cand;
   }
  }
- return NextResponse.json({slug,available:false,reserved:!taken,status:taken?'taken':'reserved',
+ // Oracle hygiene (batch65): status/reserved distinguished a live
+ // store ('taken') from a renamed/deleted store's reservation
+ // ('reserved') to any logged-in enumerator. One answer for both.
+ // (200 = availability answer, not a mutation; create/rename 409.)
+ return NextResponse.json({slug,available:false,reserved:true,status:'taken',
+  error:`"${slug}" is already taken or reserved. Pick another address.`,
   ...(suggestion?{suggestion}:{})});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

@@ -3,7 +3,7 @@
 // Reuses the existing /abandoned-cart API + lib (send / sendAll / dismiss);
 // the full list stays in Apps. Owner/admin only — the page only renders
 // this for them, and the API re-checks.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {humanError} from '@/lib/human-status';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -22,12 +22,16 @@ export default function AbandonedActions({ slug, carts, currency, installed, wai
   const router = useRouter();
   const confirm = useConfirm();
   const [busy, setBusy] = useState('');
+  const acting = useRef(false); // lock from first tap: busy was set after the confirm, so a double-tap queued two dialogs and both sent
   // Result sits in the row tapped (or by Send-all), never toast-only far away.
   const [result, setResult] = useState<{key:string;text:string;error?:boolean}|null>(null);
   if (!carts.length) return null;
 
   async function act(body: Record<string, unknown>, label: string) {
-    if (busy) return;
+    if (acting.current) return; acting.current = true;
+    try { await actInner(body, label); } finally { acting.current = false; }
+  }
+  async function actInner(body: Record<string, unknown>, label: string) {
     if (body.action === 'sendAll' && !(await confirm({
       title: `Email all ${waiting} waiting customers?`,
       description: 'Each waiting customer gets one recovery email now. Customers already emailed are not emailed again.',
@@ -49,8 +53,9 @@ export default function AbandonedActions({ slug, carts, currency, installed, wai
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setResult({key:label,error:true,text:humanError({status:r.status,server:d.error,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})}); return; }
+      if (!r.ok || d?.ok === false) { setResult({key:label,error:true,text:humanError({status:r.status,server:d.error,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})}); return; }
       const m = d.dev ? 'No mail is connected yet — nothing was actually sent. Connect mail in Settings → Integrations first.'
+        : body.action === 'sendAll' && typeof d.sent !== 'number' ? 'Sent, but the count could not be confirmed — check the list before sending again.'
         : body.action === 'sendAll' ? `Recovery emails sent: ${d.sent}${d.failed ? `, failed: ${d.failed}` : ''}`
         : body.action === 'dismiss' ? 'Cart dismissed.' : 'Recovery email sent.';
       setResult({key:label,text:m,error:!!d.dev});

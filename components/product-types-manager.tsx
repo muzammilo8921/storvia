@@ -1,7 +1,7 @@
 'use client';
 // Digital / bundles / subscriptions / preorders / memberships manager.
 // Minimal text, one screen, every action hits the dashboard API.
-import {cloneElement, useCallback, useEffect, useId, useState} from 'react';
+import {cloneElement, useCallback, useEffect, useId, useRef, useState} from 'react';
 import CustomSelect from './custom-select';
 import {useConfirm} from './modal-drawer';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
@@ -15,23 +15,28 @@ const fmtDate = (d: any) => d ? new Date(d).toISOString().slice(0, 10) : '—';
 export function ProductTypesManager({slug}: {slug: string}) {
   const [data, setData] = useState<any>(null);
   const [res, setRes] = useState<{section: string; msg: string; err: string} | null>(null);
-  const [dirtySecs, setDirtySecs] = useState<Record<string, boolean>>({}); const dirty = Object.values(dirtySecs).some(Boolean); const markDirty = (sec: string) => { setDirtySecs(d => ({...d, [sec]: true})); setFerr(null); };
+  const [dirtySecs, setDirtySecs] = useState<Record<string, boolean>>({}); const dirty = Object.values(dirtySecs).some(Boolean); const markDirty = (sec: string) => { setDirtySecs(d => ({...d, [sec]: true})); setFerr(null);
+    setRes(r => (r?.section === sec && r.msg ? null : r)); };
   const [ferr, setFerr] = useState<{id: string; msg: string} | null>(null);
   // Typed forms below are uncontrolled — sidebar leave used to discard
   // them silently; any form edit now arms the shared guard.
   useUnsavedGuard(dirty, 'product type changes');
   const [productId, setProductId] = useState('');
   const [busy, setBusy] = useState(false);
+  // First-tap lock incl. confirms (busy state was stale same-tick).
+  const acting = useRef(false); const loadSeq = useRef(0);
   const confirmDialog = useConfirm();
   const uid = useId().replace(/:/g,'');
-  const load = useCallback(async () => {
+  const load = useCallback(async (keepRes = false) => {
+    const seq = ++loadSeq.current;
     try {
       const r = await fetch(`/api/dashboard/${slug}/product-types`);
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setData(d); setRes(null); if (!productId && d.products?.[0]) setProductId(d.products[0].id); }
+      if (seq !== loadSeq.current) return; // stale load cannot land last
+      if (r.ok && d?.ok !== false && Array.isArray(d.products)) { setData(d); if (!keepRes) setRes(null); if (!productId && d.products?.[0]) setProductId(d.products[0].id); }
       else setRes({section: 'load', msg: '', err: humanError({status: r.status, server: d.error, action: 'Load product types',
         permissionFrom: 'the store owner/admin', dataSafe: 'Nothing was changed.'})});
-    } catch { setRes({section: 'load', msg: '', err: NETWORK_ERROR('Load product types')}); }
+    } catch { if (seq === loadSeq.current) setRes({section: 'load', msg: '', err: NETWORK_ERROR('Load product types')}); }
   }, [slug, productId]);
   useEffect(() => { load(); }, []); // eslint-disable-line
   const SECTION: Record<string, string> = {'set-kind': 'type', 'add-asset': 'files',
@@ -40,7 +45,8 @@ export function ProductTypesManager({slug}: {slug: string}) {
     subscription: 'subs', 'run-sweeps': 'subs', 'add-membership-plan': 'members',
     'delete-membership-plan': 'members', membership: 'members', preorder: 'preorders'};
   async function act(body: any, okMsg = 'Saved.', confirmOpts?: any): Promise<boolean> {
-    if (busy) return false;
+    if (acting.current) return false; acting.current = true;
+    try {
     if (confirmOpts && !(await confirmDialog(confirmOpts))) return false;
     const section = SECTION[body.action] || 'type';
     setBusy(true); setRes(null); setFerr(null);
@@ -48,15 +54,29 @@ export function ProductTypesManager({slug}: {slug: string}) {
       const r = await fetch(`/api/dashboard/${slug}/product-types`, {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setDirtySecs(d => ({...d, [section]: false})); setRes({section, err: '', msg: body.action === 'run-sweeps'
-        ? `Done. Renewals: ${d.renewed}, skipped (no stock): ${d.skippedStock}, pre-orders released: ${d.released}, memberships expired: ${d.expiredMemberships}.`
-        : okMsg}); await load(); return true; }
+      if (r.ok && d?.ok !== false) { setDirtySecs(d => ({...d, [section]: false}));
+        const counts = [d.renewed, d.skippedStock, d.released, d.expiredMemberships];
+        setRes({section, err: '', msg: body.action === 'run-sweeps'
+        ? (counts.every(n => typeof n === 'number')
+          ? `Done. Renewals: ${d.renewed}, skipped (no stock): ${d.skippedStock}, pre-orders released: ${d.released}, memberships expired: ${d.expiredMemberships}.`
+          : 'Done — but the counts could not be confirmed. Reload before running again.')
+        : okMsg}); await load(true); return true; }
       setRes({section, msg: '', err: humanError({status: r.status, server: d.error, action: 'Save',
         permissionFrom: 'the store owner/admin', dataSafe: 'Nothing was changed.'})});
     } catch { setRes({section, msg: '', err: NETWORK_ERROR('Save') + ' Nothing was changed.'}); }
     finally { setBusy(false); }
     return false;
+    } finally { acting.current = false; }
   }
+  // Uncontrolled forms: form.reset() after a save ate the next entry
+  // typed during it. Only reset when nothing newer was typed.
+  const formSnap = (form: HTMLFormElement) =>
+    JSON.stringify([...new FormData(form).entries()].map(([k, v]) => [k, String(v)]));
+  const resetIfUnchanged = (form: HTMLFormElement, sent: string, section: string) => {
+    if (formSnap(form) === sent) { form.reset(); return; }
+    setDirtySecs(d => ({...d, [section]: true}));
+    setRes({section, err: '', msg: 'Saved — your newer edits are not saved yet.'});
+  };
   // Result in the section that was tapped, not one banner above all six.
   const secRes = (section: string) => res?.section === section && <>
     {res.msg && <div className="success" role="status">{res.msg}</div>}
@@ -65,7 +85,7 @@ export function ProductTypesManager({slug}: {slug: string}) {
     <p id={id + '-err'} role="alert" style={{color: '#b91c1c', fontWeight: 650, fontSize: 13, margin: '4px 0 0'}}>{ferr.msg}</p>;
   const danger = (title: string, description: string, confirmLabel: string) =>
     ({title, description, danger: true, confirmLabel, cancelLabel: 'Keep it'});
-  if (!data) return <div className="card" aria-busy={!res?.err}>{res?.err ? <><p role="alert" style={{marginTop:0}}>{res.err}</p><button type="button" className="btn secondary" style={{minHeight:44}} onClick={load}>Try again</button></> : 'Loading…'}</div>;
+  if (!data) return <div className="card" aria-busy={!res?.err}>{res?.err ? <><p role="alert" style={{marginTop:0}}>{res.err}</p><button type="button" className="btn secondary" style={{minHeight:44}} onClick={()=>load()}>Try again</button></> : 'Loading…'}</div>;
   const products = data.products || [];
   const prod = products.find((p: any) => p.id === productId);
   const titleOf = (id: string) => products.find((p: any) => p.id === id)?.title || id.slice(0, 8);
@@ -87,17 +107,24 @@ export function ProductTypesManager({slug}: {slug: string}) {
       {products.length === 0 && <p className="muted">No products yet — add a product first, then come back to set its type.</p>}
       <div className="form-grid">
         {field('Product', select({value: productId, onChange: async (e: any) => { const v = e.target.value;
+          if (acting.current) return; acting.current = true;
+          try {
           if (dirty && !(await confirmDialog({title: 'Discard unsaved changes?', danger: true,
             description: 'Switching product discards what you typed below.', confirmLabel: 'Discard', cancelLabel: 'Keep editing'}))) return;
-          setDirtySecs({}); setProductId(v); }},
+          setDirtySecs({}); setProductId(v);
+          } finally { acting.current = false; } }},
           products.map((p: any) => [p.id, `${p.title} (${p.kind || 'physical'})`])))}
       </div>
-      {prod && <form key={prod.id + prod.kind} onChange={() => markDirty('type')} onSubmit={e => { e.preventDefault();
-          const f = new FormData(e.currentTarget);
-          act({action: 'set-kind', productId: prod.id, kind: f.get('kind'),
+      {prod && <form key={prod.id + prod.kind} onChange={() => markDirty('type')} onSubmit={async e => { e.preventDefault();
+          const form = e.currentTarget; const f = new FormData(form); const sent = formSnap(form);
+          if (await act({action: 'set-kind', productId: prod.id, kind: f.get('kind'),
             memberOnly: f.get('memberOnly') === 'on', membershipPlanId: f.get('membershipPlanId'),
             digitalDelivery: f.get('digitalDelivery'), preorderReleaseAt: f.get('preorderReleaseAt'),
-            preorderDepositPercent: f.get('preorderDepositPercent')}); }}>
+            preorderDepositPercent: f.get('preorderDepositPercent')})
+            && formSnap(form) !== sent) {
+            setDirtySecs(d => ({...d, type: true}));
+            setRes({section: 'type', err: '', msg: 'Saved — your newer edits are not saved yet.'});
+          } }}>
         <div className="form-grid">
           {field('Type', select({name: 'kind', defaultValue: prod.kind || 'physical'}, KINDS))}
           {field('Membership plan (membership type)', select({name: 'membershipPlanId', defaultValue: prod.membershipPlanId || ''},
@@ -128,8 +155,9 @@ export function ProductTypesManager({slug}: {slug: string}) {
       <form noValidate onChange={() => markDirty('files')} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
           if (!String(f.get('name') || '').trim()) { setFerr({id: 'pt-file-name', msg: 'Give the file a name first — nothing was added.'}); document.getElementById('pt-file-name')?.focus(); return; }
           if (!/^https:\/\//.test(String(f.get('url') || '').trim())) { setFerr({id: 'pt-file-url', msg: 'Paste the full private https link — nothing was added.'}); document.getElementById('pt-file-url')?.focus(); return; }
+          const sent = formSnap(form);
           if (await act({action: 'add-asset', productId, name: f.get('name'), url: f.get('url'),
-            downloadLimit: f.get('downloadLimit'), expiryDays: f.get('expiryDays')}, 'File added.')) form.reset(); }}>
+            downloadLimit: f.get('downloadLimit'), expiryDays: f.get('expiryDays')}, 'File added.')) resetIfUnchanged(form, sent, 'files'); }}>
         <div className="form-grid">
           {field('File name', input({name: 'name', id: 'pt-file-name', placeholder: 'eBook PDF'}))}
           {field('Private https link', input({name: 'url', id: 'pt-file-url', type: 'url', placeholder: 'https://…'}))}
@@ -150,8 +178,9 @@ export function ProductTypesManager({slug}: {slug: string}) {
         <span>{titleOf(b.bundleProductId)} ← {b.qty} × {titleOf(b.componentProductId)}</span>
         <button className="btn danger small" disabled={busy} onClick={() => act({action: 'delete-bundle-item', id: b.id}, 'Component removed.', danger('Remove this component?', 'The bundle will no longer include it. Products themselves are not deleted.', 'Remove'))}>Remove</button></p>)}
       <form noValidate onChange={() => markDirty('bundles')} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
+          const sent = formSnap(form);
           if (await act({action: 'add-bundle-item', bundleProductId: productId,
-            componentProductId: f.get('componentProductId'), qty: f.get('qty')}, 'Component added.')) form.reset(); }}>
+            componentProductId: f.get('componentProductId'), qty: f.get('qty')}, 'Component added.')) resetIfUnchanged(form, sent, 'bundles'); }}>
         <div className="form-grid">
           {field('Component product', select({name: 'componentProductId'},
             products.filter((p: any) => p.id !== productId).map((p: any) => [p.id, p.title])))}
@@ -168,9 +197,10 @@ export function ProductTypesManager({slug}: {slug: string}) {
         <span>{titleOf(p.productId)} · every {p.intervalCount} {p.interval}(s) · −{p.discountPercent}%{p.trialDays ? ` · ${p.trialDays}d trial` : ''}</span>
         <button className="btn danger small" disabled={busy} onClick={() => act({action: 'delete-plan', id: p.id}, 'Plan turned off.', danger('Turn off this plan?', 'New shoppers cannot subscribe. Existing subscribers stay as they are.', 'Turn off'))}>Turn off</button></p>)}
       <form noValidate onChange={() => markDirty('subs')} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
+          const sent = formSnap(form);
           if (await act({action: 'add-plan', productId, interval: f.get('interval'), intervalCount: f.get('intervalCount'),
             discountPercent: f.get('discountPercent'), trialDays: f.get('trialDays'),
-            minCycles: f.get('minCycles'), maxCycles: f.get('maxCycles')}, 'Plan added.')) form.reset(); }}>
+            minCycles: f.get('minCycles'), maxCycles: f.get('maxCycles')}, 'Plan added.')) resetIfUnchanged(form, sent, 'subs'); }}>
         <div className="form-grid">
           {field('Every', input({name: 'intervalCount', type: 'number', min: 1, max: 24, defaultValue: 1}))}
           {field('Interval', select({name: 'interval', defaultValue: 'month'}, INTERVALS.map(i => [i, i])))}
@@ -204,9 +234,10 @@ export function ProductTypesManager({slug}: {slug: string}) {
       <form noValidate onChange={() => markDirty('members')} onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
           if (!String(f.get('name') || '').trim()) { setFerr({id: 'pt-plan-name', msg: 'Give the plan a name first — nothing was added.'}); document.getElementById('pt-plan-name')?.focus(); return; }
           if (f.get('price') === '' || Number(f.get('price')) < 0) { setFerr({id: 'pt-plan-price', msg: 'Enter the plan price — nothing was added.'}); document.getElementById('pt-plan-price')?.focus(); return; }
+          const sent = formSnap(form);
           if (await act({action: 'add-membership-plan', name: f.get('name'), price: f.get('price'),
             interval: f.get('interval'), intervalCount: f.get('intervalCount'),
-            discountPercent: f.get('discountPercent')}, 'Plan added.')) form.reset(); }}>
+            discountPercent: f.get('discountPercent')}, 'Plan added.')) resetIfUnchanged(form, sent, 'members'); }}>
         <div className="form-grid">
           {field('Plan name', input({name: 'name', id: 'pt-plan-name', placeholder: 'Gold'}))}
           {field('Price', input({name: 'price', id: 'pt-plan-price', type: 'number', min: 0, step: 'any'}))}

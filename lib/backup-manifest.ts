@@ -18,7 +18,9 @@ const isSecretKey=(k:string)=>k==='slugHistory'
  ||/(^|[^a-z])(pin|cvv|cvc)([^a-z]|$)|Pin(?![a-z])|pinCode|cardNumber|cardNo$/i.test(k)
  ||(/^bank/i.test(k)&&k!=='bankDetails'&&k!=='bankTransferEnabled')
  ||SECRET_KEY.test(k)
- ||/oauth|cookie(?!Consent)/i.test(k)||/[Pp]wd(?![a-z])|PWD|[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/.test(k); // batch64 pwd/cookie/auth, aligned with store-settings
+ ||/oauth|cookie(?!Consent)/i.test(k)||/[Pp]wd(?![a-z])|PWD|[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/.test(k)
+ ||/certificate|signature/i.test(k) // batch65 cert/signature/hash/auth/pwd, aligned with store-settings
+ ||/(^|[^a-z])(cert|sig|hash|auth|pwd)([^a-z]|$)|Cert(?![a-z])|Sig(?![a-z])|Hash(?![a-z])|Auth(?![a-z])|Pwd(?![a-z])/.test(k);
 
 /** Stable JSON: object keys sorted at every depth, so checksums are portable. */
 export function canonicalJson(value: unknown, depth = 0): string {

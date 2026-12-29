@@ -39,6 +39,8 @@ export type TrackedOrder = {
   /** Preorder balance due at release; total is only the advance. */
   preorderBalance: number; preorderReleaseAt: string | null;
   shippingMethod: string; shippingRate: string; deliveryEstimate: string; pickupLocation: string;
+  /** dec29-next49: har item download/membership (parcel nahi) — rider wording jhoot thi. */
+  noShip: boolean;
 };
 
 /** Accept "sv-abc123", " SV-ABC123 " or just "ABC123" (prefix optional). */
@@ -65,7 +67,7 @@ export function toTrackedOrder(order: any, currency = 'Rs', extra: {
   courier?: TrackedOrder['courier'];
   variantOptionsByProduct?: Record<string, string[]>;
   returnOptions?: TrackedOrder['returnOptions'];
-  preorderBalance?: number; preorderReleaseAt?: string | null;
+  preorderBalance?: number; preorderReleaseAt?: string | null; noShip?: boolean;
 } = {}): TrackedOrder {
   const status = String(order?.status || 'pending').toLowerCase();
   const meta = (ORDER_STATUS_META as any)[status];
@@ -118,6 +120,7 @@ export function toTrackedOrder(order: any, currency = 'Rs', extra: {
     pickupLocation: String(order.pickupLocation || ''),
     preorderBalance: Math.max(0, Number(extra.preorderBalance) || 0),
     preorderReleaseAt: extra.preorderReleaseAt ?? null,
+    noShip: !!extra.noShip,
     courier: extra.courier ?? null,
     returnOptions: extra.returnOptions ?? { enabled: true, selfServe: true, storeCreditEnabled: true, exchangeEnabled: true },
   };

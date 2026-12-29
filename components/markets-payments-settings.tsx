@@ -23,10 +23,12 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
   const [snap,setSnap]=useState(()=>JSON.stringify({biz:biz0,markets:markets0}));
   const dirty=JSON.stringify({biz,markets})!==snap;
+  const curRef=useRef('');curRef.current=JSON.stringify({biz,markets});
+  const lockRef=useRef(false);
   useUnsavedGuard(dirty,'market settings');
   useEffect(()=>{if(dirty)setMsg('')},[dirty]); // stale "live" banner over unsaved edits
   const eligible=providersForBusinessCountry(biz);
-  const patch=(i:number,p:Partial<Market>)=>setMarkets(ms=>ms.map((m,k)=>k===i?{...m,...p}:m));
+  const patch=(i:number,p:Partial<Market>)=>{setErr('');setMarkets(ms=>ms.map((m,k)=>k===i?{...m,...p}:m))};
   const major=(m:Market,minor:number|null)=>minor==null?'':String(minor/10**currencyExponent(m.currency));
   // Changing currency must keep the numbers the seller typed (500 stays
   // 500), not reinterpret minor units (500 PKR became 50000 JPY).
@@ -69,17 +71,24 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
       paymentMethods:['bank_transfer'],isDefault:false,exchangeRate:1,taxPercent:null,taxInclusive:null,active:true}]);
   }
   async function save(){
-    if(busy)return;setBusy(true);setMsg('');setErr('');
+    if(lockRef.current)return;lockRef.current=true;const sentSnap=curRef.current;
+    setBusy(true);setMsg('');setErr('');
     try{
       const r=await fetch(`/api/dashboard/${slug}/markets`,{method:'POST',
         headers:{'Content-Type':'application/json'},body:JSON.stringify({businessCountry:biz,markets})});
       const d=await r.json().catch(()=>({}));
       // Snapshot the server's canonical values (business country is
       // normalised server-side) so "Saved" never hides a difference.
-      if(r.ok){const savedBiz=d.businessCountry||biz;setBiz(savedBiz);setMarkets(d.markets);setSnap(JSON.stringify({biz:savedBiz,markets:d.markets}));setMsg('Markets are live at checkout.');router.refresh();}
+      if(r.ok&&d.ok!==false){const savedBiz=d.businessCountry||biz;const savedMarkets=d.markets||markets;
+        setSnap(JSON.stringify({biz:savedBiz,markets:savedMarkets}));
+        // Edits typed during the save stay + stay dirty, never eaten
+        // by the sent snapshot under a "live at checkout" banner.
+        if(curRef.current===sentSnap){setBiz(savedBiz);setMarkets(savedMarkets);setMsg('Markets are live at checkout.')}
+        else setMsg('Saved — your newer edits are not saved yet. Tap Save again.');
+        router.refresh();}
       else setErr(humanError({status:r.status,server:d.error}));
     }catch{setErr(NETWORK_ERROR())}
-    setBusy(false);
+    lockRef.current=false;setBusy(false);
   }
   return <div>
     <section className="card" style={card}>
@@ -96,10 +105,14 @@ export function MarketsSettings({slug,businessCountry:biz0,markets:markets0,conn
           {!m.isDefault&&<button type="button" className="btn secondary small" style={{minHeight:44}}
             onClick={()=>setMarkets(ms=>ms.map((x,k)=>({...x,isDefault:k===i})))}>Make default</button>}
           {markets.length>1&&<button type="button" className="btn danger small" style={{minHeight:44}}
-            onClick={async()=>{if(await confirmDialog({title:`Remove ${countryName(m.country)} market?`,danger:true,
+            onClick={async()=>{if(lockRef.current)return;lockRef.current=true;
+              try{if(await confirmDialog({title:`Remove ${countryName(m.country)} market?`,danger:true,
               description:'Shoppers there can no longer check out in this market after you save. Nothing changes until you tap Save markets — leave without saving to undo.',
               confirmLabel:'Remove market',cancelLabel:'Keep market'}))
-              setMarkets(ms=>ms.filter((_,k)=>k!==i).map((x,k,arr)=>({...x,isDefault:x.isDefault||(k===0&&!arr.some(y=>y.isDefault))})));}}>Remove</button>}
+              // By country, not row index: a queued 2nd confirm used to
+              // delete whichever market slid into this row.
+              setMarkets(ms=>ms.filter(x=>x.country!==m.country).map((x,k,arr)=>({...x,isDefault:x.isDefault||(k===0&&!arr.some(y=>y.isDefault))})));}
+              finally{lockRef.current=false}}}>Remove</button>}
         </div>
       </div>
       <div className="form-grid" style={{marginTop:14}}>
@@ -211,13 +224,19 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
   // Typed keys never linger after the dialog closes, whichever way it closes.
   const closeBox=()=>{setBox(false);setSel(null);setCreds({});setAddrCopied(false);setAddrShown(false);};
   const credsRef=useRef(creds);credsRef.current=creds;
+  const cbRef=useRef(cb);cbRef.current=cb;
+  const lockRef=useRef(false);
   const keysTyped=()=>Object.values(credsRef.current).some(v=>String(v||'').trim());
-  const requestClose=async()=>{if(keysTyped()&&!(await confirmDialog({title:'Discard typed keys?',danger:true,
+  const requestClose=async()=>{if(lockRef.current)return;lockRef.current=true;
+    try{if(keysTyped()&&!(await confirmDialog({title:'Discard typed keys?',danger:true,
     description:'The keys you typed have not been saved. Closing discards them — your saved payment setup is unchanged.',
-    confirmLabel:'Discard keys',cancelLabel:'Keep typing'})))return;closeBox();};
-  const requestBack=async()=>{if(keysTyped()&&!(await confirmDialog({title:'Discard typed keys?',danger:true,
+    confirmLabel:'Discard keys',cancelLabel:'Keep typing'})))return;closeBox();}
+    finally{lockRef.current=false}};
+  const requestBack=async()=>{if(lockRef.current)return;lockRef.current=true;
+    try{if(keysTyped()&&!(await confirmDialog({title:'Discard typed keys?',danger:true,
     description:'The keys you typed have not been saved. Going back discards them — your saved payment setup is unchanged.',
-    confirmLabel:'Discard keys',cancelLabel:'Keep typing'})))return;setSel(null);setCreds({});};
+    confirmLabel:'Discard keys',cancelLabel:'Keep typing'})))return;setSel(null);setCreds({});}
+    finally{lockRef.current=false}};
   useEffect(()=>{ // Add-method dialog: Esc closes, Tab stays inside, focus returns.
     if(!box)return;returnFocus.current=document.activeElement;
     const t=setTimeout(()=>(boxRef.current?.querySelector<HTMLElement>('input:not([disabled])')||boxRef.current?.querySelector<HTMLElement>('button:not([disabled])'))?.focus(),30);
@@ -248,7 +267,8 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
   const cbBankBlank=cb.bankTransferEnabled&&!cb.bankDetails.trim();
   const cbInvalid=cbNeg.length>0||cbBankBlank||(Number(cb.codMinOrder)>0&&Number(cb.codMaxOrder)>0&&Number(cb.codMinOrder)>Number(cb.codMaxOrder));
   async function saveCodBank(){
-    if(busy||cbInvalid)return;setBusy('codbank');setMsgAt('cod');setMsg('');setErr('');
+    if(lockRef.current||cbInvalid)return;lockRef.current=true;const sentCb=JSON.stringify(cb);
+    setBusy('codbank');setMsgAt('cod');setMsg('');setErr('');
     try{
       const {currency:_c,...payments}=cb;
       const r=await fetch(`/api/dashboard/${slug}/settings-section`,{method:'POST',
@@ -259,18 +279,25 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
       const d=await r.json().catch(()=>({}));
       // Snapshot exactly what was sent (blank fee = 0 server-side): the
       // form must show the saved 0, not a blank under a green dot.
-      if(r.ok){const saved={...cb,codFee:Math.max(0,Number(cb.codFee)||0),
+      if(r.ok&&d.ok!==false){const saved={...cb,codFee:Math.max(0,Number(cb.codFee)||0),
         codMinOrder:Math.max(0,Number(cb.codMinOrder)||0),codMaxOrder:Math.max(0,Number(cb.codMaxOrder)||0)};
-        setCb(saved);setCbSnap(JSON.stringify(saved));setMsg('Checkout now uses these values.');router.refresh();}
+        setCbSnap(JSON.stringify(saved));
+        if(JSON.stringify(cbRef.current)===sentCb){setCb(saved);setMsg('Checkout now uses these values.')}
+        else setMsg('Saved — your newer edits are not saved yet. Tap Save again.');
+        router.refresh();}
       else setErr(humanError({status:r.status,server:d.error}));
     }catch{setErr(NETWORK_ERROR())}
-    setBusy('');
+    lockRef.current=false;setBusy('');
   }
   async function act(provider:ProviderId,action:'save'|'disconnect'|'test',force=false){
+    // Lock from the first tap, before the confirm: a double-tap used
+    // to queue two disconnect dialogs and run the action twice.
+    if(!force){if(lockRef.current)return;lockRef.current=true;}
+    try{
     if(action==='disconnect'&&!force&&!(await confirmDialog({title:`Disconnect ${PROVIDER_META[provider].label}?`,danger:true,
       description:'Shoppers will no longer see this method at checkout. Cash on Delivery and bank transfer are not changed. You can reconnect later with your keys.',
       confirmLabel:'Disconnect',cancelLabel:'Keep it'})))return;
-    if(busy)return;setBusy(provider);setMsgAt(provider);setMsg('');setErr('');
+    setBusy(provider);setMsgAt(provider);setMsg('');setErr('');
     try{
       const r=await fetch(`/api/dashboard/${slug}/payments`,{method:'POST',
         headers:{'Content-Type':'application/json'},
@@ -294,7 +321,7 @@ export function PaymentsSettings({slug,businessCountry,providers:initial,codBank
         confirmLabel:'Disconnect anyway',cancelLabel:'Keep it'}))){setBusy('');return act(provider,'disconnect',true);}
       else setErr(humanError({status:r.status,server:d.error,action:'Payment setup',dataSafe:'Your saved payment setup is unchanged.'}));
     }catch{setErr(NETWORK_ERROR('Payment setup'))}
-    setBusy('');
+    }finally{if(!force)lockRef.current=false;setBusy('');}
   }
   const connected=providers.filter(p=>p.hasCredentials);
   const list=providers.filter(p=>(showAll||!p.keysUnavailableReason)&&p.label.toLowerCase().includes(q.trim().toLowerCase()));

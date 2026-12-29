@@ -1,4 +1,5 @@
-import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
+import {isLoopbackHost} from './url-guard';
+import {parseStrictNumber,parseStrictDate,isOffValue} from './validation'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 /** Customer-account parity helpers (C4/C8/C12/C13/C18): pure, unit-testable.
  * Wishlist shape on Customer.wishlist + guest localStorage merge, download
  * entitlement/expiry, reorder availability. No prisma import. */
@@ -48,10 +49,18 @@ export function downloadEligible(order: { status: string; paymentStatus?: string
 }
 export function downloadState(file: { downloadLimit: number; expiryDays: number },
   orderCreatedAt: Date | string, used: number, now = new Date()) {
-  const expiresAt = file.expiryDays > 0
-    ? new Date(new Date(orderCreatedAt).getTime() + file.expiryDays * 86400_000) : null;
+  // next53: corrupt limit/expiry ([]/'x') read 0 = unlimited/eternal;
+  // garbage order date made Invalid expiry = never expired. 0/absent
+  // keeps legacy unlimited; present-corrupt cannot download.
+  const limit = file.downloadLimit == null ? 0 : parseStrictNumber(file.downloadLimit);
+  const days = file.expiryDays == null ? 0 : parseStrictNumber(file.expiryDays);
+  const usedN = parseStrictNumber(used);
+  const base = parseStrictDate(orderCreatedAt);
+  if (limit === null || days === null || usedN === null || !base)
+    return { expiresAt: null, expired: true, remaining: 0, canDownload: false };
+  const expiresAt = days > 0 ? new Date(base.getTime() + days * 86400_000) : null;
   const expired = !!expiresAt && expiresAt.getTime() <= now.getTime();
-  const remaining = file.downloadLimit > 0 ? Math.max(0, file.downloadLimit - used) : null; // null = unlimited
+  const remaining = limit > 0 ? Math.max(0, limit - usedN) : null; // null = unlimited
   return { expiresAt, expired, remaining, canDownload: !expired && (remaining === null || remaining > 0) };
 }
 export const isHttpsUrl = (v: unknown): v is string => {
@@ -73,10 +82,10 @@ export function reorderQty(want: number,
   variant: { stock: number; trackStock?: boolean; backorder?: string; active?: boolean } | null,
   variantWanted: boolean): { qty: number; reason?: string } {
   if (!product || product.status !== 'active') return { qty: 0, reason: 'no longer sold' };
-  if (variantWanted && (!variant || variant.active === false)) return { qty: 0, reason: 'option no longer available' };
+  if (variantWanted && (!variant || isOffValue(variant.active))) /* next53: active:"false"/"off" reorderable */ return { qty: 0, reason: 'option no longer available' };
   const track = variant ? variant.trackStock !== false : true;
   const stock = variant ? variant.stock : product.stock;
-  const backorder = variant?.backorder && variant.backorder !== 'deny';
+  const backorder = variant?.backorder === 'allow' || variant?.backorder === 'allow_notify'; // unknown enum != backorder
   if (track && stock <= 0 && !backorder) return { qty: 0, reason: 'sold out' };
   const cap = track && !backorder ? Math.min(99, stock) : 99;
   return { qty: Math.max(0, Math.min(Math.floor(want) || 1, cap)) };

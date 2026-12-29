@@ -46,11 +46,77 @@ export const phoneSchema = z.string().trim().max(30, 'Phone is too long.')
  */
 function numericInput<T extends ZodTypeAny>(inner: T) {
   return z.preprocess(v => {
+    // null/undefined pass through: the inner schema decides whether the
+    // field is optional/nullable/defaulted. Everything else wrong-typed
+    // (true, [], {}, '') is NaN and fails — never manufactured 0/1.
+    if (v === null || v === undefined) return v;
     if (typeof v === 'number') return v;
     if (typeof v === 'string' && /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v.trim()))
       return Number(v.trim());
     return NaN;
   }, inner);
+}
+/** Strict numeric field for API write paths (next50): replaces
+ *  z.coerce.number(), which turned null/''/[] into 0 (free product,
+ *  free shipping, perpetual API key) and true into 1. Real numbers and
+ *  plain numeric strings (dashboard forms) still count. */
+export const strictNumber = numericInput;
+/** Raw-value twin for non-zod routes: number | numeric string, else null. */
+export function parseStrictNumber(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string' && /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v.trim()))
+    return Number(v.trim());
+  return null;
+}
+/** Strict date field: ISO/datetime-local string or Date only.
+ *  z.coerce.date() turned true/0/[] into the epoch, so a scheduled
+ *  product/page/preorder published instantly. ''/null = unset. */
+export const strictDate = () => z.preprocess(v => {
+  if (v === '' || v === null || v === undefined) return null;
+  if (v instanceof Date) return v;
+  if (typeof v === 'string' && v.trim()) return new Date(v.trim());
+  return new Date(NaN);
+}, z.date().nullable().optional());
+/** Raw-value twin: Date | date string, else null (caller rejects). */
+export function parseStrictDate(v: unknown): Date | null {
+  if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
+  if (typeof v === 'string' && v.trim()) {
+    const d = new Date(v.trim());
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+/** Present-but-not-a-plain-number (next51): the boolean/NaN guards in the
+ *  stored-JSON normalizers passed arrays/objects/hex/exponent strings —
+ *  Number([])=0, Number([5])=5, Number('0x10')=16, Number('  ')=0 — so a
+ *  corrupt shippingFee:[] read as free shipping and codMaxOrder:[] as
+ *  unbounded COD. Absent/blank (''/null/undefined) is NOT bad: legacy
+ *  defaults/null still apply. A whitespace-only string IS bad (present
+ *  value, manufactured 0). */
+export function badNumericValue(v: unknown): boolean {
+  if (v === undefined || v === null || v === '') return false;
+  return parseStrictNumber(v) === null;
+}
+/** Off-string variants (next51): active:" FALSE "/"off"/"no" resurrected
+ *  disabled shipping rates/markets/variants because readers matched only
+ *  exact false/'false'/0/'0'. Trim/case-fold, plus off/no. Directional
+ *  use only: where OFF is the safe side (active/enabled/paused flags).
+ *  Restrictive discount-scope flags keep exact-false semantics — there,
+ *  broadening "off" would lift a restriction (lib/discounts.ts). */
+export function isOffValue(v: unknown): boolean {
+  if (v === false || v === 0) return true;
+  if (typeof v !== 'string') return false;
+  const s = v.trim().toLowerCase();
+  return s === 'false' || s === '0' || s === 'off' || s === 'no';
+}
+/** On-string variants: " TRUE "/"1" (trim/case). 'yes'/'on' deliberately
+ *  NOT on — unknown present values keep each reader's corrupt side. */
+export function isOnValue(v: unknown): boolean {
+  if (v === true || v === 1) return true;
+  if (typeof v !== 'string') return false;
+  const s = v.trim().toLowerCase();
+  return s === 'true' || s === '1';
 }
 
 export const moneySchema = numericInput(

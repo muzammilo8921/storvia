@@ -4,6 +4,7 @@
 // (list previously said VIP while profile said At risk for the same person).
 // Paid = not cancelled/refunded/returned.
 
+import {parseStrictNumber} from './validation';
 export const PAID_EXCLUDED = ['cancelled', 'refunded', 'returned', 'draft'] as const;
 export const isPaidOrder = (status: string) => !(PAID_EXCLUDED as readonly string[]).includes(status);
 
@@ -97,7 +98,9 @@ export function parseSegmentDef(input: unknown): { ok: true; def: SegmentDef } |
     if (!SEGMENT_OPS.includes(r?.op)) return { ok: false, error: `Unknown operator: ${String(r?.op ?? '')}` };
     const value = String(r?.value ?? '').trim().slice(0, 200);
     if (!value) return { ok: false, error: `Rule "${field.label}" needs a value.` };
-    if (field.numeric && !Number.isFinite(Number(value)))
+    // next52: Number() accepted hex/exponent/Infinity-shaped values
+    // ("0x10"=16, "1e3"=1000) as segment thresholds.
+    if (field.numeric && parseStrictNumber(value) == null)
       return { ok: false, error: `Rule "${field.label}" needs a number.` };
     if (!field.numeric && ['>=', '<=', '>', '<'].includes(r.op))
       return { ok: false, error: `Rule "${field.label}" only supports =, !=, contains.` };
@@ -127,7 +130,10 @@ export function matchRule(f: CustomerFacts, rule: SegmentRule, now = Date.now())
   const actual = fieldValue(f, rule.field, now);
   if (actual === null) return false; // e.g. last-order rule, never ordered
   if (typeof actual === 'number') {
-    const v = Number(rule.value);
+    // Corrupt stored threshold: NaN made '!=' true for every customer
+    // (segment = everyone). Strict-parse; unparseable matches nobody.
+    const v = parseStrictNumber(rule.value);
+    if (v == null || !Number.isFinite(actual)) return false;
     switch (rule.op) {
       case '>=': return actual >= v; case '<=': return actual <= v;
       case '>': return actual > v; case '<': return actual < v;

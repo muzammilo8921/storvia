@@ -1,5 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
+import {currencyExponent} from '@/lib/markets'; // dec29-next55 JPY/KWD exponent
 import {isPurchasable,purchasableCap,defaultVariant,featuredImage} from '@/lib/product-options';
 import {bundleCap} from '@/lib/catalog';
 import {romanIntervalLabel} from '@/lib/product-types';
@@ -96,14 +97,17 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
   :basePrice;
  const stock=variant?variant.stock:product.stock;
  const bc=bundleCap({...product,kind}); // dec28-next34: component stock
- const buyable=virtual?true:bc!==undefined?bc>0:(variant?isPurchasable(variant):stock>0);
- const capQty=virtual?99:bc!==undefined?bc:(variant?purchasableCap(variant):Math.min(99,Math.max(0,stock)));
+ // dec29-next48: sab variants inactive = checkout reject (base price par
+ // buyable jhoot tha); no-variant backorder/untracked buyable hai.
+ const deadVariants=(product.variants||[]).length>0&&variants.length===0;
+ const buyable=!deadVariants&&(virtual?true:bc!==undefined?bc>0:(variant?isPurchasable(variant):isPurchasable({stock,trackStock:product.trackStock,backorder:product.backorder} as any)));
+ const capQty=deadVariants?0:virtual?99:bc!==undefined?bc:(variant?purchasableCap(variant):purchasableCap({stock,trackStock:product.trackStock,backorder:product.backorder} as any));
  // dec28-next30: deposit advance, not full price (see AddToCart) —
  // label the balance, suppress the invented compare-at sale.
  const preorderBalance=isPreorder&&depositPct!=null
   ?Math.max(0,Math.round((basePrice-Math.round(basePrice*depositPct)/100)*100)/100):0;
- const compareAtRaw=variant?(variant.compareAt??(variants.length>1?null:product.compareAt)):product.compareAt;const compareAt=buyable&&!preorderBalance&&compareAtRaw&&compareAtRaw>price?compareAtRaw:null;
- const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+ const compareAtRaw=variant?(variant.compareAt??(variants.length>1?null:product.compareAt)):product.compareAt;const compareAt=buyable&&!preorderBalance&&!plan&&compareAtRaw&&compareAtRaw>price?compareAtRaw:null; // dec29-next47: plan/trial sale invention
+ const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:currencyExponent(currency)})}`;
 
  function add(goCheckout=false){
   if(!buyable)return;
@@ -158,7 +162,7 @@ export function StickyBuyBar({slug,product,currency='Rs',accent}:{slug:string;pr
     <span className="row" style={{gap:8,flexWrap:'wrap'}}>
      <b style={accent?{color:accent}:undefined}>{fmt(price)}</b>
      {compareAt&&<s className="muted">{fmt(compareAt)}</s>}
-     <span className="muted">{!buyable?'Stock khatam hai':preorderBalance>0?(plan?`pre-order ke baaki ${fmt(preorderBalance)} release par alag`:price>0?`advance hai — baaki ${fmt(preorderBalance)} release par`:`abhi advance nahi — kul ${fmt(preorderBalance)} release par`):isPreorder?'Pre-order hai':kind==='digital'?'Foran download':kind==='membership'?'Membership':'Stock mein hai'}{plan?(plan.trialDays?` · subscription, pehle ${plan.trialDays} din muft trial — aaj paisay nahi`:' · subscription'):''}</span>
+     <span className="muted">{!buyable?'Stock khatam hai':preorderBalance>0?(plan?`pre-order ke baaki ${fmt(preorderBalance)} release par alag`:price>0?`advance hai — baaki ${fmt(preorderBalance)} release par`:`abhi advance nahi — kul ${fmt(preorderBalance)} release par`):isPreorder?'Pre-order hai':kind==='digital'?'Download payment/confirm ke baad — email lazmi':kind==='membership'?'Membership payment/confirm ke baad — email lazmi':'Stock mein hai'}{plan?(plan.trialDays?` · subscription, pehle ${plan.trialDays} din muft trial — aaj paisay nahi`:' · subscription'):''}</span>
     </span>
     {msg&&<span role="status" style={{display:'block',fontSize:13}}>{msg} <Link href={`/s/${slug}/cart`} style={{fontWeight:700,display:'inline-flex',alignItems:'center',minHeight:52}}>Cart dekhein</Link></span>}
    </div>

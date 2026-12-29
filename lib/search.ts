@@ -96,7 +96,8 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
  const rows=await prisma.product.findMany({where:{storeId,...listedProductWhere(),
    ...(terms.length?{AND:terms.map(termWhere)}:{}),
    ...(opts.collectionSlug?{collection:{slug:opts.collectionSlug}}:{})},
-  include:{collection:{select:{title:true,slug:true}},variants:{where:{active:true},orderBy:{position:'asc'},take:200,select:{id:true,title:true,price:true,compareAt:true,stock:true,sku:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}},
+  include:{collection:{select:{title:true,slug:true}},variants:{orderBy:{position:'asc'},take:200, // dec29-next50: inactive bhi — active-only mein sab-inactive product no-variant ban kar buyable dikhta tha (shop/search/collection/predictive/facets)
+   select:{id:true,title:true,price:true,compareAt:true,stock:true,sku:true,image:true,optionValues:true,weightKg:true,trackStock:true,backorder:true,requiresShipping:true,active:true,isDefault:true,position:true}}},
   orderBy:{createdAt:'desc'},take:takeCap?Math.max(takeCap*4,takeCap):500});
  // Rating via DB aggregate, never an unbounded reviews include: one
  // popular product with 100k approved reviews made every public
@@ -130,10 +131,14 @@ async function queryProducts(storeId:string,q:string,opts:SearchFilters={}){
  const byNew=(a:any,b:any)=>b.p.createdAt.getTime()-a.p.createdAt.getTime();
  const byTitle=(a:any,b:any)=>a.p.title.localeCompare(b.p.title);
  if(sort==='best-selling'&&scored.length){
-  // Real units sold (cancelled/refunded excluded), one grouped query.
+  // Real units sold, one grouped query. dec29-next52: draft/returned
+  // and awaiting/failed-payment orders are not sales — "Zyada bikne
+  // wali" ranked products on unpaid/dead orders. COD pending counts
+  // (placed order), partially_refunded counts (part kept).
   const sold=await prisma.orderItem.groupBy({by:['productId'],
    where:{productId:{in:scored.map(x=>x.p.id)},
-    order:{storeId,status:{notIn:['cancelled','refunded']}}},
+    order:{storeId,status:{notIn:['cancelled','refunded','returned','draft']},
+     paymentStatus:{notIn:['awaiting_payment','failed','expired']}}},
    _sum:{quantity:true}}).catch(()=>[] as any[]);
   const qty=new Map(sold.map((r:any)=>[r.productId,r._sum.quantity||0]));
   scored.sort((a,b)=>(qty.get(b.p.id)||0)-(qty.get(a.p.id)||0)||b.score-a.score||byNew(a,b));

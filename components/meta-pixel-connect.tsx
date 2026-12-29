@@ -2,7 +2,7 @@
 // Agent 67 — Meta Pixel connect card (dashboard Settings). Real connect /
 // test / disconnect against /api/dashboard/[slug]/meta-pixel; token is
 // write-only here (server returns it masked).
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {useConfirm} from './modal-drawer';
 import {useUnsavedGuard} from './use-unsaved-guard';
@@ -15,27 +15,32 @@ export function MetaPixelConnect({slug}:{slug:string}){
  const [busy,setBusy]=useState('');const [msg,setMsg]=useState('');const [err,setErr]=useState('');
  const [loading,setLoading]=useState(true);const [loadErr,setLoadErr]=useState('');const [nonce,setNonce]=useState(0);
  const api=`/api/dashboard/${slug}/meta-pixel`;
+ const lockRef=useRef(false);
+ const latestRef=useRef({pixelId,token,code});latestRef.current={pixelId,token,code};
  // Refetch when the store changes; never show another store's status, and
  // never claim "Not connected" before the status is actually known.
  useEffect(()=>{let live=true;setLoading(true);setLoadErr('');setSt(null);
   fetch(api).then(async r=>{const d=await r.json().catch(()=>null);if(!live)return;
-   if(r.ok&&d){setSt(d);setPixelId(d.pixelId||'');setCode(d.testEventCode||'');setToken('')}
+   if(r.ok&&d&&d.ok!==false&&typeof d.connected==='boolean'){setSt(d);setPixelId(d.pixelId||'');setCode(d.testEventCode||'');setToken('')}
    else setLoadErr(humanError({status:r.status,server:d?.error,action:'Loading pixel status',dataSafe:'Your saved pixel setup is unchanged.'}))})
   .catch(()=>{if(live)setLoadErr(NETWORK_ERROR('Loading pixel status'))})
   .finally(()=>{if(live)setLoading(false)});
   return()=>{live=false}},[api,nonce]);
- async function call(method:string,body?:any,label=''){
+ async function call(method:string,body?:any,label='',preLocked=false){
+  if(!preLocked){if(lockRef.current)return;lockRef.current=true;}
+  const sent={...latestRef.current};
   setBusy(label);setMsg('');setErr('');
   try{const r=await fetch(api,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
    const d=await r.json().catch(()=>({}));
    // Said once, inline by the buttons below (long guidance kept) — not
    // banner + toast saying the same thing at the card top.
-   if(r.ok){if(d.pixelId!==undefined){setSt(d);setPixelId(d.pixelId||'');setCode(d.testEventCode||'')}
-    setMsg(d.message||(label==='off'?'Meta Pixel disconnected.':label==='test'?'Test event sent — check Events Manager.':token.trim()?'Meta Pixel connected and verified with Meta.':'Pixel ID saved — not tested yet. Send a test event to prove it.'));
-    setToken('');router.refresh();}
+   if(r.ok&&d?.ok!==false){const newer=JSON.stringify(latestRef.current)!==JSON.stringify(sent);
+    if(d.pixelId!==undefined){setSt(d);if(!newer){setPixelId(d.pixelId||'');setCode(d.testEventCode||'')}}
+    setMsg((d.message||(label==='off'?'Meta Pixel disconnected.':label==='test'?'Test event sent — check Events Manager.':sent.token.trim()?'Meta Pixel connected and verified with Meta.':'Pixel ID saved — not tested yet. Send a test event to prove it.'))+(newer?' Newer edits are not saved yet.':''));
+    if(latestRef.current.token===sent.token)setToken('');router.refresh();}
    else setErr(humanError({status:r.status,server:d.error,action:'Pixel change',dataSafe:'Your saved pixel setup is unchanged.'}));
   }catch{setErr(NETWORK_ERROR('Pixel change'))}
-  setBusy('');
+  setBusy('');lockRef.current=false;
  }
  const valid=/^\d{10,20}$/.test(pixelId.trim());
  // Test/disconnect act on the SAVED setup. With unsaved edits on screen
@@ -84,12 +89,11 @@ export function MetaPixelConnect({slug}:{slug:string}){
     onClick={()=>call('POST',{action:'test'},'test')}>{busy==='test'?'Sending…':'Send test event'}</button>}
    {st?.connected&&<button type="button" className="btn secondary" style={{minHeight:44}} disabled={!!busy}
     onClick={async()=>{
-     // Glass confirm (ModalProvider in app/layout.tsx) instead of native
-     // confirm(); cancel/Escape/backdrop resolve false and change nothing.
+     if(lockRef.current)return;lockRef.current=true;
      const ok=await confirmDialog({title:`Disconnect Meta Pixel ${st.pixelId}?`,
       description:'Storefront tracking stops immediately and the saved Conversions API token and test event code are cleared. You can reconnect any time.',
       confirmLabel:'Disconnect',danger:true});
-     if(ok)call('DELETE',undefined,'off');}}>
+     if(ok)call('DELETE',undefined,'off',true);else lockRef.current=false;}}>
     {busy==='off'?'Disconnecting…':'Disconnect'}</button>}
   </div>
   {st?.connected&&dirty&&<p className="muted" role="status" style={{fontSize:13}}>Unsaved changes — save first. The test event uses the saved pixel, not what is typed here.</p>}

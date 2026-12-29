@@ -1,5 +1,6 @@
 'use client';
 import styles from './checkout-estimated-total.module.css';
+import {currencyExponent} from '@/lib/markets'; // dec29-next55 JPY/KWD exponent
 
 /**
  * COD eligibility must match the server: lib/cod-settings checks the
@@ -47,8 +48,8 @@ export function CheckoutEstimatedTotal({currency,subtotal,discount=0,codFee=0,gi
     +(Number(giftWrap)||0)+(Number(taxAdded)||0)-gift);
   return <div className={styles.wrap}>
     <p className={styles.row} aria-live="polite">
-      <span>{payCod?'Rider ko dene wali takhmini rakam (estimated)':'Estimated total'}</span>
-      <b key={estimate} className={styles.amount}>{/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(estimate).toLocaleString()}`:`${currency} ${estimate.toLocaleString(undefined,{maximumFractionDigits:2})}`}</b>
+      <span>{payCod?'COD par dene wali takhmini rakam (estimated)':'Estimated total'}</span>
+      <b key={estimate} className={styles.amount}>{/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(estimate).toLocaleString()}`:`${currency} ${estimate.toLocaleString(undefined,{maximumFractionDigits:currencyExponent(currency)})}`}</b>
     </p>
     <p className={styles.note}>{gift>0
       ? 'Gift card is mein shamil hai. Delivery charges aur tax order par lag sakte hain — final kul rakam confirmation par saaf dikhegi, us se zyada kabhi na dein.'

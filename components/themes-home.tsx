@@ -11,6 +11,14 @@ import {useConfirm} from './modal-drawer';
 import styles from './themes-home.module.css';
 
 type Props=React.ComponentProps<typeof ShopifyThemeEditor>&{canManage?:boolean};
+/* Wrong-type fields (name/heroTitle:{...}) crashed Themes ERROR 500
+   or rendered "[object Object]" (next44 probe). Only text survives. */
+const txt=(v:any,fb='')=>typeof v==='string'?v
+ :typeof v==='number'&&Number.isFinite(v)?String(v):fb;
+/* error:{...} toasted "[object Object]" (next46 probe); 200
+   {ok:false} read as success. One shape check for every call. */
+const errOf=(d:any,fb:string)=>txt(d?.error)||fb;
+const failed=(r:any,d:any)=>!r.ok||d?.ok===false;
 type LiveDoc={theme:any;sections:any[];header:any;footer:any};
 
 /** Themes home: sidebar list (9) → Make Live (non-live; disabled on the
@@ -50,19 +58,19 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme,sections}:any){
     and the seller could not tell their photo would stay. Preset art
     from the old theme does NOT carry over, so only a custom upload
     (not a preset/default image) overlays the new preset. */
- const customHero=c.heroImage
+ const customHero=typeof c.heroImage==='string'&&c.heroImage
   &&!THEME_PRESETS.some((x:any)=>x.theme?.heroImage===c.heroImage)
-  &&!String(c.heroImage).startsWith('/themes/')?c.heroImage:null;
+  &&!c.heroImage.startsWith('/themes/')?c.heroImage:null;
  /* Hero words exactly as shoppers get them (hero-section.tsx): the
     seller's hero section title/text/button win, and the platform
     English defaults render Roman on the store — the preview used to
     invent "Shop now" + English defaults the store never shows. */
  const heroSec=(Array.isArray(sections)?sections:[]).find((x:any)=>x?.type==='hero');
- const rawTitle=(heroSec?.title&&heroSec.title!=='Hero')?heroSec.title:(c.heroTitle||base.heroTitle);
+ const rawTitle=(txt(heroSec?.title)&&heroSec.title!=='Hero')?txt(heroSec.title):(txt(c.heroTitle)||txt(base.heroTitle));
  /* Cleared hero text ('') stays cleared, as on the storefront —
     || base.heroText invented the default line in the preview. */
- const rawText=heroSec?.text||(c.heroText??base.heroText);
- const rawBtn=String(heroSec?.settings?.buttonText||'').trim();
+ const rawText=txt(heroSec?.text)||txt(c.heroText??base.heroText);
+ const rawBtn=txt(heroSec?.settings?.buttonText).trim();
  const heroCta=!rawBtn||rawBtn==='Shop now'?'Abhi shopping karein':rawBtn;
  const t={...base,
   heroTitle:!rawTitle||rawTitle==='Welcome'||rawTitle==='Welcome to our store'
@@ -71,10 +79,12 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme,sections}:any){
    ||rawText==='Quality products, honest prices, fast delivery.'
    ?'Achhi cheezein, sahi qeematein, tez delivery.':rawText,
   ...(customHero?{heroImage:customHero}:{}),
-  announcement:c.announcement??base.announcement,
+  announcement:(typeof c.announcement==='string'||Array.isArray(c.announcement))?c.announcement:base.announcement,
   announcementOn:c.announcementOn??base.announcementOn};
  /* Sample prices in the seller's currency, not always Rs. */
- const cur=currencySymbol(c.currency||liveTheme?.currency||'Rs');
+ /* currency:{...} printed "[object Object] 1,499" sample prices. */
+ const cur=currencySymbol(typeof c.currency==='string'&&c.currency?c.currency
+  :typeof liveTheme?.currency==='string'&&liveTheme.currency?liveTheme.currency:'Rs');
  const dark=t.headerStyle==='dark',centered=t.headerStyle==='centered';
  /* Preview CTA text was always white: on Bold yellow / Pulse lime /
     Luxe gold accents "Shop now" was near-invisible, so those themes
@@ -92,24 +102,35 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme,sections}:any){
     English — neither is what the store shows. */
  const annRaw=Array.isArray(t.announcement)
   ?t.announcement.filter((x:any)=>typeof x==='string').join(' | ')
-  :String(t.announcement||'');
+  :typeof t.announcement==='string'?t.announcement:'';
  const annFirst=annRaw.split(/[|\n]/).map((s:string)=>s.trim()).filter(Boolean)[0]||'';
  const annMsg=annFirst==='Free delivery on orders over Rs 5,000'
   ?'Rs 5,000 se baray order par delivery muft':annFirst;
- const radius=Number.isFinite(Number(t.radius))?Math.min(Math.max(Number(t.radius),0),34):14;
+ const radius=typeof t.radius==='boolean'||t.radius==null||!Number.isFinite(Number(t.radius))?14:Math.min(Math.max(Number(t.radius),0),34);
+ /* Object colours/font reached styles raw (owner preview already
+    sanitizes; seller preview did not — next47 corrupt probe). */
+ const hex=(v:any,fb:string)=>/^#[0-9a-fA-F]{6}$/.test(String(v||''))?v:fb;
+ t.background=hex(t.background,'#ffffff');t.text=hex(t.text,'#111111');
+ t.primary=hex(t.primary,'#111827');t.accent=hex(t.accent,'#0058a3');
+ if(typeof t.font!=='string'||!t.font)t.font='Inter, system-ui, sans-serif';
+ if(typeof t.announcementBg!=='string')t.announcementBg=undefined;
+ if(typeof t.announcementFg!=='string')t.announcementFg=undefined;
  const headBg=dark?t.primary:t.background,headFg=dark?'#fff':t.text;
- const key=preset?.custom?'custom':(preset?.key||'minimal');
+ /* Draft preset " Bold " previewed as Minimal (key never matched
+    a sample/chip set) — trim/case-normalise like the Live key. */
+ const key=preset?.custom?'custom':(typeof preset?.key==='string'&&preset.key.trim()?preset.key.trim().toLowerCase():'minimal');
  const chips:Record<string,string[]>={minimal:['New','Women','Men'],bold:['Drops','Shoes','Sale'],
   elegant:['Bags','Perfume','Gifts'],fresh:['Fruit','Veg','Bakery'],luxe:['Perfume','Watches','Leather'],
   rose:['Skincare','Makeup','Bath'],zero:['Audio','Wearables','Gaming'],
   market:['Deals','Phones','Home','Grocery'],studio:['Living','Bedroom','Lighting']};
  return <div className={styles.layout} data-preset={key} role="img"
-  aria-label={`${preset?.name||'Theme'} layout preview — header, hero and product grid`}
+  aria-label={`${txt(preset?.name,'Theme')} layout preview — header, hero and product grid`}
   style={{background:t.background,color:t.text,fontFamily:t.font}}>
-  {t.announcementOn!==false&&annMsg&&<div className={styles.layoutAnn} style={{background:t.announcementBg||t.primary,color:t.announcementFg||'#fff'}}>{annMsg}</div>}
+  {/* announcementOn:"FALSE" still showed the bar (next49 probe). */}
+  {!(t.announcementOn===false||t.announcementOn===0||(typeof t.announcementOn==='string'&&['false','0'].includes(t.announcementOn.trim().toLowerCase())))&&annMsg&&<div className={styles.layoutAnn} style={{background:t.announcementBg||t.primary,color:t.announcementFg||'#fff'}}>{annMsg}</div>}
   <div className={styles.layoutHead} style={{background:headBg,color:headFg,
    justifyContent:centered?'center':'space-between',textAlign:centered?'center':'left'}}>
-   <b>{storeName||'Your store'}</b>
+   <b>{txt(storeName,'Your store')||'Your store'}</b>
    {key==='market'&&<span className={styles.layoutSearch}>Search products…</span>}
    {!centered&&<span className={styles.layoutNav}>Home&nbsp;&nbsp;Shop&nbsp;&nbsp;Blog&nbsp;&nbsp;Track&nbsp;&nbsp;Account&nbsp;&nbsp;Cart</span>}
   </div>
@@ -126,7 +147,7 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme,sections}:any){
     {t.heroText?<span>{t.heroText}</span>:null}
     <span className={styles.layoutCta} style={{background:t.accent,color:ctaFg,borderRadius:radius}}>{heroCta}</span>
    </div>
-   <img src={t.heroImage||themeImage(preset?.key).src} alt="" loading="lazy"
+   <img src={txt(t.heroImage)||themeImage(preset?.key).src} alt="" loading="lazy"
     style={{borderRadius:radius}}/>
   </div>
   {key!=='studio'&&<div className={styles.layoutChips}>{(chips[key]||chips.minimal).map(c=><span key={c}>{c}</span>)}</div>}
@@ -144,6 +165,9 @@ function LayoutPreview({preset,liveTheme,storeName,contentTheme,sections}:any){
 }
 function LayoutThumb({preset,liveTheme}:any){
  const t={...defaultTheme,...(preset?.custom?liveTheme:preset?.theme)};
+ const hex=(v:any,fb:string)=>/^#[0-9a-fA-F]{6}$/.test(String(v||''))?v:fb;
+ t.background=hex(t.background,'#ffffff');t.primary=hex(t.primary,'#111827');
+ t.accent=hex(t.accent,'#0058a3');
  return <span className={styles.thumb} data-preset={preset?.custom?'custom':(preset?.key||'minimal')} aria-hidden="true" style={{background:t.background}}>
   <span style={{background:t.headerStyle==='dark'?t.primary:t.accent}}/>
   <span style={{background:`linear-gradient(90deg,${t.accent}66 55%,${t.primary}33 55%)`}}/>
@@ -156,11 +180,15 @@ function LayoutThumb({preset,liveTheme}:any){
    rows and every aria-label; same-minute same-name drafts had
    identical labels (minute precision). Visible stays minute-short;
    aria carries seconds; unknown dates say so. */
-const fmtSaved=(v:any)=>{const d=new Date(v||'');
- return isNaN(d.getTime())?'date unknown'
+/* updatedAt:true rendered "Saved Jan 1, 1970" (next47 probe). */
+const savedDate=(v:any)=>{if(v==null||v===''||typeof v==='boolean'||typeof v==='object')return null;
+ const d=new Date(v);return isNaN(d.getTime())||d.getUTCFullYear()<2000
+  ||d.getTime()>Date.now()+366*86400_000?null:d;}; /* 9999 draft/backup dates printed as fact (next49) */
+const fmtSaved=(v:any)=>{const d=savedDate(v);
+ return !d?'date unknown'
   :d.toLocaleString([],{dateStyle:'medium',timeStyle:'short'});};
-const fmtSavedAria=(v:any)=>{const d=new Date(v||'');
- return isNaN(d.getTime())?'date unknown'
+const fmtSavedAria=(v:any)=>{const d=savedDate(v);
+ return !d?'date unknown'
   :d.toLocaleString([],{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});};
 
 export function ThemesHome(props:Props){
@@ -172,18 +200,54 @@ export function ThemesHome(props:Props){
  const confirmOnce=async(opts:any)=>{if(confirmingRef.current)return false;
   confirmingRef.current=true;
   try{return await confirmDialog(opts)}finally{confirmingRef.current=false}};
- const canManage=props.canManage!==false;
- const presets=Array.isArray(props.presets)&&props.presets.length?props.presets:THEME_PRESETS;
+ /* canManage "false" (string) is truthy: view-only staff saw
+    Import/Make Live/Delete (next45 probe). Only true manages;
+    omitted keeps the old manage default. */
+ /* " TRUE "/1/'1' read as view-only though managing was granted
+    (next50 probe: Customize/Make Live vanished). */
+ const canManage=(props as any).canManage==null?true
+  :(props as any).canManage===true||(props as any).canManage===1
+  ||(typeof (props as any).canManage==='string'
+   &&['true','1'].includes((props as any).canManage.trim().toLowerCase()));
+ /* A null preset entry crashed the whole page on p.key (next43
+    probe, ERROR 500) — drop non-object entries, keep real ones. */
+ /* Duplicate preset keys rendered TWO "Live now" rows for one
+    live theme (next45 probe) — first entry per key wins. */
+ const seenKeys=new Set<string>();
+ /* A second preset keyed "Studio" (case variant) rendered TWO
+    Studio rows, the copy offering Make Live on the already-Live
+    theme (next49 probe) — dedupe trimmed/lowercased, keep the
+    first entry's exact key. */
+ const cleanPresets=(Array.isArray(props.presets)?props.presets:[])
+  .filter((p:any)=>p&&typeof p==='object'&&typeof p.key==='string'&&p.key.trim()
+   &&!seenKeys.has(p.key.trim().toLowerCase())&&!!seenKeys.add(p.key.trim().toLowerCase()))
+  .map((p:any)=>({...p,key:p.key.trim(),name:txt(p.name).trim()?txt(p.name):p.key.trim(),desc:txt(p.desc)}));
+ const presets=cleanPresets.length?cleanPresets:THEME_PRESETS;
  /* A list arriving as a non-array crashed the page on .find/.map
     (drafts {} = ERROR 500, next42 probe). Normalise every list. */
- const arrOf=(v:any)=>Array.isArray(v)?v:[];
+ /* Null draft/backup entries crashed on d.id/snap.id the same way. */
+ /* Duplicate draft/backup ids rendered two rows acting on one
+    draft (next47 probe) — first per id wins, like presets. */
+ const arrOf=(v:any)=>{const seen=new Set<string>();
+  /* Ids normalised to text: a draft selected as id 5 vanished from
+     preview when a refresh returned the same draft as id "5". */
+  return Array.isArray(v)?v.filter((x:any)=>x&&typeof x==='object'
+   &&(typeof x.id==='string'||typeof x.id==='number')&&String(x.id)
+   &&!seen.has(String(x.id))&&!!seen.add(String(x.id)))
+   .map((x:any)=>({...x,id:String(x.id)})):[];};
  const normLib=(l:any)=>l?{...l,drafts:arrOf(l.drafts),snapshots:arrOf(l.snapshots)}:l;
  const [view,setView]=useState<'list'|'editor'>('list');
  const [live,setLive]=useState<LiveDoc>({theme:props.initialTheme,
   sections:props.initialSections,header:props.initialHeader,footer:props.initialFooter});
  const [library,setLibrary]=useState<any>(normLib(props.initialLibrary)||null);
  const [editorKey,setEditorKey]=useState(0);
- const activeKey:string=live.theme?.preset||'';
+ /* preset:" Studio " (spaces/case from stored JSON) showed TWO
+    Studio rows — a custom "Live now" one plus the real Studio with
+    Make Live on the already-Live theme (next48 probe). Trim, and
+    match a known preset key case-insensitively; custom keys keep
+    their exact spelling. */
+ const rawPreset=typeof live.theme?.preset==='string'?live.theme.preset.trim():'';
+ const activeKey:string=presets.find((p:any)=>p.key.toLowerCase()===rawPreset.toLowerCase())?.key||rawPreset;
  const [selected,setSelected]=useState<string>(activeKey||presets[0]?.key||'');
  const [drafts,setDrafts]=useState<any[]>(arrOf(props.initialLibrary?.drafts));
  const [busy,setBusy]=useState('');const [pw,setPw]=useState('');const [showPw,setShowPw]=useState(false);
@@ -224,7 +288,7 @@ export function ThemesHome(props:Props){
  /* Active theme may be custom/imported or owner-disabled, so it is not in
     the picker list: still show it (first) with its Customize button. */
  const activeEntry=activeKey&&!presets.some((p:any)=>p.key===activeKey)
-  ?{key:activeKey,name:String(live.theme?.themeName||'').trim()?live.theme.themeName:'Current theme',
+  ?{key:activeKey,name:txt(live.theme?.themeName).trim()?txt(live.theme.themeName):'Current theme',
     desc:'Live — shoppers see this',theme:live.theme,custom:true}:null;
  /* Live first at every width — the seller's current theme must not sit
     last (Studio) below the fold; the rest keep picker order. */
@@ -239,19 +303,25 @@ export function ThemesHome(props:Props){
     still had identical visible rows + aria-labels (seconds were
     the last distinguisher). Fallback name + copy number only
     when name AND timestamp collide. */
- const nameOf=(n:any,fb:string)=>String(n||'').trim()?String(n):fb;
+ const nameOf=(n:any,fb:string)=>txt(n).trim()?txt(n):fb;
  const draftName=(d:any)=>nameOf(d?.name,'Untitled draft');
  const copyTag=(list:any[],item:any,dateOf:(x:any)=>any)=>{
   const same=list.filter((x:any)=>nameOf(x.name,'')===nameOf(item.name,'')
    &&String(dateOf(x)||'')===String(dateOf(item)||''));
-  return same.length>1?`, copy ${same.findIndex((x:any)=>x.id===item.id)+1}`:'';};
+  /* Duplicate ids both read "copy 1" (findIndex by id) — index
+     by identity so same-name/same-second rows stay distinct. */
+  return same.length>1?`, copy ${same.indexOf(item)+1}`:'';};
  const draftTag=(d:any)=>copyTag(drafts,d,(x:any)=>x.updatedAt||x.createdAt);
  const backupTag=(snap:any)=>copyTag(library?.snapshots||[],snap,(x:any)=>x.createdAt);
 
  async function refreshLibrary(){
-  const lib=await fetch(`/api/dashboard/${props.slug}/themes`)
+  const lib=await fetch(`/api/dashboard/${encodeURIComponent(props.slug)}/themes`)
    .then(x=>x.ok?x.json():null).catch(()=>null);
-  if(lib){const n=normLib(lib);setLibrary(n);setDrafts(n.drafts);}
+  /* 200 {ok:false} wiped Drafts/Backups silently and counted as a
+     good refresh, so refreshOrWarn never warned (next47 probe). */
+  if(!lib||typeof lib!=='object'||Array.isArray(lib)||lib.ok===false
+   ||!Array.isArray(lib.drafts))return null;
+  const n=normLib(lib);setLibrary(n);setDrafts(n.drafts);
   return lib;
  }
  /* A failed refresh after a successful Make Live/Delete/Restore/
@@ -265,18 +335,28 @@ export function ThemesHome(props:Props){
    setErr(m);toast.warning(m);}
   return lib;
  }
- function applyLive(payload:any){
-  if(!payload?.theme)return;
-  setLive({theme:payload.theme,sections:payload.sections||live.sections,
-   header:payload.header||live.header,footer:payload.footer||live.footer});
-  setSelected(payload.theme.preset||'custom');setSelDraftId('');
+ function applyLive(payload:any):boolean{
+  /* Publish answered payload.theme:"corrupt" — Customize vanished
+     (0 buttons) under a success toast (next47 probe). Only a real
+     theme object with a preset may replace the Live document. */
+  const thRaw=payload?.theme;
+  if(!thRaw||typeof thRaw!=='object'||Array.isArray(thRaw)
+   ||typeof thRaw.preset!=='string'||!thRaw.preset.trim())return false;
+  const presetKey=presets.find((p:any)=>p.key.toLowerCase()===thRaw.preset.trim().toLowerCase())?.key
+   ||thRaw.preset.trim();
+  const th={...thRaw,preset:presetKey};
+  setLive({theme:th,sections:Array.isArray(payload.sections)?payload.sections:live.sections,
+   header:payload.header&&typeof payload.header==='object'&&!Array.isArray(payload.header)?payload.header:live.header,
+   footer:payload.footer&&typeof payload.footer==='object'&&!Array.isArray(payload.footer)?payload.footer:live.footer});
+  setSelected(presetKey);setSelDraftId('');
+  return true;
  }
  async function publishDraftId(id:string){
-  const r=await fetch(`/api/dashboard/${props.slug}/themes/${id}/publish`,
+  const r=await fetch(`/api/dashboard/${encodeURIComponent(props.slug)}/themes/${id}/publish`,
    {method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({password:pw})});
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(d.error||'Make Live failed.');
+  if(failed(r,d))throw new Error(errOf(d,'Make Live failed.'));
   setPw('');setShowPw(false);return d;
  }
  async function activatePreset(p:any){
@@ -330,24 +410,30 @@ export function ThemesHome(props:Props){
     &&JSON.stringify(d.payload?.footer||{})===JSON.stringify(live.footer||{}));
    let draftId:string;
    if(orphan){
-    const pr=await fetch(`/api/dashboard/${props.slug}/themes/${orphan.id}`,
+    const pr=await fetch(`/api/dashboard/${encodeURIComponent(props.slug)}/themes/${orphan.id}`,
      {method:'PATCH',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({payload,baseVersion:orphan.version})});
     const pd=await pr.json().catch(()=>({}));
-    if(!pr.ok)throw new Error(pd.error||'Make Live failed.');
+    if(failed(pr,pd))throw new Error(errOf(pd,'Make Live failed.'));
     draftId=orphan.id;
    }else{
-    const r=await fetch(`/api/dashboard/${props.slug}/themes`,{method:'POST',
+    const r=await fetch(`/api/dashboard/${encodeURIComponent(props.slug)}/themes`,{method:'POST',
      headers:{'Content-Type':'application/json'},
      body:JSON.stringify({name:p.name,payload})});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(d.error||'Make Live failed.');
-    draftId=d.theme.id;
+    if(failed(r,d))throw new Error(errOf(d,'Make Live failed.'));
+    /* 200 {} crashed on d.theme.id — "Cannot read properties of
+       undefined" was the seller-facing error (next46 probe). */
+    if(!(typeof d.theme?.id==='string'||typeof d.theme?.id==='number')||!String(d.theme.id))
+     throw new Error('Make Live could not be confirmed — your Live theme is unchanged. Try again.');
+    draftId=String(d.theme.id);
    }
    const pub=await publishDraftId(draftId);
-   applyLive(pub.theme?.payload||payload);
+   const applied=applyLive(pub.theme?.payload||payload);
    await refreshOrWarn(); // previous live is now a draft in the list
-   toast.success(`${p.name} is now Live — shoppers see it.`);
+   if(!applied){const m=`${p.name} was made Live, but this page could not confirm it — reload before customizing.`;
+    setErr(m);toast.warning(m);}
+   else toast.success(`${p.name} is now Live — shoppers see it.`);
    focusCustomize();
    router.refresh();
   }catch(e:any){await refreshLibrary();
@@ -364,11 +450,11 @@ export function ThemesHome(props:Props){
    confirmLabel:'Delete draft',danger:true}))return;
   setBusy('delete-'+d.id);setErr('');
   try{
-   const r=await fetch(`/api/dashboard/${props.slug}/themes/${d.id}`,
+   const r=await fetch(`/api/dashboard/${encodeURIComponent(props.slug)}/themes/${d.id}`,
     {method:'DELETE',headers:{'Content-Type':'application/json'},
      body:JSON.stringify({password:pw})});
    const data=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(data.error||'Could not delete that draft.');
+   if(failed(r,data))throw new Error(errOf(data,'Could not delete that draft.'));
    setPw('');setShowPw(false);await refreshOrWarn();
    /* Deleting the draft being previewed silently swapped the main
       pane to whatever preset was selected before it — land on Live. */
@@ -389,9 +475,11 @@ export function ThemesHome(props:Props){
   setBusy(d.id);setErr('');
   try{
    const pub=await publishDraftId(d.id);
-   applyLive(pub.theme?.payload||d.payload);
+   const applied=applyLive(pub.theme?.payload||d.payload);
    await refreshOrWarn();
-   toast.success(`“${draftName(d)}” is now Live — shoppers see it.`);
+   if(!applied){const m=`“${draftName(d)}” was made Live, but this page could not confirm it — reload before customizing.`;
+    setErr(m);toast.warning(m);}
+   else toast.success(`“${draftName(d)}” is now Live — shoppers see it.`);
    focusCustomize();
    router.refresh();
   }catch(e:any){setErr(e?.message||'Make Live failed.');toast.error(e?.message||'Make Live failed.')}
@@ -405,11 +493,13 @@ export function ThemesHome(props:Props){
   previewingRef.current=true;
   setBusy('preview-'+d.id);setErr('');
   try{
-   const r=await fetch(`/api/dashboard/${props.slug}/themes/${d.id}/preview-link`,{method:'POST'});
+   const r=await fetch(`/api/dashboard/${encodeURIComponent(props.slug)}/themes/${d.id}/preview-link`,{method:'POST'});
    const data=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(data.error||'Preview link failed.');
-   /* Ok with no url copied "…undefined" and claimed success. */
-   if(!data.url)throw new Error('Preview link failed — no link came back. Try again.');
+   if(failed(r,data))throw new Error(errOf(data,'Preview link failed.'));
+   /* Ok with no url copied "…undefined"; url:{...} copied
+      "…[object Object]" and claimed success (next46 probe). */
+   if(typeof data.url!=='string'||!/^\/(?![\/\\])/.test(data.url))
+    throw new Error('Preview link failed — no link came back. Try again.');
    const url=window.location.origin+data.url;
    try{await navigator.clipboard.writeText(url);
     toast.success('Preview link copied — anyone with it can view this draft for 7 days. Shoppers still see the Live theme.');}
@@ -428,9 +518,15 @@ export function ThemesHome(props:Props){
    confirmLabel:'Restore as draft'}))return;
   setBusy('restore-'+snap.id);setErr('');
   try{
-   const r=await fetch(`/api/dashboard/${props.slug}/themes/snapshots/${snap.id}/restore`,{method:'POST'});
+   const r=await fetch(`/api/dashboard/${encodeURIComponent(props.slug)}/themes/snapshots/${snap.id}/restore`,{method:'POST'});
    const data=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(data.error||'Restore failed.');
+   if(failed(r,data))throw new Error(errOf(data,'Restore failed.'));
+   /* 200 {ok:true} with no restored draft read "Backup restored"
+      over an unchanged list (next49 probe; editor restore got
+      this guard in next48, Themes home did not). */
+   if(!data.theme||typeof data.theme!=='object'||Array.isArray(data.theme)
+    ||!(typeof data.theme.id==='string'||typeof data.theme.id==='number')||!String(data.theme.id))
+    throw new Error('Restore could not be confirmed — check Drafts below before restoring again. Your Live theme is unchanged.');
    await refreshOrWarn();
    toast.success('Backup restored as a draft — preview it, then Make Live. Live theme unchanged.');
    setTimeout(()=>document.getElementById('themes-drafts')
@@ -447,9 +543,14 @@ export function ThemesHome(props:Props){
   setBusy('import');setErr('');
   try{
    const fd=new FormData();fd.append('file',file);
-   const r=await fetch(`/api/dashboard/${props.slug}/theme-import`,{method:'POST',body:fd});
+   const r=await fetch(`/api/dashboard/${encodeURIComponent(props.slug)}/theme-import`,{method:'POST',body:fd});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(d.error||'Import failed.');
+   if(failed(r,d))throw new Error(errOf(d,'Import failed.'));
+   /* 200 {ok:true} with no imported theme read "Theme imported"
+      though no draft arrived (next49 probe). */
+   if(!(typeof d.themeName==='string'&&d.themeName.trim())
+    &&!(d.storviaTheme&&typeof d.storviaTheme==='object'))
+    throw new Error('Import could not be confirmed — check Drafts below before importing again. Your Live theme is unchanged.');
    toast.success('Theme imported as a draft — shoppers still see the Live theme. Preview it, then Make Live.');
    await refreshOrWarn();
    /* The new draft lands below 9 themes, off-screen: take the seller
@@ -558,7 +659,7 @@ export function ThemesHome(props:Props){
       {actions(p)}
      </div>})}
     {drafts.length>0&&<><div id="themes-drafts" className={styles.group+' '+styles.groupDraft}>Drafts — shoppers do not see these</div>
-     {drafts.map((d:any)=><div key={d.id} className={styles.item+' '+styles.draftItem+(selDraft?.id===d.id?' '+styles.sel:'')}>
+     {drafts.map((d:any,di:number)=><div key={String(d.id)+'-'+di} className={styles.item+' '+styles.draftItem+(selDraft?.id===d.id?' '+styles.sel:'')}>
       <button type="button" className={styles.itemMain} aria-pressed={selDraft?.id===d.id}
        aria-label={`Preview draft ${draftName(d)}, saved ${fmtSavedAria(d.updatedAt||d.createdAt)}${draftTag(d)}`}
        title="Preview this draft here — shoppers still see the Live theme"
@@ -580,7 +681,7 @@ export function ThemesHome(props:Props){
       </span>}
      </div>)}</>}
     {(library?.snapshots?.length>0)&&<><div className={styles.group+' '+styles.groupBackup}>Backups — saved before each change</div>
-     {library.snapshots.map((snap:any)=><div key={snap.id} className={styles.item+' '+styles.draftItem+' '+styles.backupItem}>
+     {library.snapshots.map((snap:any,si:number)=><div key={String(snap.id)+'-'+si} className={styles.item+' '+styles.draftItem+' '+styles.backupItem}>
       <span className={styles.itemMain}><span className={styles.draftIcon}>↺</span>
        <span className={styles.itemText}><b>{nameOf(snap.name,'Backup')}</b>
         <span className={styles.desc}>Backup · {fmtSaved(snap.createdAt)}{backupTag(snap)} · restore as draft to preview it</span></span></span>

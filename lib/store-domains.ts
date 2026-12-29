@@ -68,7 +68,15 @@ export function slugHistoryOf(settingsJson:string|null|undefined):{slug:string;a
   return h.filter((x:any)=>x&&typeof x.slug==='string'&&typeof x.at==='string')
     .map((x:any)=>({slug:x.slug,at:x.at})).slice(-10);
 }
-export async function slugReservedByOther(slug:string,exceptStoreId?:string,exceptOwnerEmail?:string,client:any=prisma):Promise<boolean>{
+export async function slugReservedByOther(slug:string,exceptStoreId?:string,exceptOwnerEmail?:string,client:any=prisma,deadlineAt?:number):Promise<boolean>{
+ // batch65 scan deadline: both cursor loops were unbounded and this
+ // runs UNDER the slug-claim lock (create/rename), so scan length was
+ // lock-hold length until the tx timeout killed the write. Default
+ // 15s; locked callers pass their lock budget. Past it, throw —
+ // never answer 'free' on a partial scan (squatting window).
+ const scanDeadline=deadlineAt??Date.now()+15_000;
+ const checkDeadline=()=>{if(Date.now()>scanDeadline)
+  throw Object.assign(new Error('slug reservation scan deadline exceeded'),{code:'SCAN_DEADLINE'});}
   // Cursor-paginated, early exit: the old take:100 bound let >100
   // settings blobs containing the same slug string (or >100 delete
   // markers containing it as a substring) push the real reservation
@@ -77,6 +85,7 @@ export async function slugReservedByOther(slug:string,exceptStoreId?:string,exce
   const now=Date.now();
   let after='';
   for(;;){
+    checkDeadline();
     const stores=await client.store.findMany({
       // Contains the slug value itself (not the exact JSON spelling):
       // a legacy spaced-JSON blob ('"slug": "x"') missed the exact
@@ -103,6 +112,7 @@ export async function slugReservedByOther(slug:string,exceptStoreId?:string,exce
   const mine=(exceptOwnerEmail||'').toLowerCase();
   let afterMarker='';
   for(;;){
+    checkDeadline();
     const markers=await client.activityLog.findMany({
       where:{action:{in:['store.deleted','store.slug-reserved']},detail:{contains:slug},
         createdAt:{gte:new Date(now-SLUG_RESERVATION_MS)},
@@ -150,8 +160,12 @@ export async function slugAvailability(raw:string,exceptStoreId?:string,exceptOw
     if(!validateSlug(cand).ok||suggestions.includes(cand))continue;
     if(!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}}))&&!(await slugReservedByOther(cand,exceptStoreId,exceptOwnerEmail)))suggestions.push(cand);
   }
-  const reserved=!taken||taken.id===exceptStoreId;
-  return{available:false,reserved,slug:v.slug,error:reserved?`"${v.slug}" is reserved for its previous store for 30 days. Pick another address.`:`"${v.slug}" is already taken.`,suggestions};
+  // Oracle hygiene (batch65): taken vs reserved-for-previous-store
+  // distinguished a live store from a renamed/deleted one (and its
+  // 30-day window) to any logged-in enumerator. One answer for both;
+  // availability itself is the signup/rename UX contract (auth +
+  // rate-limited), the previous-owner distinction is not.
+  return{available:false,reserved:true,slug:v.slug,error:`"${v.slug}" is already taken or reserved. Pick another address.`,suggestions};
 }
 export const storeUrl=(slug:string)=>`/s/${slug}`;
 /** <slug>.<platform> is advertised ONLY when wildcard DNS + wildcard cert
@@ -263,6 +277,10 @@ export async function withDomainClaimLock<T>(fn:(tx:any)=>Promise<T>,timeoutMs=2
  },{maxWait:15_000,timeout:timeoutMs});
 }
 export async function domainClaimedByOther(domain:string,exceptStoreId:string,client:any=prisma,deadlineAt?:number){
+ // batch65: default budget too — locked callers that passed none
+ // (set-domain, saveDomainIfStillClaimed) scanned unbounded under
+ // the global domain-claim lock. Explicit caller budget wins.
+ deadlineAt=deadlineAt??Date.now()+15_000;
  const hosts=new Set(domainHosts(domain));
  // Cursor-paginated with early exit, narrowed by host value: the old
  // scan loaded EVERY store's settings blob on each claim/verify/
@@ -279,7 +297,7 @@ export async function domainClaimedByOther(domain:string,exceptStoreId:string,cl
   // scan; unbounded pages held it until the tx timeout killed the
   // detach mid-flight. Past the caller's budget, fail retryable
   // (never answer 'unclaimed' on a partial scan).
-  if(deadlineAt&&Date.now()>deadlineAt)
+  if(Date.now()>deadlineAt)
    throw Object.assign(new Error('domain claim scan deadline exceeded'),{code:'SCAN_DEADLINE'});
   const stores=await client.store.findMany({
    // Narrow on the key name: domainOf only reads customDomain, so
@@ -317,7 +335,9 @@ export async function slugForHost(host:string):Promise<string|null>{
  // serving) or hide a second verified row (ambiguity check defeated).
  const slugs=new Set<string>();
  let after='';
+ const scanDeadline=Date.now()+10_000; // batch65: public-host scan bound; throw = caller 503, never wrong-tenant guess
  for(;;){
+  if(Date.now()>scanDeadline)throw Object.assign(new Error('host resolve scan deadline exceeded'),{code:'SCAN_DEADLINE'});
   const stores=await prisma.store.findMany({
    where:{OR:candidates.map(c=>({settings:{contains:c,mode:'insensitive'}})),
     ...(after?{id:{gt:after}}:{})},

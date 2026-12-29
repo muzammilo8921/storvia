@@ -10,7 +10,13 @@ import {notificationsFromSettings} from '@/lib/notifications-settings';
 import {storeLanguageSettings} from '@/lib/i18n';
 import {jsonRoute} from '@/lib/api-error';
 import {updateStoreSettingsCas,presentPatch} from '@/lib/store-settings-cas';
+import {parseStrictNumber,isOnValue,isOffValue} from '@/lib/validation';
 
+// Wrong-type booleans on SAVE: codEnabled:"false" persisted COD ON
+// (!!patch), orderConfirmation:"false" persisted mail ON, corrupt
+// cod money zeroed (free COD, bounds lifted) — the read paths fail
+// closed on corrupt rows, but this writer manufactured them.
+const boolOrNull=(v:any)=>isOnValue(v)?true:isOffValue(v)?false:null;
 async function ctx(slug:string){
   const c=await requireStore(slug);
   if(!c)return{error:NextResponse.json({error:'Not allowed'},{status:403})};
@@ -47,17 +53,23 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
       const patch=presentPatch(body.payments,
         ['codEnabled','codFee','codMinOrder','codMaxOrder','codInstructions',
          'bankTransferEnabled','bankDetails']);
-      const num=(v:any)=>Math.max(0,Number(v)||0);
-      if('codFee' in patch)patch.codFee=num(patch.codFee);
-      if('codMinOrder' in patch)patch.codMinOrder=num(patch.codMinOrder);
-      if('codMaxOrder' in patch)patch.codMaxOrder=num(patch.codMaxOrder);
-      if('codEnabled' in patch)patch.codEnabled=!!patch.codEnabled;
-      if('bankTransferEnabled' in patch)patch.bankTransferEnabled=!!patch.bankTransferEnabled;
+      for(const k of ['codFee','codMinOrder','codMaxOrder'])if(k in patch){
+        // Strict (next51): codFee:[] persisted free COD, codMaxOrder:[]
+        // unbounded — arrays passed the boolean/NaN writer guard.
+        const n=parseStrictNumber(patch[k]);
+        if(n===null||n<0)
+          return{error:'COD amounts must be numbers (0 or more).'};
+        patch[k]=Math.max(0,n);}
+      for(const k of ['codEnabled','bankTransferEnabled'])if(k in patch){
+        const b=boolOrNull(patch[k]);
+        if(b===null)return{error:'Payment toggles must be on or off.'};
+        patch[k]=b;}
       if('codInstructions' in patch)patch.codInstructions=String(patch.codInstructions||'').slice(0,1000);
       if('bankDetails' in patch)patch.bankDetails=String(patch.bankDetails||'').slice(0,2000);
       const merged={...stored,...patch};
-      if(Number(merged.codMinOrder)>0&&Number(merged.codMaxOrder)>0&&
-         Number(merged.codMinOrder)>Number(merged.codMaxOrder))
+      const codMin=parseStrictNumber(merged.codMinOrder)??0;
+      const codMax=parseStrictNumber(merged.codMaxOrder)??0;
+      if(codMin>0&&codMax>0&&codMin>codMax)
         return{error:'COD minimum order cannot be higher than the COD maximum order.'};
       Object.assign(settings,patch);
     }else if(body.section==='notifications'){
@@ -68,11 +80,14 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
       const sellerEmail=String(merged.sellerEmail||'').trim().slice(0,200).toLowerCase();
       if(sellerEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sellerEmail))
         return{error:'Enter a valid email.'};
-      if(merged.newOrderSeller===true&&!sellerEmail)
+      if(boolOrNull(merged.newOrderSeller)===true&&!sellerEmail)
         return{error:'Add the email for new-order alerts.'};
+      const oc=merged.orderConfirmation===undefined?true:boolOrNull(merged.orderConfirmation);
+      const nos=merged.newOrderSeller===undefined?false:boolOrNull(merged.newOrderSeller);
+      if(oc===null||nos===null)return{error:'Notification toggles must be on or off.'};
       settings.notifications={
-        orderConfirmation:merged.orderConfirmation!==false,
-        newOrderSeller:merged.newOrderSeller===true,sellerEmail};
+        orderConfirmation:oc,
+        newOrderSeller:nos,sellerEmail};
     }else if(body.section==='languages'){
       // Allowlisted: only en/ur, at least one, default must be published.
       // Presence: omitted languages/defaultLanguage keep the stored pair.

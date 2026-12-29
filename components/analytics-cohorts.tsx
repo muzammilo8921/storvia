@@ -30,9 +30,44 @@ const cohortStyles=`
  .sv-cohort-table th,.sv-cohort-table td{padding:4px 1px!important}
 }`;
 
-export function CohortHeatmap({report,actorLabel,currency='Rs',basePath,csvPath}:
+export function CohortHeatmap({report:rawReport,actorLabel:rawActor,currency='Rs',basePath,csvPath}:
  {report:CohortReport;actorLabel:string;currency?:string;basePath:string;csvPath:string}){
- const s=report.summary,cur=report.currency||currency,m=(n:number)=>money(n,cur);
+ // dec29-next53: corrupt/legacy report rows (null row, NaN retention,
+ // object label/revenue) crashed the whole analytics panel. Normalise
+ // to finite numbers / text / arrays; unknown retention reads as blank.
+ const num=(v:any)=>typeof v==='number'&&Number.isFinite(v)?v:0;
+ const pctOrNull=(v:any)=>typeof v==='number'&&Number.isFinite(v)?Math.min(100,Math.max(0,v)):null;
+ const actorLabel=typeof rawActor==='string'&&rawActor?rawActor:'Customers';
+ const report:CohortReport={
+  ...rawReport,
+  months:[6,12,18,24].includes(rawReport?.months)?rawReport.months:12,
+  timezone:typeof rawReport?.timezone==='string'?rawReport.timezone:'',
+  currency:typeof rawReport?.currency==='string'?rawReport.currency:currency,
+  byCurrency:(Array.isArray(rawReport?.byCurrency)?rawReport.byCurrency:[])
+   .filter((c:any)=>c&&typeof c.currency==='string')
+   .map((c:any)=>({currency:c.currency,revenue:num(c.revenue),orders:Math.max(0,Math.floor(num(c.orders))),aov:num(c.aov)})),
+  summary:{actors:Math.max(0,Math.floor(num(rawReport?.summary?.actors))),
+   cohorts:Math.max(0,Math.floor(num(rawReport?.summary?.cohorts))),
+   avgRetention:{m1:pctOrNull(rawReport?.summary?.avgRetention?.m1),
+    m3:pctOrNull(rawReport?.summary?.avgRetention?.m3)},
+   repeatRate:pctOrNull(rawReport?.summary?.repeatRate)??0,
+   totalRevenue:num(rawReport?.summary?.totalRevenue),
+   avgLtv:num(rawReport?.summary?.avgLtv)},
+  rows:(Array.isArray(rawReport?.rows)?rawReport.rows:[])
+   .filter((r:any)=>r&&typeof r==='object')
+   .map((r:any,i:number)=>({cohort:typeof r.cohort==='string'?r.cohort:String(i),
+    label:typeof r.label==='string'&&r.label?r.label:'—',
+    size:Math.max(0,Math.floor(num(r.size))),ltv:num(r.ltv),
+    totalRevenue:num(r.totalRevenue),repeatRate:pctOrNull(r.repeatRate)??0,
+    cells:(Array.isArray(r.cells)?r.cells:[])
+     .filter((c:any)=>c&&typeof c==='object')
+     .map((c:any,off:number)=>({offset:Math.max(0,Math.floor(num(c.offset))||off),
+      retention:pctOrNull(c.retention),
+      active:Math.max(0,Math.floor(num(c.active))),
+      orders:Math.max(0,Math.floor(num(c.orders))),
+      revenue:num(c.revenue),cumulativeLtv:num(c.cumulativeLtv)}))})),
+ };
+ const s=report.summary,cur=report.currency||currency,m=(n:number)=>money(num(n),cur);
  const otherCurrencies=(report.byCurrency||[]).filter(c=>c.currency!==cur);
  const pct=(v:number|null)=>v===null?'—':`${v.toFixed(1)}%`;
  const kpis:[string,string][]=[

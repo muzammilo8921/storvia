@@ -40,7 +40,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const product=await prisma.product.findFirst({where:{id:p.data.productId,storeId:ctx.store.id},
   select:{id:true,stock:true,variants:{select:{stock:true,trackStock:true,backorder:true,active:true}}}});
  if(!product)return NextResponse.json({error:'Product not found in this store.'},{status:404});
- const buyable=product.variants.length?product.variants.some((v:any)=>v.active!==false&&(v.trackStock===false||v.stock>0||String(v.backorder||'').startsWith('allow'))):product.stock>0;
+ const buyable=product.variants.length?product.variants.some((v:any)=>v.active!==false&&(v.trackStock===false||v.stock>0||(v.backorder==='allow'||v.backorder==='allow_notify'))):product.stock>0;
  if(!buyable)return NextResponse.json({error:'Product is still out of stock.'},{status:409});
  const sent=await notifyBackInStock(product.id);
  await logActivity(ctx.user.email,'back-in-stock.send',`${slug} product=${product.id} sent=${sent}`,ctx.store.id);

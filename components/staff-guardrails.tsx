@@ -2,7 +2,7 @@
 // Seller human POV: sharing presets in plain words + one-tap ex-staff revoke.
 // Server still enforces owner>admin>staff; suspend/delete revoke API keys +
 // webhooks server-side. Invite links expire in 48 hours.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useConfirm } from '@/components/modal-drawer';
 
@@ -13,6 +13,7 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
   const confirm = useConfirm();
   const [busy, setBusy] = useState(''); // one row at a time: a second row's tap overwrote the first result
   const [result, setResult] = useState<{id:string;ok:boolean;text:string}|null>(null);
+  const acting = useRef(false); // lock from first tap: busy was set after the confirm, so two rows queued two dialogs and both ran
   const risky = rows; // suspended ex-staff must stay removable here too
   const expired = (r: Row) => r.status === 'expired'
     || (r.status === 'invited' && !!r.inviteExpiresAt && new Date(r.inviteExpiresAt).getTime() < Date.now());
@@ -21,9 +22,13 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
       method, headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || 'Failed');
+    if (!r.ok || d?.ok === false) throw new Error((typeof d?.error==='string'&&d.error) || (typeof d?.message==='string'&&d.message) || 'Failed');
   }
   async function suspend(r: Row) {
+    if (acting.current) return; acting.current = true;
+    try { await suspendInner(r); } finally { acting.current = false; }
+  }
+  async function suspendInner(r: Row) {
     if (!(await confirm({ title: `Suspend ${r.email} now?`,
       description: 'They lose dashboard access immediately, and their API keys and order updates stop. You can unsuspend later (they must sign in again).',
       confirmLabel: 'Suspend now', danger: true }))) return;
@@ -32,6 +37,10 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
     catch { setResult({id:r.id,ok:false,text:'Could not suspend — nothing changed. Try again.'}); } finally { setBusy(''); }
   }
   async function unsuspend(r: Row) {
+    if (acting.current) return; acting.current = true;
+    try { await unsuspendInner(r); } finally { acting.current = false; }
+  }
+  async function unsuspendInner(r: Row) {
     if (!(await confirm({ title: `Unsuspend ${r.email}?`,
       description: 'They get dashboard access back straight away and must sign in again. Their old API keys and order updates do not come back.',
       confirmLabel: 'Unsuspend', danger: false }))) return;
@@ -40,6 +49,10 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
     catch { setResult({id:r.id,ok:false,text:'Could not unsuspend — nothing changed. Try again.'}); } finally { setBusy(''); }
   }
   async function resend(r: Row) {
+    if (acting.current) return; acting.current = true;
+    try { await resendInner(r); } finally { acting.current = false; }
+  }
+  async function resendInner(r: Row) {
     if (!(await confirm({ title: `Send ${r.email} a fresh invite?`,
       description: 'A new invite link replaces the old one and expires in 48 hours.',
       confirmLabel: 'Send fresh invite', danger: false }))) return;
@@ -48,6 +61,10 @@ export function StaffGuardrails({ slug, rows, myRole }: { slug: string; rows: Ro
     catch { setResult({id:r.id,ok:false,text:'Could not resend the invite — nothing changed. Try again.'}); } finally { setBusy(''); }
   }
   async function revoke(r: Row) {
+    if (acting.current) return; acting.current = true;
+    try { await revokeInner(r); } finally { acting.current = false; }
+  }
+  async function revokeInner(r: Row) {
     if (!(await confirm({ title: `Remove ${r.email} forever?`,
       description: r.status === 'invited'
         ? 'This cancels their pending invite (invites expire in 48 hours anyway).'

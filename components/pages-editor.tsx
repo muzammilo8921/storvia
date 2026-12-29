@@ -31,6 +31,11 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
  const [seo,setSeo]=useState<SeoValue>(emptySeo);const [pub,setPub]=useState<PublishValue>({published:true,publishAt:''});
  const [err,setErr]=useState('');const [errZone,setErrZone]=useState<'list'|'editor'>('editor');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  const taRef=useRef<HTMLTextAreaElement>(null);
+ // First-tap lock incl. confirms (busy state was stale same-tick).
+ const acting=useRef(false);
+ const withLock=async(fn:()=>Promise<void>)=>{if(acting.current)return;acting.current=true;
+  try{await fn()}finally{acting.current=false}};
+ const formRef=useRef('');formRef.current=JSON.stringify({id:editing?.id||null,title,body,seo,pub});
 
  const filtered=useMemo(()=>pages.filter(p=>(p.title+' '+p.slug).toLowerCase().includes(query.toLowerCase())),[pages,query]);
  const stats=pageStats(body);
@@ -41,6 +46,8 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
  const [titleErr,setTitleErr]=useState('');
 
  async function start(page?:StorePage,templateKey?:string){
+   if(acting.current)return;acting.current=true;
+   try{
    if(dirty&&!await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this page have not been saved yet. Discarding loses them — the saved page stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true}))return;
    const tpl=PAGE_TEMPLATES.find(t=>t.key===templateKey);
    setEditing(page||null);
@@ -50,6 +57,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    setSeo(page?{slug:page.slug,seoTitle:page.seoTitle||'',seoDescription:page.seoDescription||'',ogImage:page.ogImage||'',noindex:!!page.noindex}:emptySeo);
    setPub({published:page?page.published:true,publishAt:toLocalInput(page?.publishAt)});
    setErr('');setMsg('');setTitleErr('');setOpen(true);
+   }finally{acting.current=false}
  }
  function applyTool(tool:typeof TOOLS[number]){
    const ta=taRef.current;if(!ta)return;
@@ -117,33 +125,65 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    requestAnimationFrame(()=>{ta.focus();ta.setSelectionRange(selStart,selEnd)});
  }
  async function save(){
+   if(acting.current)return;acting.current=true;
+   try{
    const v=validatePage(title,body);
    if(v){if(!title.trim()||title.trim().length>120){setTitleErr(v);setErr('');document.getElementById('page-title')?.focus();}else{setTitleErr('');setErr(v);}return}
    setTitleErr('');
-   setBusy(true);setErr('');
+   setBusy(true);setErr('');setErrZone('editor');
+   const sent=formRef.current;const sentTitle=title.trim();const sentPub=pub;const wasEditing=editing;
    const url=editing?`/api/dashboard/${slug}/pages/${editing.id}`:`/api/dashboard/${slug}/pages`;
    let r:Response;try{r=await fetch(url,{method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.trim(),body,published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo})})}catch{setBusy(false);setErr(NETWORK_ERROR('Save page'));return}
    const d=await r.json().catch(()=>({}));setBusy(false);
-   if(r.ok){setMsg(`Saved “${title.trim()}”${pub.published?(pub.publishAt&&new Date(pub.publishAt).getTime()>Date.now()?' — scheduled.':' — live on your store.'):' as a draft (hidden from customers).'}`);setOpen(false);setEditing(null);router.refresh()}
+   if(r.ok&&d?.ok!==false){
+     if(formRef.current!==sent){
+       // Typing during the save stays open and dirty, not eaten/false-live.
+       const savedId=wasEditing?.id||d.data?.id||d.id;
+       if(savedId)setEditing({...(wasEditing||{}),id:savedId,title:sentTitle,body:JSON.parse(sent).body,
+         slug:JSON.parse(sent).seo.slug||wasEditing?.slug||'',published:sentPub.published,
+         publishAt:sentPub.publishAt?new Date(sentPub.publishAt).toISOString():null,
+         seoTitle:JSON.parse(sent).seo.seoTitle,seoDescription:JSON.parse(sent).seo.seoDescription,
+         ogImage:JSON.parse(sent).seo.ogImage,noindex:JSON.parse(sent).seo.noindex} as StorePage);
+       setMsg(`Saved “${sentTitle}” — your newer edits are not saved yet.`+(savedId?'':' Saving again creates another copy, so check the list first.'));
+     }else{
+       setMsg(`Saved “${sentTitle}”${sentPub.published?(sentPub.publishAt&&new Date(sentPub.publishAt).getTime()>Date.now()?' — scheduled.':' — live on your store.'):' as a draft (hidden from customers).'}`);
+       setOpen(false);setEditing(null);
+     }
+     router.refresh()}
    else setErr(humanError({status:r.status,server:d.error,action:'Save page'}));
+   }finally{acting.current=false}
  }
  async function duplicate(page:StorePage){
-   if(busy)return;setBusy(true);
+   if(acting.current)return;acting.current=true;
+   try{
+   setBusy(true);setMsg('');setErr('');
    let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:page.title+' copy',body:page.body,published:false,seoTitle:page.seoTitle||'',seoDescription:page.seoDescription||'',ogImage:page.ogImage||'',noindex:!!page.noindex})})}
    catch{setBusy(false);setErrZone('list');setErr(NETWORK_ERROR('Duplicate page')+' No copy was made.');return}
-   setBusy(false);
-   if(r.ok){setMsg(`Duplicated “${page.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));setErrZone('list');setErr(humanError({status:r.status,server:d.error,action:'Duplicate page'}))}
+   const d=await r.json().catch(()=>({}));setBusy(false);
+   if(r.ok&&d?.ok!==false){setMsg(`Duplicated “${page.title}” as a draft.`);router.refresh()}else{setErrZone('list');setErr(humanError({status:r.status,server:d.error,action:'Duplicate page'}))}
+   }finally{acting.current=false}
  }
  async function del(page:StorePage){
-   if(busy)return;
+   if(acting.current)return;acting.current=true;
+   try{
+   const atTap=formRef.current;
    if(!await confirmDialog({title:`Delete page “${page.title}”?`,description:'Customers will no longer see it and its link will stop working. This cannot be undone.'+(editing?.id===page.id&&dirty?' The unsaved edits open in the editor will be discarded too.':''),confirmLabel:'Delete page',cancelLabel:'Keep page',danger:true}))return;
-   setBusy(true);let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'DELETE'})}
-   catch{setBusy(false);setErrZone('list');setErr(NETWORK_ERROR('Delete page')+' The page is still there.');return}setBusy(false);
-   if(r.ok){setMsg(`Deleted “${page.title}”.`);if(editing?.id===page.id){setOpen(false);setEditing(null)}router.refresh()}
-   else{const d=await r.json().catch(()=>({}));setErrZone('list');setErr(humanError({status:r.status,server:d.error,action:'Delete page',dataSafe:'The page is still there — nothing was deleted.'}))}
+   setBusy(true);setMsg('');let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'DELETE'})}
+   catch{setBusy(false);setErrZone('list');setErr(NETWORK_ERROR('Delete page')+' The page is still there.');return}
+   const d=await r.json().catch(()=>({}));setBusy(false);
+   if(r.ok&&d?.ok!==false){setMsg(`Deleted “${page.title}”.`);
+     if(editing?.id===page.id){
+       // Typing during the delete is kept as a new unsaved page.
+       if(formRef.current!==atTap){setEditing(null);setMsg(`Deleted “${page.title}” — what you typed is kept above as a new unsaved page.`);}
+       else{setOpen(false);setEditing(null)}}
+     router.refresh()}
+   else{setErrZone('list');setErr(humanError({status:r.status,server:d.error,action:'Delete page',dataSafe:'The page is still there — nothing was deleted.'}))}
+   }finally{acting.current=false}
  }
  async function togglePublished(page:StorePage){
-   if(busy)return;
+   if(acting.current)return;acting.current=true;
+   try{
+   const atTap=formRef.current;
    const scheduled=!!(page.published&&page.publishAt&&new Date(page.publishAt).getTime()>Date.now());
    // Taking a live page down (or cancelling its schedule) asks first;
    // cancel = nothing sent. Publish now clears any old schedule, so it
@@ -151,15 +191,21 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    if(page.published&&!await confirmDialog({title:scheduled?`Cancel schedule for “${page.title}”?`:`Unpublish “${page.title}”?`,description:(scheduled?'It will not go live on its own. It stays a draft until you publish it.':'Customers will no longer see this page until you publish it again.')+(editing?.id===page.id?' The editor will close so it cannot re-save the old status'+(dirty?' — its unsaved edits will be discarded.':'.'):''),confirmLabel:scheduled?'Cancel schedule':'Unpublish',cancelLabel:scheduled?'Keep schedule':'Keep it live',danger:true}))return;
    setBusy(true);
    let r:Response;try{r=await fetch(`/api/dashboard/${slug}/pages/${page.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({published:!page.published,publishAt:null})})}
-   catch{setBusy(false);setErrZone('list');setErr(NETWORK_ERROR('Change visibility')+' Visibility did not change.');return}setBusy(false);
-   if(r.ok){setMsg(scheduled?`Schedule cancelled — “${page.title}” is a draft.` : page.published?`“${page.title}” is now a draft — hidden from customers.`:`“${page.title}” is live on your store.`);if(editing?.id===page.id){setOpen(false);setEditing(null)}router.refresh()}else{setErrZone('list');setErr(humanError({status:r.status,action:'Change visibility',dataSafe:'Visibility did not change.'}));}
+   catch{setBusy(false);setErrZone('list');setErr(NETWORK_ERROR('Change visibility')+' Visibility did not change.');return}
+   const d=await r.json().catch(()=>({}));setBusy(false);
+   if(r.ok&&d?.ok!==false){setMsg(scheduled?`Schedule cancelled — “${page.title}” is a draft.` : page.published?`“${page.title}” is now a draft — hidden from customers.`:`“${page.title}” is live on your store.`);
+     if(editing?.id===page.id){
+       if(formRef.current!==atTap){setEditing(null);setMsg(`Visibility changed — what you typed is kept above as a new unsaved page.`);}
+       else{setOpen(false);setEditing(null)}}
+     router.refresh()}else{setErrZone('list');setErr(humanError({status:r.status,server:d.error,action:'Change visibility',dataSafe:'Visibility did not change.'}));}
+   }finally{acting.current=false}
  }
 
  return <div>
   <div className="row between" style={{margin:'18px 0',flexWrap:'wrap',gap:10,width:'100%'}}>
    <span className="muted">{pages.length} page{pages.length===1?'':'s'} · {pages.filter(p=>p.published&&!(p.publishAt&&new Date(p.publishAt).getTime()>Date.now())).length} live{pages.some(p=>p.published&&p.publishAt&&new Date(p.publishAt).getTime()>Date.now())?` · ${pages.filter(p=>p.published&&p.publishAt&&new Date(p.publishAt).getTime()>Date.now()).length} scheduled`:''}</span>
    <div className="row" style={{gap:8,flexWrap:'wrap',flex:'1 1 auto',minWidth:0,width:'auto'}}>
-    <input className="input" style={{flex:'1 1 auto',minWidth:0,width:'auto',minHeight:44}} placeholder="Search pages…" aria-label="Search pages" value={query} onChange={e=>setQuery(e.target.value)}/>
+    <input className="input" style={{flex:'1 1 auto',minWidth:0,width:'auto',minHeight:44}} placeholder="Search pages…" aria-label="Search pages" value={query} onChange={e=>{setQuery(e.target.value);setMsg('');if(errZone==='list')setErr('');}}/>
     <CustomSelect className="input" style={{width:190}} value="" disabled={busy} onChange={e=>{if(e.target.value)start(undefined,e.target.value)}} aria-label="New page from template">
      <option value="">+ New page from template…</option>
      {PAGE_TEMPLATES.map(t=><option key={t.key} value={t.key}>{t.label}</option>)}
@@ -206,7 +252,7 @@ export function PagesEditor({slug,pages}:{slug:string;pages:StorePage[]}){
    <div className="row" style={{marginTop:16,gap:8}}>
     <button className="btn" style={B44} disabled={busy} onClick={save}>{busy?'Saving…':'Save page'}</button>
     {(editing||dirty)&&<SaveStatus busy={busy} dirty={dirty}/>}
-    <button className="btn secondary" style={B44} disabled={busy} onClick={async()=>{if(!dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this page have not been saved yet. Discarding loses them — the saved page stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true})){setOpen(false);setEditing(null)}}}>Cancel</button>
+    <button className="btn secondary" style={B44} disabled={busy} onClick={()=>withLock(async()=>{if(!dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this page have not been saved yet. Discarding loses them — the saved page stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true})){setOpen(false);setEditing(null)}})}>Cancel</button>
    </div>
   </div>}
 

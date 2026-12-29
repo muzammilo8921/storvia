@@ -17,7 +17,11 @@ export function PlanAssignSelect({storeId,plan,plans,storeName}:{storeId:string;
  // Local value so cancel/error visibly reverts: a select controlled only by the
  // server prop can keep showing the picked plan after a cancelled confirm.
  const[value,setValue]=useState(plan);useEffect(()=>{setValue(plan)},[plan]);
- const options=[...new Set([...plans,plan])]; // keep current (maybe inactive) plan visible
+ /* Corrupt plans (non-array/object entries) crashed the select or
+    printed [object Object] options (next55 audit). Text only. */
+ const cleanPlans=(Array.isArray(plans)?plans:[])
+  .filter((p:any)=>typeof p==='string'&&p.trim()).map((p:string)=>p.trim().toLowerCase());
+ const options=[...new Set([...cleanPlans,plan])]; // keep current (maybe inactive) plan visible
  return <span className="row" style={{alignItems:'center',gap:6}}>
   <CustomSelect className="input" style={{width:150,maxWidth:'100%',minHeight:44,padding:'7px 10px'}} value={value} disabled={busy||confirming}
    aria-label={`Plan for ${storeName||'store'}`}
@@ -36,12 +40,18 @@ export function PlanAssignSelect({storeId,plan,plans,storeName}:{storeId:string;
      const r=await fetch('/api/owner/plan-assign',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({storeId,plan:next})});
      const d=await r.json().catch(()=>({}));
-     if(!r.ok){setValue(plan);toast.error(humanError({status:r.status,server:d.error,action:'Plan change',dataSafe:'No plan was changed.'}));}
+     /* 200 {ok:false} toasted moved-to-plan + assigned though
+        nothing changed (next51 probe). */
+     /* Echo naming a different plan still toasted the picked plan
+        (next55 audit) — say unconfirmed, revert the select. */
+     const echoed=typeof d?.plan==='string'?d.plan.trim().toLowerCase():'';
+     if(!r.ok||d?.ok===false){setValue(plan);toast.error(humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Plan change',dataSafe:'No plan was changed.'}));}
+     else if(echoed&&echoed!==next){setValue(plan);toast.error('Plan change could not be confirmed — reload to see the current plan.');}
      else{setDone('✓ assigned');toast.success(`${storeName||'Store'} moved to the ${next} plan.`);}
     }catch{setValue(plan);toast.error('Network error — plan not changed.')}
     setBusy(false);router.refresh();
    }}>
-   {options.map(p=><option key={p} value={p}>{plain(p)}{p===plan&&!plans.includes(p)&&p!=='trial'?' (inactive)':''}</option>)}
+   {options.map(p=><option key={p} value={p}>{plain(p)}{p===plan&&!cleanPlans.includes(p)&&p!=='trial'?' (inactive)':''}</option>)}
   </CustomSelect>
   <span className="muted" role="status" aria-live="polite">{busy?'saving…':done}</span>
  </span>;
@@ -67,14 +77,42 @@ export function PlanAssignPanel(){
   try{const r=await fetch('/api/owner/plan-assign');const d=await r.json().catch(()=>({}));
   // Keep the owner's picked plan across reloads (e.g. after a bulk assign);
   // only default to the first plan on the initial load / if the pick vanished.
-  if(r.ok){setLoadFailed(false);setErr('');setStores(d.stores||[]);setPlans(d.plans||[]);
-   if(d.plans?.length)setPlan(prev=>loaded.current&&d.plans.some((p:PlanRow)=>p.name===prev)?prev:d.plans[0].name);
+  /* 200 {ok:false,stores:{...},plans:"bad"} crashed Plans on
+     stores.filter (next50 probe): a failed/wrong-type load must
+     read as failed, and only renderable rows reach the table. */
+  const txt=(v:any,fb='')=>typeof v==='string'?v
+   :typeof v==='number'&&Number.isFinite(v)?String(v):fb;
+  /* Duplicate store ids: ticking Alpha ticked its copy too and the
+     preview counted one store as mover AND already-on-plan;
+     products:"Infinity" printed Infinity, orders:true printed 1
+     (next55 probe). First per id, whole finite counts only. */
+  const seenStore=new Set<string>();
+  const whole=(v:any)=>typeof v!=='boolean'&&v!=null&&v!==''&&typeof v!=='object'
+   &&Number.isFinite(Number(v))?Math.max(0,Math.round(Number(v))):0;
+  const cleanStores=Array.isArray(d.stores)?d.stores
+   .filter((x:any)=>x&&typeof x==='object'&&txt(x.id).trim()
+    &&!seenStore.has(txt(x.id).trim())&&!!seenStore.add(txt(x.id).trim()))
+   .map((x:any)=>({id:txt(x.id).trim(),name:txt(x.name).trim()||'Store',slug:txt(x.slug).trim(),
+    plan:txt(x.plan).trim().toLowerCase()||'trial',status:txt(x.status).trim().toLowerCase(),
+    ownerEmail:txt(x.ownerEmail).trim(),products:whole(x.products),
+    orders:whole(x.orders)})):[];
+  const seenPlan=new Set<string>();
+  const cleanPlans=Array.isArray(d.plans)?d.plans
+   .filter((x:any)=>x&&typeof x==='object'&&txt(x.name).trim()
+    &&!seenPlan.has(txt(x.name).trim().toLowerCase())
+    &&!!seenPlan.add(txt(x.name).trim().toLowerCase()))
+   .map((x:any)=>({name:txt(x.name).trim().toLowerCase(),
+    price:typeof x.price!=='boolean'&&Number.isFinite(Number(x.price))&&Number(x.price)>=0?Number(x.price):0,
+    productLimit:0,features:txt(x.features)})):[];
+  if(r.ok&&d.ok!==false&&Array.isArray(d.stores)&&Array.isArray(d.plans)){
+   setLoadFailed(false);setErr('');setStores(cleanStores);setPlans(cleanPlans);
+   if(cleanPlans.length)setPlan(prev=>loaded.current&&cleanPlans.some((p:any)=>p.name===prev)?prev:cleanPlans[0].name);
    loaded.current=true}
   else{setLoadFailed(true);setErr(humanError({status:r.status,server:d.error,action:'Loading stores',dataSafe:'Nothing was changed.'}))}}
   catch{setLoadFailed(true);setErr('Connection problem — stores could not load. Nothing was changed.')}
   finally{setLoading(false)}};
  useEffect(()=>{load()},[]);
- const shown=stores.filter(s=>!q||`${s.name} ${s.slug} ${s.ownerEmail} ${s.plan}`.toLowerCase().includes(q.toLowerCase()));
+ const shown=stores.filter(s=>!q.trim()||`${s.name} ${s.slug} ${s.ownerEmail} ${s.plan}`.toLowerCase().includes(q.trim().toLowerCase())); /* padded search matched nothing */
  const toggle=(id:string)=>setPicked(p=>p.includes(id)?p.filter(x=>x!==id):[...p,id]);
  // Pre-assign preview from data already loaded: how many picked stores will
  // actually move, how many are already on the plan, and how many movers would
@@ -96,17 +134,27 @@ export function PlanAssignPanel(){
    const r=await fetch('/api/owner/plan-assign',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({storeIds:picked,plan})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok||d.results){
-    const why=[...new Set((d.results||[]).filter((x:any)=>!x.ok).map((x:any)=>x.error).filter(Boolean))].join(' ');
-    const summary=`Assigned: ${d.assigned} changed, ${d.unchanged} already on ${plan}, ${d.failed} failed.`
+   /* 200 {ok:false,results:[...]} read as a completed bulk assign. */
+   if(r.ok&&d?.ok!==false&&(Array.isArray(d.results)||d.assigned!=null)){
+    /* results:[null,{error:{...}}] crashed into "Network error —
+       nothing changed" though the assign had gone through, and
+       assigned:99 for 1 ticked store printed as fact (next55).
+       Only text reasons; counts cannot exceed stores sent. */
+    const why=[...new Set((Array.isArray(d.results)?d.results:[])
+     .filter((x:any)=>x&&typeof x==='object'&&!x.ok)
+     .map((x:any)=>typeof x.error==='string'?x.error.trim():'').filter(Boolean))].join(' ');
+    const n=(v:any)=>Number.isFinite(Number(v))&&typeof v!=='boolean'
+     ?Math.min(picked.length,Math.max(0,Math.round(Number(v)))):0;
+    const failedRows=(Array.isArray(d.results)?d.results:[])
+     .filter((x:any)=>x&&typeof x==='object'&&x.ok===false).length;
+    const summary=`Assigned: ${n(d.assigned)} changed, ${n(d.unchanged)} already on ${plan}, ${Math.max(n(d.failed),Math.min(picked.length,failedRows))} failed.`
      +(why?` ${why}`:'');
+    // Said once: the inline summary above the controls stays for
+    // reference — a toast repeating it word for word was two results.
     setMsg(summary);
-    // Toast mirrors the inline summary (which stays for reference); partial
-    // failures / over-limit stores warn instead of claiming clean success.
-    if(d.failed)toast.warning(summary);else toast.success(summary);
     setPicked([]);await load();router.refresh()}
-   else{setErr(humanError({status:r.status,server:d.error,action:'Plan change',dataSafe:'No plan was changed.'}));toast.error(humanError({status:r.status,server:d.error,action:'Plan change',dataSafe:'No plan was changed.'}));}
-  }catch{setErr('Network error — nothing changed.');toast.error('Network error — nothing changed.')}
+   else setErr(humanError({status:r.status,server:d.error,action:'Plan change',dataSafe:'No plan was changed.'}));
+  }catch{setErr('Network error — nothing changed.')}
   setBusy(false);assigning.current=false;
  };
  return <div className="card" style={{marginTop:18}}>
@@ -140,10 +188,10 @@ export function PlanAssignPanel(){
     <th>Store</th><th>Owner</th><th>Current plan</th><th>Products / Orders</th><th>Status</th></tr></thead>
    <tbody>{shown.map(s=><tr key={s.id}>
     <td><label style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minWidth:44,minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} checked={picked.includes(s.id)} onChange={()=>{toggle(s.id);setMsg('');setErr('');}} aria-label={`Select ${s.name}`}/></label></td>
-    <td style={{overflowWrap:'anywhere'}}><b>{s.name}</b><div className="muted">/s/{s.slug}</div></td>
-    <td style={{overflowWrap:'anywhere'}}>{s.ownerEmail}</td>
+    <td style={{overflowWrap:'anywhere'}}><b>{s.name}</b>{s.slug&&<div className="muted">/s/{s.slug}</div>}</td>
+    <td style={{overflowWrap:'anywhere'}}>{s.ownerEmail||'—'}</td>
     <td><span className="pill">{plain(s.plan)}</span></td><td>{s.products} / {s.orders}</td>
-    <td>{s.status==='active'?'Store open':s.status==='suspended'?'Suspended':plain(s.status)}</td></tr>)}
+    <td>{s.status==='active'?'Store open':s.status==='suspended'?'Suspended':s.status?plain(s.status):'—'}</td></tr>)}
    {shown.length===0&&<tr><td colSpan={6} className="muted">{loading?'Loading stores…':loadFailed?'Could not load — use Try again above.':stores.length===0?'No stores yet.':'No stores match that search.'}</td></tr>}</tbody></table></div>
  </div>;
 }

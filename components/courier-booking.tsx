@@ -3,7 +3,7 @@
 // books in their own courier account, pastes tracking/AWB). No courier API
 // booking is claimed. Booking can mark shipped + email tracking, and gives
 // a one-tap WhatsApp update link.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
@@ -29,11 +29,16 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
   // to vanish on a sidebar click with no guard.
   useUnsavedGuard(!!(form.trackingNumber.trim() || form.trackingUrl.trim() || form.note.trim() || form.fee !== '' || form.courier !== 'tcs' || !form.markShipped || !form.notifyCustomer), 'courier booking');
   const [busy, setBusy] = useState(false);
+  const lockRef = useRef(false);
+  const latestFormRef = useRef(form); latestFormRef.current = form;
   const [loadErr, setLoadErr] = useState('');
   const load = async () => {
     try {
       const r = await fetch(api); const d = await r.json().catch(() => null);
-      if (r.ok && d) { setData(d); setLoadErr(''); }
+      if (r.ok && d && d.ok !== false) { setData({ ...d,
+        bookings: Array.isArray(d.bookings) ? d.bookings.filter((x: any) => x && typeof x === 'object') : [],
+        couriers: Array.isArray(d.couriers) ? d.couriers.filter((x: any) => x && typeof x === 'object') : [],
+        statuses: Array.isArray(d.statuses) ? d.statuses.filter((x: any) => typeof x === 'string') : [] }); setLoadErr(''); }
       else setLoadErr(humanError({status:r.status,server:d?.error,action:'Load courier booking',dataSafe:'Booking state is unknown — not "no booking".'}));
     } catch { setLoadErr(NETWORK_ERROR('Load courier booking')); }
   };
@@ -55,15 +60,16 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
     || (['cancelled', 'returned'].includes(st) && !['delivered', 'cancelled', 'returned'].includes(curStatus)));
 
   const book = async () => {
-    if (busy) return;
+    if (lockRef.current) return;
     const fee = form.fee === '' ? 0 : Number(form.fee);
     if (!Number.isFinite(fee) || fee < 0 || fee > 1000000) { setFieldErr({fee:'Fee must be between 0 and 1,000,000.'}); document.getElementById('courier-fee')?.focus(); return; }
     if (form.trackingUrl.trim() && !/^https:\/\//i.test(form.trackingUrl.trim())) { setFieldErr({trackingUrl:'Tracking link must start with https://'}); document.getElementById('courier-url')?.focus(); return; }
+    lockRef.current = true; const sentSnap = JSON.stringify(form);
     setBusy(true); setResult(null);
     try {
       const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...form, fee }) });
       const d = await r.json().catch(() => null);
-      if (!r.ok) { setResult({zone:'book',text:humanError({status:r.status,server:d?.error,action:'Save booking',dataSafe:'Nothing was saved or emailed.'})}); return; }
+      if (!r.ok || d?.ok === false) { setResult({zone:'book',text:humanError({status:r.status,server:d?.error,action:'Save booking',dataSafe:'Nothing was saved or emailed.'})}); return; }
       setResult({zone:'book',ok:true,text:d.duplicate
         ? 'This tracking number is already saved for this order — no duplicate booking or email sent.'
         : `Booking saved${d.shipped ? ', order marked shipped' : ''}${d.emailed ? ', tracking emailed to customer'
@@ -71,27 +77,32 @@ export function CourierBooking({ slug, orderId }: { slug: string; orderId: strin
           : d.emailSkipped === 'no-customer-email' ? ' — not emailed (order has no email)'
           : d.emailSkipped ? ' — tracking email could not be sent' : ''}.`});
       // Reset courier/toggles too: leaving them non-default kept the
-      // unsaved guard warning forever after a successful save.
-      setForm({ courier: 'tcs', trackingNumber: '', trackingUrl: '', fee: '', note: '', markShipped: true, notifyCustomer: true });
+      // unsaved guard warning forever after a successful save. But a
+      // next booking typed during the save must survive the reset.
+      if (JSON.stringify(latestFormRef.current) === sentSnap)
+        setForm({ courier: 'tcs', trackingNumber: '', trackingUrl: '', fee: '', note: '', markShipped: true, notifyCustomer: true });
+      else setResult(r2 => r2 && { ...r2, text: r2.text + ' Newer booking edits are not saved yet.' });
       await load(); router.refresh();
     } catch { setResult({zone:'book',text:'Network error — booking may not have saved. Tap Save again; the same tracking number will not duplicate.'}); }
-    finally { setBusy(false); }
+    finally { setBusy(false); lockRef.current = false; }
   };
   const setStatus = async (status: string) => {
-    if (!latest || busy || status === latest.status) return;
+    if (!latest || lockRef.current || status === latest.status) return;
+    lockRef.current = true;
     if (['delivered','cancelled','returned'].includes(status)
       && !await confirm({title:`Mark this parcel ${STATUS_LABEL[status].toLowerCase()}?`,danger:status!=='delivered',
         description:status==='delivered'?'This is the final courier status — it cannot move backwards from here.'
           :'The parcel will show as '+(status==='cancelled'?'cancelled':'returned (RTO)')+' and cannot move forwards again.',
-        confirmLabel:`Mark ${STATUS_LABEL[status].toLowerCase()}`,cancelLabel:'Keep current status'})) return;
+        confirmLabel:`Mark ${STATUS_LABEL[status].toLowerCase()}`,cancelLabel:'Keep current status'})) { lockRef.current = false; return; }
     setBusy(true); setResult(null);
     try {
       const r = await fetch(api, { method: 'PATCH', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ bookingId: latest.id, status }) });
-      if (r.ok) { setResult({zone:'status',ok:true,text:`Courier status: ${STATUS_LABEL[status] || status}.`}); await load(); router.refresh(); }
-      else { const d = await r.json().catch(() => null); setResult({zone:'status',text:humanError({status:r.status,server:d?.error,action:'Courier status update',dataSafe:'Status is unchanged.'})}); }
+      const d = await r.json().catch(() => null);
+      if (r.ok && d?.ok !== false) { setResult({zone:'status',ok:true,text:`Courier status: ${STATUS_LABEL[status] || status}.`}); await load(); router.refresh(); }
+      else { setResult({zone:'status',text:humanError({status:r.status,server:d?.error,action:'Courier status update',dataSafe:'Status is unchanged.'})}); }
     } catch { setResult({zone:'status',text:NETWORK_ERROR('Courier status update')}); }
-    finally { setBusy(false); }
+    finally { setBusy(false); lockRef.current = false; }
   };
 
   const zoneResult = (zone: 'book'|'status') => result?.zone === zone

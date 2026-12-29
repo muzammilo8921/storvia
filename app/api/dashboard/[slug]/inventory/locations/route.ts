@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {ensureDefaultLocation,listLocations} from '@/lib/inventory-service';
@@ -23,7 +24,7 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
 const Body=z.object({name:z.string().trim().min(1).max(80),address:z.string().max(500).optional(),
  city:z.string().max(100).optional(),country:z.string().max(100).optional(),phone:z.string().max(50).optional(),
  fulfillOnline:z.boolean().optional(),pickupEnabled:z.boolean().optional(),
- pickupReadyHours:z.coerce.number().int().min(0).max(720).optional(),
+ pickupReadyHours:strictNumber(z.number().int().min(0).max(720).optional()),
  pickupInstructions:z.string().max(1000).optional(),isDefault:z.boolean().optional()});
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});

@@ -4,7 +4,7 @@
 // seller SettingsNav collapse).
 import {useRef,useState} from 'react';
 import Link from 'next/link';
-import {useRouter} from 'next/navigation';
+
 import {matchesSettingsQuery} from '@/lib/settings-search';
 // Same search the seller Settings has: owner tabs were the only panel
 // settings with no way to find e.g. OTP/password except reading all 8.
@@ -13,7 +13,7 @@ const KEYWORDS:Record<string,string>={
  payments:'stripe subscription money paisa card pay plan price billing',
  email:'email otp code sender smtp app password mail bhejna',
  owners:'owners who panel access admin team',
- password:'password change reset my login',
+ password:'password change reset my login forgot reset bhool',
  integrations:'vercel storage blob domain site connect integration',
  cron:'cron scheduled jobs run now schedule timing',
  features:'features index all tools shortcuts',
@@ -22,7 +22,8 @@ const KEYWORDS:Record<string,string>={
 export type OwnerTab={id:string;label:string;icon:string;hint:string};
 export function OwnerSettingsNav({tabs,tab,status}:{tabs:OwnerTab[];tab:string;status:Record<string,string>}){
   const [open,setOpen]=useState(false);
-  const [q,setQ]=useState('');const router=useRouter();const searchRef=useRef<HTMLInputElement>(null);
+  const [q,setQ]=useState('');const searchRef=useRef<HTMLInputElement>(null);
+  const navRef=useRef<HTMLElement>(null);const toggleRef=useRef<HTMLButtonElement>(null);
   const query=q.trim().toLowerCase();
   const shown=tabs.filter(t=>matchesSettingsQuery(t.label+' '+t.hint+' '+(KEYWORDS[t.id]||''),query));
   const first=shown[0];const expanded=open||!!query;
@@ -38,16 +39,24 @@ export function OwnerSettingsNav({tabs,tab,status}:{tabs:OwnerTab[];tab:string;s
      }
     `}</style>
     <h2>Settings</h2>
-    <button type="button" className="set-toggle" aria-expanded={open}
-      onClick={()=>setOpen(v=>!v)}>{expanded?'Hide settings tabs':'All settings tabs'} {expanded?'▴':'▾'}</button>
+    {/* Hide must clear a search too (expanded=open||query), like seller
+        Settings — the old toggle flipped `open` and Hide did nothing. */}
+    <button ref={toggleRef} type="button" className="set-toggle" aria-expanded={expanded}
+      onClick={()=>{if(expanded){setOpen(false);setQ('');}else setOpen(true);}}>{expanded?'Hide settings tabs':'All settings tabs'} {expanded?'▴':'▾'}</button>
     <input ref={searchRef} className="input set-search" type="search" aria-label="Search settings tabs" placeholder="Search settings — e.g. otp, stripe, password…"
       value={q} onChange={e=>setQ(e.target.value)}
-      onKeyDown={e=>{if(e.key==='Escape')setQ('');
+      onKeyDown={e=>{
+        if(e.key==='Escape'){setQ('');
+          if(window.matchMedia('(max-width:1180px)').matches)
+            requestAnimationFrame(()=>toggleRef.current?.focus());}
         if(e.key==='Enter'&&first){e.preventDefault();
-          router.push(`/owner/settings?tab=${first.id}`)}}}/>
+          // Click the real tab link so the unsaved-changes guard runs;
+          // router.push jumped straight past it and discarded edits.
+          navRef.current?.querySelector<HTMLAnchorElement>(
+            `a[href="/owner/settings?tab=${first.id}"]`)?.click();}}}/>
     {query&&first&&<p className="muted" role="status" style={{fontSize:12.5,margin:'2px 6px 8px'}}>
       “{q.trim()}” → <b>{first.label}</b> tab{shown.length>1?` (${shown.length} matches below)`:''}. Press Enter to open.</p>}
-    <nav className="set-nav" aria-label="Settings">
+    <nav ref={navRef} className="set-nav" aria-label="Settings">
       {shown.map(t=>(
         <Link key={t.id} href={`/owner/settings?tab=${t.id}`}
           className={`set-link${tab===t.id?' on':''}`} aria-current={tab===t.id?'page':undefined}>

@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {parseJSON,defaultSettings} from '@/lib/utils';
@@ -10,9 +11,9 @@ import {clientIp} from '@/lib/rate-limit';import {sharedRateLimited} from '@/lib
 const S=z.object({city:z.string().max(100).optional().default(''),
  province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),
  country:z.string().max(100).optional().default(''),marketCountry:z.string().max(2).optional().default(''),
- subtotal:z.coerce.number().min(0).max(100_000_000).default(0),
- weightKg:z.coerce.number().min(0).max(1000).optional().default(0),
- itemCount:z.coerce.number().int().min(0).max(10000).optional().default(0)});
+ subtotal:strictNumber(z.number().min(0).max(100_000_000).default(0)),
+ weightKg:strictNumber(z.number().min(0).max(1000).optional().default(0)),
+ itemCount:strictNumber(z.number().int().min(0).max(10000).optional().default(0))});
 // Public storefront quote: all options the customer can choose (zones/rates/
 // pickup/local, markets merged) in the market currency. Display-only —
 // checkout re-prices the chosen option id server-side from DB weights.

@@ -52,7 +52,7 @@ export function googleFontsHref(...fontValues:(string|undefined|null)[]):string|
  const families=[...new Set(fontValues.map(v=>FONT_OPTIONS.find(f=>f.value===v)?.google).filter(Boolean))] as string[];
  return families.length?`https://fonts.googleapis.com/css2?${families.map(f=>'family='+f).join('&')}&display=swap`:null;
 }
-const clamp=(v:any,min:number,max:number,fb:number)=>{const n=Number(v);return Number.isFinite(n)?Math.min(max,Math.max(min,Math.round(n))):fb};
+const clamp=(v:any,min:number,max:number,fb:number)=>{const n=typeof v==='boolean'||v==null||v===''||typeof v==='object'?NaN:Number(v);return Number.isFinite(n)?Math.min(max,Math.max(min,Math.round(n))):fb}; /* true->1 radius/size */
 /** Return a copy of theme with colors/fonts validated & defaults filled. Safe to render. */
 export function sanitizeColorsFonts<T extends Record<string,any>>(theme:T):T{
  const t:any={...(theme&&typeof theme==='object'&&!Array.isArray(theme)?theme:{})};
@@ -64,7 +64,31 @@ export function sanitizeColorsFonts<T extends Record<string,any>>(theme:T):T{
  // Layout interpolates these into class names / CSS vars / <style>:
  // non-string or non-numeric stored values must not reach the page.
  t.radius=clamp(t.radius,0,40,18);
- for(const k of ['preset','cardStyle','headerStyle','currency'])
-  if(typeof t[k]!=='string'||!/^[A-Za-z0-9 _.-]{1,40}$/.test(t[k]))t[k]=k==='currency'?'Rs':'minimal';
+ for(const k of ['preset','cardStyle','headerStyle','currency']){
+  /* " Dark "/" Sharp " passed the regex with spaces and matched no
+     layout class (next50 probe). Trim; styles/preset are lowercase
+     keys everywhere they are compared. */
+  if(typeof t[k]==='string')t[k]=k==='currency'?t[k].trim():t[k].trim().toLowerCase();
+  if(typeof t[k]!=='string'||!/^[A-Za-z0-9 _.-]{1,40}$/.test(t[k]))t[k]=k==='currency'?'Rs':'minimal';}
+ /* Wrong-type text fields (heroTitle:{...} in stored JSON) crashed
+    the editor/themes preview on render (next44 probe ERROR 500):
+    text stays text, anything else is dropped to the fallback. */
+ for(const k of ['themeName','heroTitle','heroText','heroImage','buttonText',
+  'announcementLink','announcementBg','announcementFg','logoText','storeName'])
+  if(t[k]!=null&&typeof t[k]!=='string')delete t[k];
+ if(Array.isArray(t.announcement))
+  t.announcement=t.announcement.filter((x:any)=>typeof x==='string');
+ else if(t.announcement!=null&&typeof t.announcement!=='string')
+  delete t.announcement;
+ /* Stored "false" (string) is truthy: the announcement bar the
+    seller switched off showed in editor + preview (next45).
+    Only a real boolean survives; "false" means off. */
+ /* "FALSE"/0/'0' were DELETED here, so the editor's annOff never
+    saw them and the bar showed again (next50 probe). */
+ const annOn=t.announcementOn;
+ if(annOn===true||annOn===1||(typeof annOn==='string'&&['true','1'].includes(annOn.trim().toLowerCase())))t.announcementOn=true;
+ else if(annOn===false||annOn===0||(typeof annOn==='string'&&['false','0'].includes(annOn.trim().toLowerCase())))t.announcementOn=false;
+ else if(annOn!=null&&typeof annOn!=='boolean')
+  delete t.announcementOn;
  return t;
 }

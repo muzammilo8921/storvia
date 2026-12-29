@@ -1,6 +1,7 @@
 import { prisma } from './prisma';
-import { parseJSON } from './utils';
+
 import { hasApp } from './apps';
+import { parseStrictNumber } from './validation';
 
 /**
  * Loyalty Points app (agent 059).
@@ -19,17 +20,39 @@ export type LoyaltyConfig = {
 };
 export const DEFAULT_LOYALTY: LoyaltyConfig = { earnPer: 100, pointValue: 1, minRedeem: 50, maxRedeemPercent: 20, reviewPoints: 0 };
 
-const clamp = (n: any, lo: number, hi: number, dflt: number) => {
-  const v = Number(n); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt;
+const clamp = (n: any, lo: number, hi: number, dflt: number, corrupt = dflt) => {
+  if (n === undefined || n === null || n === '') return dflt;
+  // next53: boolean-only guard passed arrays/hex (earnPer:[1] = 1pt/Rs1,
+  // pointValue:[10000], minRedeem:[] -> 1, maxRedeemPercent:[100]).
+  const v = parseStrictNumber(n); return v !== null ? Math.min(hi, Math.max(lo, v)) : corrupt;
+};
+/** Corrupt-but-present loyalty config (next45): defaults widened
+ *  redemption past the seller's rules (pointValue up, minRedeem down,
+ *  maxRedeemPercent up, review points on). Absent keeps defaults;
+ *  present non-object / corrupt blob fails closed: redemption quote
+ *  can never pass (0% cap), review points off, earn at the slowest
+ *  rate. Points already earned are untouched. */
+export const corruptLoyaltyConfig: LoyaltyConfig = {
+  earnPer: 1_000_000, pointValue: 0.01, minRedeem: 1_000_000,
+  maxRedeemPercent: 0, reviewPoints: 0,
 };
 export function loyaltyConfig(store: { settings?: string | null }): LoyaltyConfig {
-  const raw = parseJSON<any>(store?.settings, {})?.loyalty ?? {};
+  let parsed: any = {};
+  if (String(store?.settings || '').trim()) {
+    try { parsed = JSON.parse(store?.settings as string); } catch { parsed = null; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      return { ...corruptLoyaltyConfig };
+  }
+  if (parsed.loyalty !== undefined
+    && (!parsed.loyalty || typeof parsed.loyalty !== 'object' || Array.isArray(parsed.loyalty)))
+    return { ...corruptLoyaltyConfig };
+  const raw = parsed.loyalty ?? {};
   return {
-    earnPer: clamp(raw.earnPer, 1, 1_000_000, DEFAULT_LOYALTY.earnPer),
-    pointValue: clamp(raw.pointValue, 0.01, 10_000, DEFAULT_LOYALTY.pointValue),
-    minRedeem: Math.floor(clamp(raw.minRedeem, 1, 1_000_000, DEFAULT_LOYALTY.minRedeem)),
-    maxRedeemPercent: clamp(raw.maxRedeemPercent, 1, 100, DEFAULT_LOYALTY.maxRedeemPercent),
-    reviewPoints: Math.floor(clamp(raw.reviewPoints, 0, 10_000, 0)),
+    earnPer: clamp(raw.earnPer, 1, 1_000_000, DEFAULT_LOYALTY.earnPer, corruptLoyaltyConfig.earnPer),
+    pointValue: clamp(raw.pointValue, 0.01, 10_000, DEFAULT_LOYALTY.pointValue, corruptLoyaltyConfig.pointValue),
+    minRedeem: Math.floor(clamp(raw.minRedeem, 1, 1_000_000, DEFAULT_LOYALTY.minRedeem, corruptLoyaltyConfig.minRedeem)),
+    maxRedeemPercent: clamp(raw.maxRedeemPercent, 0, 100, DEFAULT_LOYALTY.maxRedeemPercent, 0),
+    reviewPoints: Math.floor(clamp(raw.reviewPoints, 0, 10_000, 0, 0)),
   };
 }
 export const loyaltyEnabled = (store: { apps?: string | null }) => hasApp(store as any, 'loyalty');

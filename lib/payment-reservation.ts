@@ -65,7 +65,7 @@ export async function releaseOrderReservation(
       if (kind === 'digital' || kind === 'membership' || isPreorder(prod as any)) continue;
       if (kind === 'bundle') {
         for (const c of await bundleComponents(order.storeId, prod.id)) {
-          if (!c.trackStock || String(c.backorder).startsWith('allow')) continue;
+          if (c.unavailable || !c.trackStock || (c.backorder==='allow'||c.backorder==='allow_notify')) continue; // unavailable: nothing was taken at sale time
           const need = c.qty * item.quantity;
           if (c.variantId) {
             await tx.variant.update({where: {id: c.variantId}, data: {stock: {increment: need}}});
@@ -146,7 +146,10 @@ export async function releaseExpiredReservations(
      *  catch keeps checkout moving; the cron backstop reports). A
      *  false from releaseOrderReservation is a legit CAS no-op
      *  (paid/released concurrently), never counted as failed. */
-    stats?: {listFailed: boolean; failed: number}} = {},
+    stats?: {listFailed: boolean; failed: number; deadlineExceeded?: boolean; remaining?: number};
+    /** Total budget (batch65): 100 sequential releases had no bound;
+     *  cron looped 10 batches = 1000 unbounded, killed unrecorded. */
+    deadlineMs?: number} = {},
 ): Promise<number> {
   const cutoff = new Date(Date.now() - RESERVATION_TTL_MS);
   const rows = await prisma.order.findMany({
@@ -166,8 +169,15 @@ export async function releaseExpiredReservations(
       e instanceof Error ? e.message : e);
     return [] as {id: string}[];
   });
+  const deadline = Date.now() + Math.min(300_000, Math.max(1_000, args.deadlineMs ?? 50_000));
   let released = 0;
-  for (const r of rows) {
+  for (let ri = 0; ri < rows.length; ri++) {
+    const r = rows[ri];
+    if (Date.now() > deadline) {
+      if (args.stats) { args.stats.deadlineExceeded = true; args.stats.remaining = rows.length - ri; }
+      console.error('[payment-reservations] deadline exceeded:', rows.length - ri, 'order(s) not reached');
+      break;
+    }
     const ok = await releaseOrderReservation(r.id, 'expired').catch((e: any) => {
       if (args.stats) args.stats.failed++;
       console.error('[payment-reservations] release failed:', r.id, e?.code || '',

@@ -32,6 +32,9 @@ export function CsvImport({ slug, kind, template }: {
   const [fileName, setFileName] = useState('');
   const [stale, setStale] = useState(false);
   const [resultNotes, setResultNotes] = useState<string[]>([]);
+  // Same-tick double-tap: `busy` is state, Confirm import fired twice.
+  const lock = useRef(false);
+  const pendingRef = useRef<null | { policy: 'update' | 'skip'; partial: boolean; decrementStock: boolean }>(null);
 
   // A checked preview that was never imported vanished on sidebar /
   // bottom-nav leave — re-picking and re-checking the file was on you.
@@ -51,11 +54,11 @@ export function CsvImport({ slug, kind, template }: {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(humanError({status:r.status,server:d.error,action:previewOnly?'Preview import':'Import',dataSafe:'Nothing was imported or changed.'}));
+    if (!r.ok || d.ok === false) throw new Error(humanError({status:r.status,server:d.error,action:previewOnly?'Preview import':'Import',dataSafe:'Nothing was imported or changed.'}));
     return d;
   }
   async function onFile(file: File) {
-    if (busy) return;
+    if (lock.current) return;
     // A rejected pick after a finished import left "Imported: …" sitting
     // over the new error, as if this file had imported too.
     if (!/\.csv$/i.test(file.name) && file.type && !file.type.includes('csv')) {
@@ -63,30 +66,41 @@ export function CsvImport({ slug, kind, template }: {
       setErrAt('file'); setErr('That is not a CSV file - export a .csv and try again.'); return; }
     if (file.size > 2_000_000) { setMsg(''); setResultNotes([]);
       setErrAt('file'); setErr('CSV is too large (max 2 MB). Split it into smaller files.'); return; }
+    lock.current = true;
     setBusy(true); setMsg(''); setErr(''); setPreview(null); setStale(false);
     setResultNotes([]); setFileName(file.name);
     try {
       const text = await file.text(); setCsv(text);
       setPreview(await post(true, policy, partial, decrementStock, text));
     } catch (e: any) { setErrAt('file'); setErr(e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Preview import')); setCsv(''); }
-    finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
+    finally { lock.current = false; setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   }
   async function repreview(next: Partial<{ policy: 'update' | 'skip'; partial: boolean; decrementStock: boolean }>) {
     const p = next.policy ?? policy, pa = next.partial ?? partial, de = next.decrementStock ?? decrementStock;
     setPolicy(p); setPartial(pa); setDecrementStock(de);
-    if (!csv || busy) return;
+    if (!csv) return;
+    // Option tapped during a preview: counts on screen were for the
+    // old option but Confirm would import with the new one. Queue the
+    // latest choice and re-check it before Import unlocks.
+    if (lock.current) { pendingRef.current = { policy: p, partial: pa, decrementStock: de }; setStale(true); return; }
+    lock.current = true;
     setBusy(true); setErr('');
     try { setPreview(await post(true, p, pa, de)); setStale(false); }
     catch (e: any) { setStale(true); setErrAt('confirm');
       setErr((e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Preview import'))
         + ' The counts below are from before this change, so Import is paused - tap the option again to re-check.'); }
-    finally { setBusy(false); }
+    finally { lock.current = false; setBusy(false);
+      const pend = pendingRef.current; pendingRef.current = null;
+      if (pend) void repreview(pend); }
   }
   async function confirm() {
-    if (busy || !csv) return;
+    if (lock.current || !csv) return;
+    lock.current = true;
     setBusy(true); setErr('');
     try {
       const d = await post(false);
+      if (typeof d.created !== 'number' || (kind !== 'orders' && typeof d.updated !== 'number'))
+        throw new Error('Import could not be confirmed — check before importing again, a second import may duplicate rows.');
       setMsg(`Imported${d.source ? ` (${SOURCE_LABEL[d.source] || d.source})` : ''}: ${d.created} created` +
         (kind === 'orders' ? '' : `, ${d.updated} updated`) +
         (d.skipped ? `, ${d.skipped} skipped` : '') +
@@ -94,7 +108,7 @@ export function CsvImport({ slug, kind, template }: {
       setResultNotes([...(d.errors||[]).map((x:string)=>'Skipped: '+x), ...(d.warnings||[])]);
       setPreview(null); setCsv(''); setFileName(''); router.refresh();
     } catch (e: any) { setErrAt('confirm'); setErr(e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Import')); }
-    finally { setBusy(false); }
+    finally { lock.current = false; setBusy(false); }
   }
   function downloadTemplate() {
     if (!template) return;

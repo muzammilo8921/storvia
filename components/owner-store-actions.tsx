@@ -58,13 +58,14 @@ export function OwnerStoreAction({action,storeId,storeName,label,redirectTo}:{
   aria-label={`${curLabel} — ${storeName}`}
   onClick={async()=>{
    if(busyRef.current)return;
+   busyRef.current=true; // lock from first tap, before the confirm dialog
    // One dialog, not two: password actions confirm IN the password prompt.
    if(curAction==='store.activate'){
     const ok=await confirm({title:copy.confirmTitle(storeName),description:copy.confirmBody,
      confirmLabel:copy.confirmLabel,cancelLabel:'Keep as is',danger:copy.danger});
-    if(!ok)return;
+    if(!ok){busyRef.current=false;return;}
    }
-   busyRef.current=true;setBusy(true);setResult(null);
+   setBusy(true);setResult(null);
    try{
     const pw=curAction!=='store.activate'?(await promptDialog({title:copy.confirmTitle(storeName),description:copy.confirmBody+' Enter your owner password to confirm.',placeholder:'Owner password',inputType:'password',confirmLabel:copy.confirmLabel,cancelLabel:'Keep as is',danger:copy.danger})):'';
     const password=pw;
@@ -73,7 +74,7 @@ export function OwnerStoreAction({action,storeId,storeName,label,redirectTo}:{
     const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
      body:JSON.stringify({action:curAction,id:storeId,password})});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(humanError({status:r.status,server:d.error,action:'Store update',dataSafe:'Nothing was changed.'}));
+    if(!r.ok||d?.ok===false)throw new Error(humanError({status:r.status,server:d.error,action:'Store update',dataSafe:'Nothing was changed.'}));
     if(curAction==='store.delete')toast.success(copy.done(storeName));
     else setResult({text:copy.done(storeName)});
     // Flip Suspend <-> Unsuspend immediately, without waiting for refresh.

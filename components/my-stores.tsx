@@ -19,15 +19,15 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
  const [page,setPage]=useState(1);const [perPage,setPerPage]=useState(20);const [copyErr,setCopyErr]=useState<{id:string;msg:string}|null>(null);
  // A copy failure left over from before a search/filter read as if the
  // link now on screen had just failed.
- const resetPage=<T,>(set:(v:T)=>void)=>(v:T)=>{set(v);setPage(1);setCopyErr(null);};
- const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ const resetPage=<T,>(set:(v:T)=>void)=>(v:T)=>{set(v);setPage(1);setCopyErr(null);setCopied('');};
+ const copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);const copySeq=useRef(0);const copyChain=useRef<Promise<void>>(Promise.resolve());
  const summary=useMemo(()=>summarizeMyStores(stores),[stores]);
  const plans=useMemo(()=>[...new Set(stores.map(s=>s.plan))].sort(),[stores]);
  const statuses=useMemo(()=>[...new Set(stores.map(s=>s.status))].sort(),[stores]);
  const shown=useMemo(()=>filterMyStores(stores,{q,role,status,plan,sort}),[stores,q,role,status,plan,sort]);
  const curPage=Math.min(page,Math.max(1,Math.ceil(shown.length/perPage)));
  const pageStores=shown.slice((curPage-1)*perPage,curPage*perPage);
- const copy=async(s:MyStore)=>{try{await navigator.clipboard.writeText(location.origin+s.storefrontUrl);setCopyErr(null);setCopied(s.id);if(copyTimer.current)clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopied(''),1800)}catch{setCopied('');setCopyErr({id:s.id,msg:`Copy did not work — the store link is ${location.origin}${s.storefrontUrl}`})}};
+ const copy=async(s:MyStore)=>{const seq=++copySeq.current;try{await (copyChain.current=copyChain.current.then(()=>navigator.clipboard.writeText(location.origin+s.storefrontUrl)));if(seq!==copySeq.current)return;setCopyErr(null);setCopied(s.id);if(copyTimer.current)clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopied(''),1800)}catch{if(seq!==copySeq.current)return;setCopied('');setCopyErr({id:s.id,msg:`Copy did not work — the store link is ${location.origin}${s.storefrontUrl}`})}};
 
  if(!stores.length)return <div style={{marginTop:24}}><EmptyState kind="stores" action={{label:'Create store',href:'/onboarding'}}/></div>;
 
@@ -88,6 +88,6 @@ export function MyStoresList({stores}:{stores:MyStore[]}){
     </div>
    </article>)}</div>
   <PanelPagination page={curPage} perPage={perPage} total={shown.length} label="Stores pages"
-   onSelect={(pg,per)=>{setPerPage(per);setPage(pg);}}/></>}
+   onSelect={(pg,per)=>{setPerPage(per);setPage(pg);setCopied('');setCopyErr(null);}}/></>}
  </div>;
 }

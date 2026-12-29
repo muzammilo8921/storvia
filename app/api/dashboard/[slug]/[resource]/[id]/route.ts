@@ -16,7 +16,8 @@ import {activatePurchases,revokePurchases,bundleComponents} from '@/lib/product-
 import {normalizeKind,isPreorder} from '@/lib/product-types';import {autoRedirect,contentPath,RESERVED_SLUGS_CONTENT} from '@/lib/redirects';
 import {jsonRoute} from '@/lib/api-error';
 import {ensureWebhookCreatedByColumn} from '@/lib/schema-lock';
-import {notificationsFromSettings} from '@/lib/notifications-settings';import {parseJSON} from '@/lib/utils';
+import {notificationsFromSettings} from '@/lib/notifications-settings';
+import {parseStrictNumber,parseStrictDate} from '@/lib/validation';import {parseJSON} from '@/lib/utils';
 const models:any={products:'product',collections:'collection',orders:'order',customers:'customer',discounts:'discount',giftcards:'giftCard',pages:'page',posts:'blogPost',reviews:'review',staff:'staff',subscribers:'subscriber'};
 // Per-resource field allowlist: a PATCH can never write another resource's
 // fields (e.g. balance on a product, price on an order) or money totals.
@@ -66,7 +67,7 @@ async function moveOrderStock(tx:any,storeId:string,order:any,dir:1|-1){
   if(pkind==='digital'||pkind==='membership'||isPreorder(prod as any))continue;
   if(pkind==='bundle'){
    for(const c of await bundleComponents(storeId,prod.id)){
-    if(!c.trackStock)continue;const need=c.qty*item.quantity;
+    if(!c.trackStock||(c.unavailable&&dir===1))continue;const need=c.qty*item.quantity; // restock skips withdrawn components
     if(c.variantId){if(dir===1)await tx.variant.update({where:{id:c.variantId},data:{stock:{increment:need}}});
      else{const r=await tx.variant.updateMany({where:{id:c.variantId,stock:{gte:need}},data:{stock:{decrement:need}}});
       if(r.count===0)throw new Error('STOCK:'+item.title);}}
@@ -107,15 +108,23 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
  // Staff sending only forbidden fields (e.g. price) is a permission error,
  // not a silent no-op success.
  if(!admin&&Object.keys(data).length===0&&Object.keys(body).length>0)return err('Owner/admin only for that change.',403);
- for(const k of ['price','compareAt','stock','value','minOrder','maxDiscount','balance','weightKg'])if(k in data){
+ // Strict numbers/dates (next50): Number(true)=1, Number([])=0 and
+ // new Date(true|[])=epoch manufactured a Rs1/free price, a Rs1 cap, or
+ // an instantly-published scheduled product from corrupt payloads.
+ for(const k of ['price','compareAt','stock','value','minOrder','maxDiscount','balance','weightKg','preorderDepositPercent'])if(k in data){
    if(data[k]===null&&['price','stock','value','balance'].includes(k))return err('That field cannot be blank.');
-   data[k]=data[k]===''||data[k]==null?null:Number(data[k]);
-   if(data[k]!=null&&!Number.isFinite(data[k]))return err('Enter a valid number.');
+   const raw=data[k];data[k]=raw===''||raw==null?null:parseStrictNumber(raw);
+   if(raw!==''&&raw!=null&&data[k]==null)return err('Enter a valid number.');
    if(data[k]!=null&&data[k]<0)return err('That cannot be negative.');}
- if('usageLimit' in data)data.usageLimit=data.usageLimit===''||data.usageLimit==null?null:Math.floor(Number(data.usageLimit));
- if('expiresAt' in data)data.expiresAt=data.expiresAt?new Date(data.expiresAt):null;
- if('startsAt' in data)data.startsAt=data.startsAt?new Date(data.startsAt):null;
- if('minQty' in data)data.minQty=data.minQty===''||data.minQty==null?null:Math.floor(Number(data.minQty));
+ if('preorderDepositPercent' in data&&data.preorderDepositPercent!=null)
+   data.preorderDepositPercent=Math.min(100,Math.floor(data.preorderDepositPercent));
+ for(const k of ['usageLimit','minQty','perCustomerLimit','buyQty','getQty','getPercent','maxOrder'])if(k in data){
+   const raw=data[k];const n=raw===''||raw==null?null:parseStrictNumber(raw);
+   if(raw!==''&&raw!=null&&n==null)return err('Enter a valid number.');
+   data[k]=n==null?null:(k==='getPercent'||k==='maxOrder'?n:Math.floor(n));}
+ for(const k of ['expiresAt','startsAt','preorderReleaseAt'])if(k in data){
+   const raw=data[k];data[k]=raw?parseStrictDate(raw):null;
+   if(raw&&!data[k])return err('Invalid date.');}
  if('usageLimit' in data&&data.usageLimit!=null&&(!Number.isFinite(data.usageLimit)||data.usageLimit<1))return err('Usage limit must be at least 1, or blank for unlimited.');
  if('expiresAt' in data&&data.expiresAt&&isNaN(data.expiresAt.getTime()))return err('Invalid expiry date.');
  if('startsAt' in data&&data.startsAt&&isNaN(data.startsAt.getTime()))return err('Invalid start date.');
@@ -129,7 +138,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
    return err(['refunded','returned','partially_refunded'].includes(data.status)?'Use the refund/return action on the order page (owner/admin, with amount and reason).':'Bad status');
  if(resource==='products'&&data.status&&!['active','draft','archived'].includes(data.status))return err('Bad status');
  if(resource==='products'&&data.visibility&&!['visible','unlisted','hidden'].includes(data.visibility))return err('Bad visibility');
- if(resource==='products'&&'publishAt' in data){data.publishAt=data.publishAt?new Date(data.publishAt):null;if(data.publishAt&&isNaN(data.publishAt.getTime()))return err('Invalid publish date.')}
+ if(resource==='products'&&'publishAt' in data){const raw=data.publishAt;data.publishAt=raw?parseStrictDate(raw):null;if(raw&&!data.publishAt)return err('Invalid publish date.')}
  if(resource==='products'){
    if('descriptionHtml' in data){data.descriptionHtml=sanitizeHtml(String(data.descriptionHtml??'').slice(0,20000));if(data.descriptionHtml)data.description=htmlToText(data.descriptionHtml).slice(0,5000)}
    if('tags' in data)data.tags=normalizeTags(data.tags);
@@ -144,8 +153,8 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      if(RESERVED_SLUGS_CONTENT.has(data.slug))return err(`"${data.slug}" is a reserved address.`)}
    for(const k of ['seoTitle','seoDescription'])if(k in data)data[k]=String(data[k]??'').trim().slice(0,k==='seoTitle'?200:400);
    if('ogImage' in data&&!isValidProductImageUrl(data.ogImage))return err('Social image must be an uploaded file, an http(s) image URL, or a path starting with /.');
-   if('publishAt' in data){data.publishAt=data.publishAt?new Date(data.publishAt):null;
-     if(data.publishAt&&isNaN(data.publishAt.getTime()))return err('Invalid publish date.')}
+   if('publishAt' in data){const raw=data.publishAt;data.publishAt=raw?parseStrictDate(raw):null;
+     if(raw&&!data.publishAt)return err('Invalid publish date.')}
    if(resource==='posts'){
      if('tags' in data)data.tags=normalizePostTags(data.tags);
      for(const k of ['imageAlt','authorName'])if(k in data)data[k]=String(data[k]??'').trim().slice(0,k==='authorName'?80:200);
@@ -390,7 +399,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
     }
      const key:any=({confirmed:'order_confirmation',ready_for_pickup:'order_ready_pickup',shipped:'order_shipped',delivered:'order_delivered',cancelled:'order_cancelled'} as any)[to];
      emitWebhook(ctx.store.id,'order.updated',orderWebhookData({...updated,items:existing.items})).catch(()=>{});
-     const notifOff=key==='order_confirmation'&&!notificationsFromSettings(parseJSON<any>(ctx.store.settings,{})).orderConfirmation;
+     const notifOff=key==='order_confirmation'&&!notificationsFromSettings(ctx.store.settings).orderConfirmation;
      if(key&&existing.email&&!notifOff){const {latestBooking,trackingInfoText}=await import('@/lib/notifications-center');const booking=to==='shipped'?await latestBooking(existing.id):null;sendStoreTemplate(ctx.store,key,existing.email,{customer_name:existing.name,order_number:existing.number,order_total:`${existing.currency||'Rs'} ${existing.total}`,payment_method:existing.paymentMethod,tracking_info:trackingInfoText(booking)},{idempotencyKey:to==='shipped'?`order:${id}:shipped:${booking?.trackingNumber||''}`:`order:${id}:status:${to}`}).catch(()=>{});}
      return NextResponse.json({ok:true,data:dto(resource,updated,admin),...(activationWarning?{warning:activationWarning}:{})});
    }

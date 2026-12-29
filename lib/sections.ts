@@ -6,6 +6,38 @@
 import type {Section} from './utils';
 import {isPublicHttpUrl} from './url-guard';
 export type {Section};
+/* String({...}) rendered "[object Object]" as a section title/text
+   (next44 probe): only real text/numbers survive coercion. */
+// Disabled section/block with wrong-type enabled ("false"/0/"off")
+// read as enabled and rendered again (incl. custom HTML). Absent
+// keeps legacy enabled; only explicit true-ish is on.
+const sectionEnabled=(v:any)=>v===undefined||v===null||v===''
+  ||v===true||v===1
+  ||(typeof v==='string'&&['true','1'].includes(v.trim().toLowerCase()));
+/* Boolean section settings are stored as strings, but each reader
+   recognised a different spelling: hideButton "true" showed the
+   button, hideSoldOut:true unticked its checkbox, showAverage
+   "false" kept the badge (next50 probe). Canonicalise the known
+   flags to the one spelling every reader already checks. */
+const canonSettings=(raw:any)=>{
+ const out=Object.fromEntries(Object.entries(raw).slice(0,20)
+  .filter(([,v])=>typeof v==='string'||typeof v==='number'||typeof v==='boolean')
+  .map(([k,v])=>[k.slice(0,40),String(v).slice(0,2000)]));
+ const on=(v:any)=>v===true||v===1
+  ||(typeof v==='string'&&['true','1'].includes(v.trim().toLowerCase()));
+ const off=(v:any)=>v===false||v===0
+  ||(typeof v==='string'&&['false','0',''].includes(v.trim().toLowerCase()));
+ const put=(k:string,onVal:string,offVal:string)=>{
+  if(!(k in raw))return;
+  if(on(raw[k]))out[k]=onVal;else if(off(raw[k]))out[k]=offVal;};
+ put('hideButton','1','');
+ put('showViewAll','true','false');
+ put('hideSoldOut','true','false');
+ put('showCollectionImage','true','false');
+ put('showAverage','1','0');
+ return out;};
+const txt=(v:any,fb='')=>typeof v==='string'?v
+ :typeof v==='number'&&Number.isFinite(v)?String(v):fb;
 
 export const SECTION_TYPES=[
  'hero','featured','collections','products','featured-collection','banner',
@@ -62,7 +94,7 @@ export function duplicateSection(s:Section):Section{
  // the source section's blocks.
  if(Array.isArray(copy.blocks))copy.blocks=copy.blocks.map((b:any,i:number)=>
   ({...b,id:`blk-${i}-${c.id}`}));
- return {...copy,id:c.id,title:`${s.title} (copy)`.slice(0,200)};
+ return {...copy,id:c.id,title:`${txt(s.title,'Section')} (copy)`.slice(0,200)};
 }
 /** Coerce stored/legacy JSON into safe sections (unique ids, known types). */
 export function normalizeSections(raw:any):Section[]{
@@ -73,14 +105,12 @@ export function normalizeSections(raw:any):Section[]{
   if(seen.has(id))id=newSection(String(s.type||'text')).id;
   seen.add(id);
   return {id,type:(SECTION_TYPES as readonly string[]).includes(s.type)?s.type:'text',
-   title:String(s.title??'Section').slice(0,200),text:String(s.text??'').slice(0,5000),
-   enabled:s.enabled!==false,image:String(s.image??'').slice(0,2000),
-   collectionSlug:String(s.collectionSlug??'').slice(0,100),
-   html:String(s.html??'').slice(0,20000),css:String(s.css??'').slice(0,10000),
+   title:txt(s.title,'Section').slice(0,200),text:txt(s.text).slice(0,5000),
+   enabled:sectionEnabled(s.enabled),image:txt(s.image).slice(0,2000),
+   collectionSlug:txt(s.collectionSlug).slice(0,100),
+   html:txt(s.html).slice(0,20000),css:txt(s.css).slice(0,10000),
    settings:(s.settings&&typeof s.settings==='object'&&!Array.isArray(s.settings))
-     ?Object.fromEntries(Object.entries(s.settings).slice(0,20)
-     .filter(([,v])=>typeof v==='string'||typeof v==='number'||typeof v==='boolean')
-     .map(([k,v])=>[k.slice(0,40),String(v).slice(0,2000)])):{},
+     ?canonSettings(s.settings):{},
    blocks:normalizeBlocks(s.blocks)};
  });
 }
@@ -91,18 +121,18 @@ export function normalizeBlocks(raw:any){
   let id=String(b.id||'').slice(0,50)||`blk-${i}-${Math.random().toString(36).slice(2,7)}`;
   if(seen.has(id))id=`blk-${i}-${Math.random().toString(36).slice(2,7)}`;
   seen.add(id);
-  return{id,title:String(b.title??'').slice(0,200),text:String(b.text??'').slice(0,2000),
-   image:String(b.image??'').slice(0,2000),link:String(b.link??'').slice(0,500),
-   enabled:b.enabled!==false};});
+  return{id,title:txt(b.title).slice(0,200),text:txt(b.text).slice(0,2000),
+   image:txt(b.image).slice(0,2000),link:txt(b.link).slice(0,500),
+   enabled:sectionEnabled(b.enabled)};});
  return out.length?out:undefined;
 }
 /** Enabled blocks, or rows parsed from legacy newline text (pre-blocks sections). */
 export function sectionBlocks(s:Section):{title:string;text:string;image?:string;link?:string}[]{
  if(Array.isArray(s?.blocks)&&s.blocks.length)
-  return s.blocks.filter(b=>b&&typeof b==='object'&&b.enabled!==false)
-   .map(b=>({title:String(b.title??''),text:String(b.text??''),
-     image:String(b.image??''),link:String(b.link??'')}));
- return String(s?.text||'').split('\n').map(l=>l.trim()).filter(Boolean).slice(0,MAX_BLOCKS)
+  return s.blocks.filter(b=>b&&typeof b==='object'&&sectionEnabled(b.enabled))
+   .map(b=>({title:txt(b.title),text:txt(b.text),
+     image:txt(b.image),link:txt(b.link)}));
+ return txt(s?.text).split('\n').map(l=>l.trim()).filter(Boolean).slice(0,MAX_BLOCKS)
   .map(line=>{const[h,...rest]=line.split(' — ');
    if(s.type==='logo-list'){const[name,img]=line.split('|').map(x=>x.trim());
     return{title:name||'',text:'',image:img||''};}

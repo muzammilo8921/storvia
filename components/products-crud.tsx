@@ -42,7 +42,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   const [busy, setBusy] = useState('');
   const [filter, setFilterState] = useState({ q: '', status: 'all', collectionId: 'all', stock: 'all', sort: 'newest' });
   const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(20);
-  const setFilter = (f: typeof filter) => { setFilterState(f); setPage(1); };
+  const setFilter = (f: typeof filter) => { setFilterState(f); setPage(1); setMsg(''); };
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkTag, setBulkTag] = useState(''); const [bulkCollection, setBulkCollection] = useState('');
   const [bulkPricePct, setBulkPricePct] = useState('');
@@ -62,6 +62,15 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   // Product row already created in this form session: if the digital-file
   // step then fails, retry must PATCH it, not POST a duplicate product.
   const createdIdRef = useRef('');
+  // Same-tick double-tap: `busy` is state, so Duplicate / Save / bulk
+  // each fired twice and confirm dialogs queued a second copy.
+  const actLock = useRef(false);
+  const confirmLock = useRef(false);
+  const undoLock = useRef(false);
+  const formStateRef = useRef(form); formStateRef.current = form;
+  const ask = async (opts: any) => { if (confirmLock.current) return false;
+    confirmLock.current = true;
+    try { return await confirmDialog(opts); } finally { confirmLock.current = false; } };
   const dirty = show && JSON.stringify(form) !== snapshotRef.current;
   // Sidebar/bottom-nav leave used to discard edits silently (only in-page
   // Cancel/switch asked; existing-product edits are not autosaved).
@@ -86,7 +95,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
 
   async function discardOk() {
     if (!dirty) return true;
-    return confirmDialog({
+    return ask({
       title: 'Discard unsaved changes?',
       description: editing
         ? `Your edits to “${editing.title}” have not been saved yet and are not autosaved.`
@@ -116,12 +125,14 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
     try { r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); }
     catch { throw new Error(NETWORK_ERROR('That change')); }
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(humanError({ status: r.status, server: d.error, action: 'That change',
+    if (!r.ok || d.ok === false) throw new Error(humanError({ status: r.status, server: d.error, action: 'That change',
       dataSafe: 'Nothing else was changed.' }));
     return d;
   }
   async function save(e: any) {
-    e.preventDefault(); setErr(''); setTitleErr('');
+    e.preventDefault();
+    if (actLock.current) return;
+    setErr(''); setTitleErr('');
     const problem = validateProductForm(form);
     if (problem) { // Title problems belong under the title field, not at form top far from Save.
       if (/^Title/.test(problem)) { setTitleErr(problem); titleRef.current?.focus(); titleRef.current?.scrollIntoView({block:'center'}); }
@@ -129,27 +140,34 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       return; }
     if (form.status === 'active') {
       const missing = publishChecklist(form).filter((c) => !c.ok);
-      if (missing.length && !(await confirmDialog({
+      if (missing.length && !(await ask({
         title: 'Publish with gaps?',
         description: missing.map((c) => `• ${c.label}`).join('\n') + '\nShoppers will see this product as-is.',
         confirmLabel: 'Publish anyway' }))) return;
     }
-    setBusy('save');
+    actLock.current = true; setBusy('save');
+    const sentForm = form;
     try {
-      const payload = productPayload(form);
+      const payload = productPayload(sentForm);
       let productId = editing?.id || createdIdRef.current;
       if (productId) await call(`/api/dashboard/${slug}/products/${productId}`, 'PATCH', payload);
       else { const created = await call(`/api/dashboard/${slug}/products`, 'POST', payload);
         productId = created?.data?.id || created?.id || ''; createdIdRef.current = productId; }
       // Digital download file (C12): private endpoint, never on the product.
-      if (productId && (form.digitalUrl.trim() || editing?.digitalFile))
-        await call(`/api/dashboard/${slug}/digital-files`, 'POST', form.digitalUrl.trim()
-          ? { action: 'set', productId, name: form.digitalName.trim(), url: form.digitalUrl.trim(),
-              downloadLimit: Number(form.digitalLimit), expiryDays: Number(form.digitalExpiry) }
+      if (productId && (sentForm.digitalUrl.trim() || editing?.digitalFile))
+        await call(`/api/dashboard/${slug}/digital-files`, 'POST', sentForm.digitalUrl.trim()
+          ? { action: 'set', productId, name: sentForm.digitalName.trim(), url: sentForm.digitalUrl.trim(),
+              downloadLimit: Number(sentForm.digitalLimit), expiryDays: Number(sentForm.digitalExpiry) }
           : { action: 'delete', productId });
       const done = editing ? `“${payload.title}” updated.` : `“${payload.title}” added.`;
-      if (!editing) { try { localStorage.removeItem(draftKey); } catch {} setAutosaved(''); }
-      setShow(false); setMsg(done);
+      // Edits typed during the save were closed over as if saved.
+      if (JSON.stringify(formStateRef.current) !== JSON.stringify(sentForm)) {
+        snapshotRef.current = JSON.stringify(sentForm);
+        setMsg(done + ' Newer edits are not saved yet.');
+      } else {
+        if (!editing) { try { localStorage.removeItem(draftKey); } catch {} setAutosaved(''); }
+        setShow(false); setMsg(done);
+      }
       router.refresh();
     } catch (ex: any) {
       // Partial save truth: product row may already exist (digital step failed).
@@ -157,18 +175,23 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
         ? `“${form.title}” itself is saved, but the download link didn't save. Press save again to retry the link — it updates the same product, no duplicate. (${ex.message})`
         : ex.message;
       setErr(m); // shown above the Save row — no duplicate toast saying the same.
-    } finally { setBusy(''); }
+    } finally { actLock.current = false; setBusy(''); }
   }
   async function act(key: string, fn: () => Promise<void>, done: string,
       undo?: { label: string; run: () => Promise<void> }) {
+    if (actLock.current) return;
+    actLock.current = true;
     setBusy(key); setErr(''); setMsg('');
     // Said once: row/bulk actions happen far below the top banner, so the
     // result is the toast (Undo rides in it) — not banner + toast, same words.
     try { await fn();
       toast.success(done, undo ? { duration: 8000, action: { label: undo.label,
-        onClick: () => undo.run().catch((e: any) => toast.error(e.message)) } } : undefined);
+        onClick: () => { if (undoLock.current) return; undoLock.current = true;
+          undo.run().catch((e: any) => toast.error(e.message))
+            .finally(() => { undoLock.current = false; }); } } } : undefined);
       router.refresh(); }
-    catch (ex: any) { toast.error(ex.message); } finally { setBusy(''); }
+    catch (ex: any) { toast.error(ex.message); }
+    finally { actLock.current = false; setBusy(''); }
   }
   const duplicate = (p: ProductLike) => act(`dup-${p.id}`, async () => {
     const f = productToForm(p);
@@ -186,7 +209,7 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
       await call(`/api/dashboard/${slug}/products/${p.id}`, 'PATCH', { status: prev }); router.refresh(); } });
   };
   const toggle = async (p: ProductLike) => {
-    if (p.status !== 'active' && (!(p.price > 0) || !p.image) && !(await confirmDialog({
+    if (p.status !== 'active' && (!(p.price > 0) || !p.image) && !(await ask({
       title: `Publish “${p.title}”?`,
       description: [!(p.price > 0) ? '• Price is 0 — shoppers can order it free.' : '', !p.image ? '• No photo yet.' : ''].filter(Boolean).join('\n'),
       confirmLabel: 'Publish anyway' }))) return;
@@ -208,26 +231,32 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   const types = useMemo(() => [...new Set(items.map((i) => i.productType).filter(Boolean))], [items]);
   async function bulk(action: string, value = '') {
     const ids = [...selected]; if (!ids.length) return;
-    if (action === 'price-percent' && !(await confirmDialog({
+    if (action === 'price-percent' && !(await ask({
       title: `Change prices by ${value}% on ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
       description: 'Product, variant and compare-at prices all move by this percent. This cannot be undone automatically.',
       confirmLabel: 'Change prices' }))) return;
-    if (['active','draft','archived'].includes(action) && !(await confirmDialog({
+    if (['active','draft','archived'].includes(action) && !(await ask({
       title: `${action === 'active' ? 'Publish' : action === 'draft' ? 'Pause' : 'Move to trash'} ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
       description: action === 'active' ? 'All selected products go live for shoppers at once.' : 'Selected products hide from shoppers. Past orders stay.',
       confirmLabel: 'Yes, do it' }))) return;
-    if (action === 'set-collection' && !value && !(await confirmDialog({
+    if (action === 'set-collection' && !value && !(await ask({
       title: `Remove ${ids.length} product${ids.length > 1 ? 's' : ''} from their collection?`,
       description: 'They stay in your store, just not in any collection.',
       confirmLabel: 'Remove from collection' }))) return;
-    if (action === 'delete' && !(await confirmDialog({
+    if (action === 'delete' && !(await ask({
       title: `Delete ${ids.length} product${ids.length > 1 ? 's' : ''}?`,
       description: 'Variants and reviews are removed too. Past orders keep their line items. This cannot be undone.',
       confirmLabel: 'Delete products', danger: true }))) return;
+    const sentTag = bulkTag, sentPct = bulkPricePct;
     await act('bulk', async () => {
       const d = await call(`/api/dashboard/${slug}/products-bulk`, 'POST', { ids, action, value });
-      setSelected(new Set()); setBulkTag(''); setBulkPricePct('');
+      // Rows ticked / values typed during the bulk run were wiped too.
+      setSelected(cur => new Set([...cur].filter(id => !ids.includes(id))));
+      setBulkTag(cur => cur === sentTag ? '' : cur);
+      setBulkPricePct(cur => cur === sentPct ? '' : cur);
       if (action === 'delete' && editing && ids.includes(editing.id)) { setShow(false); setEditing(null); }
+      if (typeof d.count !== 'number') throw new Error('Bulk change could not be confirmed — check the products before retrying.' +
+        (action === 'price-percent' ? ' Retrying would adjust prices again.' : ''));
       if (d.count !== ids.length) throw new Error(`Only ${d.count} of ${ids.length} products were updated.` +
         (action === 'price-percent' ? ' Check prices before retrying — retrying would adjust the updated ones again.' : ''));
     }, `${ids.length} product${ids.length > 1 ? 's' : ''} updated.`);
@@ -235,11 +264,9 @@ export function ProductsCrud({ slug, items, collections, currency = 'Rs' }: { sl
   const togglePick = (k: 'upsellIds' | 'crossSellIds', id: string) =>
     set(k, form[k].includes(id) ? form[k].filter((x) => x !== id) : [...form[k], id].slice(0, 12));
   const del = async (p: ProductLike) => {
-    // Glass confirm (ModalProvider in app/layout.tsx) instead of native
-    // window.confirm; busy locks row buttons so a double-click can't queue
-    // a second dialog behind the first.
+    if (confirmLock.current || actLock.current) return;
     setBusy(`del-${p.id}`);
-    const ok = await confirmDialog({
+    const ok = await ask({
       title: `Delete “${p.title}”?`,
       description: 'Its variants and reviews are removed too. Past orders keep their line items. This cannot be undone.',
       confirmLabel: 'Delete product', danger: true,

@@ -14,6 +14,7 @@
 // unless the seller set uncovered='block' ("we don't deliver there").
 // Server always re-prices the chosen option id — client fees are ignored.
 import {canonicalCountryCode} from './countries';
+import {parseStrictNumber,badNumericValue,isOffValue} from './validation';
 export type ShippingRateKind = 'ship' | 'local';
 export type ShippingRate = {
   id: string; name: string; kind: ShippingRateKind;
@@ -54,16 +55,28 @@ export type QuoteOpts = {
   /** Extra free-over threshold (e.g. market free-over, base currency). */
   freeOverOverride?: number;
 };
-const num = (v: any, max = 1_000_000) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0 };
+// Strict (next51): price:[] was a free active rate, freeOver:[1] free
+// over Rs 1, maxOrder:[] unbounded — arrays passed the NaN guard.
+const num = (v: any, max = 1_000_000) => { const n = parseStrictNumber(v); return n !== null ? Math.min(max, Math.max(0, n)) : 0 };
 const str = (v: any, max: number) => typeof v === 'string' ? v.trim().slice(0, max) : '';
 const list = (v: any) => Array.isArray(v)
   ? [...new Set(v.map((x: any) => str(x, 100)).filter(Boolean))].slice(0, 100)
   : typeof v === 'string' ? [...new Set(v.split(',').map(s => s.trim()).filter(Boolean))].slice(0, 100) : [];
 const uid = (v: any, fb: string) => /^[a-zA-Z0-9_-]{1,60}$/.test(String(v || '')) ? String(v) : fb;
 const round2 = (n: number) => Math.round(n * 100) / 100;
+// Wrong-type stored values must not widen: active:"false" is OFF (absent
+// stays legacy-on), and a present-but-non-numeric money/bound field makes
+// the rate/pickup unusable instead of pricing it at 0 / unbounded.
+const isOff = isOffValue; // " FALSE "/"off" no longer resurrect a rate/zone/pickup
+const badNum = badNumericValue;
+const plainObj = (v: any) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export function normalizeRate(raw: any, i = 0): ShippingRate {
-  const o = raw && typeof raw === 'object' ? raw : {};
+  // Corrupt entry ("x"/[]/null in the rates array) read as an active
+  // Rs 0 "Standard" rate = free shipping in that zone. Inactive instead.
+  const o = plainObj(raw) ? raw : {};
+  const corrupt = !plainObj(raw)
+    || ['price','perKg','perItem','freeOver','minOrder','maxOrder','minWeightKg','maxWeightKg'].some(k => badNum(o[k]));
   return {
     id: uid(o.id, `rate-${i + 1}`), name: str(o.name, 80) || 'Standard',
     kind: o.kind === 'local' ? 'local' : 'ship',
@@ -71,11 +84,18 @@ export function normalizeRate(raw: any, i = 0): ShippingRate {
     freeOver: num(o.freeOver, 100_000_000),
     minOrder: num(o.minOrder, 100_000_000), maxOrder: num(o.maxOrder, 100_000_000),
     minWeightKg: num(o.minWeightKg, 1000), maxWeightKg: num(o.maxWeightKg, 1000),
-    estimate: str(o.estimate, 80), info: str(o.info, 300), active: o.active !== false,
+    estimate: str(o.estimate, 80), info: str(o.info, 300), active: !corrupt && !isOff(o.active),
   };
 }
 export function normalizeZone(raw: any, i = 0): ShippingZone {
-  const o = raw && typeof raw === 'object' ? raw : {};
+  // Corrupt entry read as an active zone with no geography = matches
+  // every address, then flat fallback bypassed uncovered='block'.
+  // Wrong-type geography/rates likewise widen (geo dropped / no rates).
+  const o = plainObj(raw) ? raw : {};
+  const corrupt = !plainObj(raw)
+    || (o.rates !== undefined && !Array.isArray(o.rates))
+    || ['cities','provinces','postals','countries'].some(k =>
+      o[k] !== undefined && !Array.isArray(o[k]) && typeof o[k] !== 'string');
   return {
     id: uid(o.id, `zone-${i + 1}`), name: str(o.name, 80) || `Zone ${i + 1}`,
     cities: list(o.cities), provinces: list(o.provinces),
@@ -86,7 +106,7 @@ export function normalizeZone(raw: any, i = 0): ShippingZone {
     // canonical destination and validateZones rejects them on save.
     countries: [...new Set(list(o.countries).map(c=>c==='*'?'*':(canonicalCountryCode(c)||c)))],
     rates: (Array.isArray(o.rates) ? o.rates : []).slice(0, 20).map(normalizeRate),
-    active: o.active !== false,
+    active: !corrupt && !isOff(o.active),
   };
 }
 export function normalizeZones(raw: unknown): ShippingZone[] {
@@ -94,12 +114,14 @@ export function normalizeZones(raw: unknown): ShippingZone[] {
 }
 export function normalizePickupLocations(raw: unknown): PickupLocation[] {
   return (Array.isArray(raw) ? raw : []).slice(0, 20).map((r: any, i: number) => {
-    const o = r && typeof r === 'object' ? r : {};
+    // Corrupt entry read as active free "Store pickup" with no address.
+    const o = plainObj(r) ? r : {};
+    const corrupt = !plainObj(r) || badNum(o.fee) || badNum(o.freeOver);
     return {
       id: uid(o.id, `pickup-${i + 1}`), name: str(o.name, 80) || 'Store pickup',
       address: str(o.address, 300), instructions: str(o.instructions, 500),
       processingTime: str(o.processingTime, 80),
-      fee: num(o.fee), freeOver: num(o.freeOver, 100_000_000), active: o.active !== false,
+      fee: num(o.fee), freeOver: num(o.freeOver, 100_000_000), active: !corrupt && !isOff(o.active),
     };
   });
 }
@@ -155,6 +177,9 @@ export function postalMatches(patterns: string[], postal: string): boolean {
  *  A zone listing a dimension the address doesn't satisfy never matches. */
 export function zoneScore(z: ShippingZone, dest: { city?: string; province?: string; postalCode?: string; country?: string }): number {
   if (!z.active) return -1;
+  // No geography at all never matches (validateZones forbids saving it;
+  // a legacy/corrupt row must not become match-everywhere — use '*').
+  if (!z.cities.length && !z.provinces.length && !z.postals.length && !z.countries.length) return -1;
   const city = norm(dest.city || ''), province = norm(dest.province || '');
   // Destination name/alias/ISO all canonicalize; unknown/empty = null and
   // can only match a '*' catch-all, never a country zone (fail closed).
@@ -194,10 +219,12 @@ export function quoteOptions(settings: any, opts: QuoteOpts): ShippingOption[] {
   const s = settings && typeof settings === 'object' ? settings : {};
   if (opts.requiresShipping === false)
     return [{ id: 'none', kind: 'ship', fee: 0, free: true, zoneName: null, rateName: null, estimate: '', info: '', freeOver: 0, source: 'none' }];
-  const subtotal = Math.max(0, Number(opts.subtotal) || 0);
-  const weight = Math.max(0, Number(opts.weightKg) || 0);
-  const items = Math.max(0, Math.floor(Number(opts.itemCount) || 0));
-  const storeFreeOver = effectiveFreeOver(num(s.freeShippingOver, 100_000_000), num(opts.freeOverOverride, 100_000_000));
+  const subtotal = Math.max(0, parseStrictNumber(opts.subtotal) || 0);
+  const weight = Math.max(0, parseStrictNumber(opts.weightKg) || 0);
+  const items = Math.max(0, Math.floor(parseStrictNumber(opts.itemCount) || 0));
+  // freeShippingOver:true coerced to a Rs 1 free-shipping threshold.
+  const storeFreeOver = effectiveFreeOver(badNum(s.freeShippingOver) ? 0 : num(s.freeShippingOver, 100_000_000),
+    typeof opts.freeOverOverride === 'boolean' ? 0 : num(opts.freeOverOverride, 100_000_000));
   const zones = normalizeZones(s.shippingZones);
   const zone = matchZone(zones, opts.city || '', opts.country || s.country || '',
     { province: opts.province, postalCode: opts.postalCode });
@@ -223,7 +250,14 @@ export function quoteOptions(settings: any, opts: QuoteOpts): ShippingOption[] {
       });
     }
   }
-  if (!out.length && s.shippingUncovered !== 'block') {
+  // Present-but-corrupt shippingZones (non-array) or an invalid
+  // shippingUncovered value must not fall back to flat delivery
+  // everywhere; absent keys keep the legacy flat behaviour. An invalid
+  // flat fee likewise blocks instead of shipping free.
+  const zonesCorrupt = s.shippingZones !== undefined && !Array.isArray(s.shippingZones);
+  const uncovered = s.shippingUncovered === undefined || s.shippingUncovered === ''
+    || s.shippingUncovered === 'flat' ? 'flat' : 'block';
+  if (!out.length && !zonesCorrupt && uncovered !== 'block' && !badNum(s.shippingFee)) {
     const free = storeFreeOver > 0 && subtotal >= storeFreeOver;
     out.push({
       id: 'flat', kind: 'ship', fee: free ? 0 : num(s.shippingFee), free,
@@ -239,7 +273,7 @@ export function quoteOptions(settings: any, opts: QuoteOpts): ShippingOption[] {
     if (subtotal >= storeFreeOver) { out[0].fee = 0; out[0].free = true; }
     out.sort((a, b) => a.fee - b.fee);
   }
-  const hidePaid = s.shippingHidePaidWhenFree !== false;
+  const hidePaid = !(s.shippingHidePaidWhenFree === false || s.shippingHidePaidWhenFree === 'false' || s.shippingHidePaidWhenFree === 0 || s.shippingHidePaidWhenFree === '0');
   const delivery = hidePaid && out.some(o => o.free && o.fee === 0)
     ? out.filter(o => o.fee === 0) : out;
   for (const p of normalizePickupLocations(s.pickupLocations)) {

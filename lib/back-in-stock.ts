@@ -1,6 +1,7 @@
 import {prisma} from './prisma';
 import {hasApp} from './apps';
 import {isProductLive} from './products';
+import {isOffValue,parseStrictNumber} from './validation';
 
 // Back in Stock app: per-product AND per-variant notify-me requests.
 // (Rewritten from raw SQLite SQL — `?` placeholders/DATETIME — which could
@@ -12,7 +13,11 @@ import {isProductLive} from './products';
 
 export type SubscribeResult={ok:true;already:boolean}|{ok:false;status:number;error:string};
 
-const sellable=(v:any)=>!!v&&v.active!==false&&(v.trackStock===false||v.stock>0||String(v.backorder||'').startsWith('allow'));
+// next53: active:"false"/"off" counted sellable (notify mail for a disabled
+// variant, subscribe falsely 409). trackStock keeps exact-false: broadening
+// "off" there would grant untracked. Stock must be a real number.
+export const isSellableVariant=(v:any)=>!!v&&!isOffValue(v.active)&&(v.trackStock===false||(parseStrictNumber(v.stock)??0)>0||(v.backorder==='allow'||v.backorder==='allow_notify'));
+const sellable=isSellableVariant;
 
 export async function subscribeStockAlert(storeSlug:string,productId:string,emailRaw:string,variantId='',memberAuthorized=false):Promise<SubscribeResult>{
  const email=emailRaw.toLowerCase().trim().replace(/\.+$/,''); // dotted = same mailbox (dedupe/victim cap/opt-out)
@@ -88,24 +93,28 @@ export async function notifyBackInStock(productId:string):Promise<number>{
  if(!hasApp(product.store,'backinstock'))return 0;
  const anyBuyable=product.variants.length?product.variants.some(sellable):product.stock>0;
  if(!anyBuyable)return 0;
- // Page through ALL pending alerts by id cursor (no silent 500 cap);
- // alerts left pending (variant still out, ex-member, send failure)
- // are not revisited because the cursor only moves forward.
- const pending:any[]=[];let cursor='';
- for(;;){
-  const batch=await (prisma as any).stockAlert.findMany({
-   where:{productId,status:'pending',...(cursor?{id:{gt:cursor}}:{})},
-   take:500,orderBy:{id:'asc'}});
-  pending.push(...batch);
-  if(batch.length<500)break;
-  cursor=batch[batch.length-1].id;
- }
- if(!pending.length)return 0;
+ // Page-stream pending alerts by id cursor (batch65): loading ALL
+ // pending into memory then mailing sequentially had no deadline —
+ // a popular restock held the request/cron until killed, alerts
+ // half-mailed with no record. 25s budget, page by page; unreached
+ // alerts stay pending for the next restock/notify (idempotent key
+ // makes re-mail safe), and the stop is logged, never silent.
  const base=(process.env.NEXT_PUBLIC_APP_URL||process.env.APP_URL||'').replace(/\/$/,'');
  const url=`${base}/s/${product.store.slug}/product/${product.id}`;
  let sent=0;
  const memberOnly=!!(product as any).memberOnly;
- for(const alert of pending){
+ const deadline=Date.now()+25_000;
+ let cursor='';
+ pageLoop:
+ for(;;){
+  if(Date.now()>deadline){console.error('[back-in-stock] deadline exceeded before page scan, alerts remain pending');break}
+  const pending=await (prisma as any).stockAlert.findMany({
+   where:{productId,status:'pending',...(cursor?{id:{gt:cursor}}:{})},
+   take:200,orderBy:{id:'asc'}});
+  if(!pending.length)break;
+  cursor=pending[pending.length-1].id;
+  for(const alert of pending){
+  if(Date.now()>deadline){console.error('[back-in-stock] deadline exceeded, remaining alerts stay pending');break pageLoop}
   if(memberOnly){
    // Product became/stayed member-only: email only current members.
    const {emailIsMember}=await import('./member-access');
@@ -133,7 +142,8 @@ export async function notifyBackInStock(productId:string):Promise<number>{
     data:{status:'notified',notifiedAt:new Date()}});
    sent++;
   }catch{/* leave pending so a later restock/manual notify retries */}
- }
+  }
+ } // pageLoop
  return sent;
 }
 

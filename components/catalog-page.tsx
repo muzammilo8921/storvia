@@ -11,7 +11,7 @@ import {ViewToggle,parseView,catalogViewStyles} from './catalog-view';
 import {TrustBadges} from './trust-badges';import {Breadcrumbs} from './breadcrumbs';
 import {Pagination} from './pagination';
 import {parseRatingFilter,parsePagination,paginate,filterCatalog,catalogFacets,
- pickFacet,RATING_FILTERS,PAGE_SIZES,DEFAULT_PAGE_SIZE,minPurchasablePrice,isBuyable} from '@/lib/catalog';
+ pickFacet,RATING_FILTERS,PAGE_SIZES,DEFAULT_PAGE_SIZE,minPurchasablePrice,isBuyable,isOnSale} from '@/lib/catalog';
 /** Shared catalog grid for /shop and /collections/[slug]: search, collection,
  * price/rating/tag/vendor/type/sale/stock filters, sort, grid/list and
  * pagination — one implementation so the two URLs can never drift. */
@@ -47,14 +47,26 @@ export async function CatalogPage({storeSlug,sp,fixedCollectionSlug}:
  const vendor=pickFacet(sp.vendor,facets.vendors);
  const type=pickFacet(sp.type,facets.types);
  const filtered=filterCatalog(rawProducts,{tag,vendor,type,minRating,sale,stockOnly});
+ // dec29-next52: pill counts must honour the OTHER active filters —
+ // facets.sale/inStock counted the whole q/price set, so with a tag or
+ // rating on, the pill promised more than tapping it ever showed.
+ const saleCount=filterCatalog(rawProducts,{tag,vendor,type,minRating,stockOnly}).filter(isOnSale).length;
+ const stockBase=filterCatalog(rawProducts,{tag,vendor,type,minRating,sale});
+ const stockCount=stockBase.filter(isBuyable).length;
  const paged=paginate(filtered,page,perPage);
  const products=paged.items;
  const suggestion=q&&rawProducts.length===0?await suggestQuery(store.id,q):null;
  // Any filter change resets to page 1 unless the caller sets page explicitly.
  const href=(over:any={},base=basePath)=>{const n=new URLSearchParams();
+  // dec29-next52: carry ?collection= on /shop links — sale/stock pills,
+  // chips, view toggle and pagination silently dropped it and jumped
+  // out of the chosen collection to all products. Fixed-collection
+  // pages carry it in the path, so no param there.
   const v={q,sort,sale,stockOnly,tag,vendor,type,min:price.min,max:price.max,
-   rating:minRating,view,per:perPage,page:1,...over};
-  if(v.q)n.set('q',v.q);if(v.sort&&v.sort!=='new')n.set('sort',v.sort);
+   rating:minRating,view,per:perPage,page:1,
+   collection:fixedCollectionSlug?'':collection,...over};
+  if(v.q)n.set('q',v.q);if(v.collection)n.set('collection',v.collection);
+  if(v.sort&&v.sort!=='new')n.set('sort',v.sort);
   if(v.sale)n.set('sale','1');if(v.stockOnly)n.set('stock','1');
   if(v.tag)n.set('tag',v.tag);if(v.vendor)n.set('vendor',v.vendor);if(v.type)n.set('type',v.type);
   if(v.rating!==undefined)n.set('rating',String(v.rating));
@@ -64,8 +76,8 @@ export async function CatalogPage({storeSlug,sp,fixedCollectionSlug}:
   if(v.page>1)n.set('page',String(v.page));
   const qs=n.toString();return `${base}${qs?'?'+qs:''}`};
  const collectionHref=(slug:string)=>slug
-  ?href({},`/s/${storeSlug}/collections/${encodeURIComponent(slug)}`)
-  :href({},`/s/${storeSlug}/shop`);
+  ?href({collection:''},`/s/${storeSlug}/collections/${encodeURIComponent(slug)}`)
+  :href({collection:''},`/s/${storeSlug}/shop`);
  const shownCollections=collections.filter(c=>c._count.products>0||c.slug===collection);
  const SORT_ROMAN:any={relevance:'Sab se milti julti pehle',new:'Nayi pehle','best-selling':'Zyada bikne wali pehle',rating:'Zyada star wali pehle','price-low':'Qeemat: kam se zyada','price-high':'Qeemat: zyada se kam',title:'Naam A-Z','title-desc':'Naam Z-A',discount:'Sab se bari sale pehle',featured:'Khaas cheezein pehle',oldest:'Purani pehle'};
  const sortLabel:any=Object.fromEntries(CATALOG_SORTS.map(x=>[x.value,SORT_ROMAN[x.value]||x.label]));
@@ -127,9 +139,9 @@ export async function CatalogPage({storeSlug,sp,fixedCollectionSlug}:
    {shownCollections.map(c=><Link key={c.id} className={`${styles.pill} ${collection===c.slug?styles.pillOn:''}`} style={collection===c.slug?{background:t.accent}:undefined} aria-current={collection===c.slug?'true':undefined} href={collectionHref(c.slug)}>{c.title}<span className={styles.pillCount}>{c._count.products}</span></Link>)}
    <Link className={styles.pill} href={`/s/${storeSlug}/collections`}>Sab collections →</Link>
   </nav>}
-  {((facets.sale>0||sale)||(facets.inStock<rawProducts.length||stockOnly))&&<nav className={styles.pills} aria-label="Sale aur stock">
-   {(facets.sale>0||sale)&&<Link className={`${styles.pill} ${sale?styles.pillOn:''}`} style={sale?{background:t.accent}:undefined} aria-current={sale?'true':undefined} href={href({sale:!sale})}>{sale?'\u2713 ':''}Sale par hai<span className={styles.pillCount}>{facets.sale}</span></Link>}
-   {(facets.inStock<rawProducts.length||stockOnly)&&<Link className={`${styles.pill} ${stockOnly?styles.pillOn:''}`} style={stockOnly?{background:t.accent}:undefined} aria-current={stockOnly?'true':undefined} href={href({stockOnly:!stockOnly})}>{stockOnly?'\u2713 ':''}Stock mein hai<span className={styles.pillCount}>{facets.inStock}</span></Link>}
+  {((saleCount>0||sale)||(stockCount<stockBase.length||stockOnly))&&<nav className={styles.pills} aria-label="Sale aur stock">
+   {(saleCount>0||sale)&&<Link className={`${styles.pill} ${sale?styles.pillOn:''}`} style={sale?{background:t.accent}:undefined} aria-current={sale?'true':undefined} href={href({sale:!sale})}>{sale?'\u2713 ':''}Sale par hai<span className={styles.pillCount}>{saleCount}</span></Link>}
+   {(stockCount<stockBase.length||stockOnly)&&<Link className={`${styles.pill} ${stockOnly?styles.pillOn:''}`} style={stockOnly?{background:t.accent}:undefined} aria-current={stockOnly?'true':undefined} href={href({stockOnly:!stockOnly})}>{stockOnly?'\u2713 ':''}Stock mein hai<span className={styles.pillCount}>{stockCount}</span></Link>}
   </nav>}
   {activeCol&&(activeCol.description||activeCol.image)&&<section className={styles.colBanner} aria-label={`${activeCol.title} ke baray mein`}>
    {activeCol.image&&<img className={styles.colBannerImg} src={activeCol.image} alt={activeCol.title} loading="lazy"/>}

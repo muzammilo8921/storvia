@@ -10,6 +10,7 @@ import { parseJSON, defaultSettings } from '@/lib/utils';
 import { normalizeTags, parseTags } from '@/lib/customer-segments';
 import { appendOrderTimeline } from '@/lib/order-detail';
 import { bundleComponents } from '@/lib/product-types-server';
+import { parseStrictNumber } from '@/lib/validation';
 import { normalizeKind, isVirtualKind, isPreorder } from '@/lib/product-types';
 import { COD_OUTCOMES, COD_CHANNELS, codOutcomeTag, orderEditBlock,
   recomputeOrderTotals, stockDeltas, type CodOutcome } from '@/lib/order-fulfilment';
@@ -110,8 +111,13 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         const email = String(d.email || '').trim().toLowerCase().replace(/\.+$/,'').slice(0, 254); // trailing-dot = same mailbox, no split customer/block identity
         if (!name) return err('Customer name is required.');
         if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err('Customer email looks invalid.');
-        const shipping = Math.max(0, Math.min(1_000_000, Number(d.shipping) || 0));
-        const discountIn = Math.max(0, Math.min(100_000_000, Number(d.discount) || 0));
+        // Present-but-corrupt money (true/[]/'x') must not silently
+        // become Rs1/Rs0 shipping or discount on a real order.
+        if ((d.shipping !== undefined && parseStrictNumber(d.shipping) == null)
+          || (d.discount !== undefined && parseStrictNumber(d.discount) == null))
+          return err('Shipping and discount must be numbers.');
+        const shipping = Math.max(0, Math.min(1_000_000, parseStrictNumber(d.shipping) ?? 0));
+        const discountIn = Math.max(0, Math.min(100_000_000, parseStrictNumber(d.discount) ?? 0));
         // Merge duplicate lines; prices/titles come from the catalog only.
         const merged = new Map<string, { productId: string; variantId?: string | null; quantity: number }>();
         for (const i of linesIn.data) {
@@ -202,7 +208,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
               const comps = await bundleComponents(sid, prod.id);
               if (!comps.length) throw new Error('GONE:' + item.title);
               for (const c of comps) {
-                if (!c.trackStock || String(c.backorder).startsWith('allow')) continue;
+                if (!c.trackStock || (c.backorder==='allow'||c.backorder==='allow_notify')) continue;
                 const need = c.qty * item.quantity;
                 if (c.variantId) {
                   const r = await tx.variant.updateMany({ where: { id: c.variantId, stock: { gte: need } }, data: { stock: { decrement: need } } });
@@ -219,7 +225,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             if (variant && variant.trackStock === false) {
               // Untracked: sells without stock movement (checkout parity).
             } else if (variant) {
-              const backorder = String(variant.backorder || '').startsWith('allow');
+              const backorder = (variant.backorder==='allow'||variant.backorder==='allow_notify');
               const r = await tx.variant.updateMany({
                 where: { id: variant.id, ...(backorder ? {} : { stock: { gte: item.quantity } }) },
                 data: { stock: { decrement: item.quantity } } });
@@ -356,9 +362,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
           if (m) m.quantity = Math.min(999, m.quantity + l.quantity); else merged.set(k, { ...l });
         }
         const newLines = [...merged.values()];
+        if ((d.discount !== undefined && d.discount !== null && parseStrictNumber(d.discount) == null)
+          || (d.shipping !== undefined && d.shipping !== null && parseStrictNumber(d.shipping) == null))
+          return err('Shipping and discount must be numbers.');
         const totals = recomputeOrderTotals({ lines: newLines,
-          discount: Number(d.discount ?? order.discount) || 0,
-          shipping: Number(d.shipping ?? order.shipping) || 0,
+          discount: parseStrictNumber(d.discount ?? order.discount) ?? 0,
+          shipping: parseStrictNumber(d.shipping ?? order.shipping) ?? 0,
           taxRate: (order as any).taxRate, taxInclusive: (order as any).taxInclusive });
         const deltas = order.status === 'draft' ? [] : stockDeltas(order.items as any, newLines);
         const summary = `Edited: ${order.items.length}→${newLines.length} lines, `
@@ -405,9 +414,9 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             } else if (kind === 'bundle') {
               const comps = await bundleComponents(sid, prod.id);
               for (const c of comps) {
-                if (!c.trackStock) continue;
+                if (!c.trackStock || (c.unavailable && dl.delta < 0)) continue; // restock skips withdrawn components; adding still blocks
                 const need = c.qty * Math.abs(dl.delta);
-                if (dl.delta > 0 && !String(c.backorder).startsWith('allow')) {
+                if (dl.delta > 0 && !(c.backorder==='allow'||c.backorder==='allow_notify')) {
                   const rr = c.variantId
                     ? await tx.variant.updateMany({ where: { id: c.variantId, stock: { gte: need } }, data: { stock: { decrement: need } } })
                     : await tx.product.updateMany({ where: { id: c.componentProductId, stock: { gte: need } }, data: { stock: { decrement: need } } });
@@ -425,7 +434,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             } else if (variant && variant.trackStock === false) {
               // Untracked variant: no stock movement either way.
             } else if (dl.delta > 0) {
-              const backorder = variant && String(variant.backorder || '').startsWith('allow');
+              const backorder = variant && (variant.backorder==='allow'||variant.backorder==='allow_notify');
               const rr = variant
                 ? await tx.variant.updateMany({ where: { id: variant.id,
                       ...(backorder ? {} : { stock: { gte: dl.delta } }) },

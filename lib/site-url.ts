@@ -1,4 +1,10 @@
 import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
+function vercelFallbackHost(): string {
+  const raw = process.env.VERCEL_PROJECT_PRODUCTION_URL
+    || (process.env.VERCEL_ENV === 'production' ? process.env.VERCEL_URL : '')
+    || '';
+  return raw.replace(/^https?:\/\//,'').split('/')[0].split(':')[0].toLowerCase();
+}
 /** Canonical public origin for sitemap.xml / robots.txt (no trailing slash).
  * Set NEXT_PUBLIC_APP_URL (or APP_URL / NEXT_PUBLIC_URL) in production,
  * e.g. https://storvia.example.com — falls back to localhost for dev. */
@@ -10,15 +16,18 @@ export function siteUrl(): string {
     process.env.NEXT_PUBLIC_SITE_URL ||
     // Production with no configured origin: the deployment's own Vercel
     // host over https, never http://localhost in emailed token links.
-    (process.env.NODE_ENV === 'production'
-      && (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL)
-      ? `https://${(process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').replace(/^https?:\/\//,'').split('/')[0]}`
+    // batch65: VERCEL_URL alone is the per-deployment PREVIEW host —
+    // minting Stripe success/token links on it strands sellers on a
+    // preview deployment (possibly protected, soon stale). Only the
+    // project production URL, or VERCEL_URL in a production deployment.
+    (process.env.NODE_ENV === 'production' && vercelFallbackHost()
+      ? `https://${vercelFallbackHost()}`
       : 'http://localhost:3000');
-  const rawVercelHost = (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '')
-    .replace(/^https?:\/\//,'').split('/')[0].split(':')[0].toLowerCase(); // strip any port
+  const rawVercelHost = vercelFallbackHost();
   // Strict hostname labels: the old [a-z0-9.-]+ waved through "a..b" /
   // "-x-" shapes that mint a broken (or lookalike) public origin.
   const vercelHost = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(rawVercelHost)
+    && !isLoopbackHost(rawVercelHost) // 127.0.0.1 passed the label shape
     ? rawVercelHost : '';
   try {
     const u = new URL(raw);
@@ -45,8 +54,10 @@ export function siteUrl(): string {
     // Production loopback origin (https://localhost included) strands
     // every emailed token/billing link on the recipient's own machine;
     // billing already refuses it. Prefer the deployment's real host.
-    if (process.env.NODE_ENV === 'production' && vercelHost && loopback)
-      return `https://${vercelHost}`;
+    if (process.env.NODE_ENV === 'production' && loopback)
+      // No usable deployment host: '' (fail closed — payment/billing
+      // gates refuse, links degrade to path-only) never loopback.
+      return vercelHost ? `https://${vercelHost}` : '';
     // Production nonstandard port (batch63): https://host:8443 as the
     // canonical origin put every emailed token/billing link on a
     // non-canonical origin (billing/payment gates already refuse it,
@@ -63,8 +74,8 @@ export function siteUrl(): string {
   } catch {
     // Invalid configured origin in production: the deployment's own
     // https host, never http://localhost in a payable/emailed link.
-    if (process.env.NODE_ENV === 'production' && vercelHost)
-      return `https://${vercelHost}`;
+    if (process.env.NODE_ENV === 'production')
+      return vercelHost ? `https://${vercelHost}` : '';
     return 'http://localhost:3000';
   }
 }

@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {humanError} from '@/lib/human-status';
 import CustomSelect from './custom-select';
 import {useConfirm} from './modal-drawer';
@@ -15,15 +15,21 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
   const [result, setResult] = useState<{zone:string;text:string;err?:boolean}|null>(null);
   const [adjust, setAdjust] = useState({ customerId: '', delta: '', reason: '' });
   const [busy, setBusy] = useState(false); const [cfgSnap, setCfgSnap] = useState(''); const [loadErr, setLoadErr] = useState(''); const confirm = useConfirm();
+  const acting = useRef(false); const loadSeq = useRef(0);
+  const cfgRef = useRef<any>(null); const adjustRef = useRef(adjust);
+  useEffect(() => { cfgRef.current = cfg; }, [cfg]);
+  useEffect(() => { adjustRef.current = adjust; }, [adjust]);
   const load = useCallback(async (keepCfg = false) => {
+    const seq = ++loadSeq.current; // stale load must not land last
     try {
       const r = await fetch(`/api/dashboard/${slug}/loyalty`);
       const d = await r.json().catch(() => ({}));
+      if (seq !== loadSeq.current) return;
       // Adjusting points reloads balances — it used to also overwrite
       // unsaved rule edits with the saved config, silently.
-      if (r.ok) { setData(d); if (!keepCfg) { setCfg(d.config); setCfgSnap(JSON.stringify(d.config)); } setLoadErr(''); }
-      else setLoadErr(humanError({status:r.status,server:d.error,action:'Loading loyalty points'}));
-    } catch { setLoadErr(NETWORK_ERROR('Loading loyalty points')); }
+      if (r.ok && d?.ok !== false && d?.config) { setData(d); if (!keepCfg) { setCfg(d.config); setCfgSnap(JSON.stringify(d.config)); } setLoadErr(''); }
+      else setLoadErr(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Loading loyalty points'}));
+    } catch { if (seq === loadSeq.current) setLoadErr(NETWORK_ERROR('Loading loyalty points')); }
   }, [slug]);
   useEffect(() => { load(); }, [load]);
   const cfgDirty0 = !!cfg && cfgSnap !== '' && JSON.stringify(cfg) !== cfgSnap;
@@ -36,17 +42,24 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
     <button className="btn secondary" style={{minHeight:44,marginTop:10}} onClick={() => load()}>Try again</button>
   </section> : null;
   // Result by the button tapped (rules vs adjust), not at the card top.
-  async function post(body: any, okMsg: string, zone: string) {
-    if (busy) return;
+  async function post(body: any, okMsg: string, zone: string, held = false) {
+    // Lock from first tap: busy state alone sent a double-tap twice.
+    if (!held && acting.current) return false;
+    if (!held) acting.current = true;
+    const sentCfg = zone === 'rules' ? JSON.stringify(body.config) : '';
     setBusy(true); setResult(null);
     try {
       const r = await fetch(`/api/dashboard/${slug}/loyalty`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setResult({zone,err:true,text:humanError({status:r.status,server:d.error,action:'Loyalty update',dataSafe:'No points were changed.'})}); return false; }
-      setResult({zone,text:okMsg}); load(zone === 'adjust' && cfgDirty0); return true;
+      if (!r.ok || d?.ok === false) { setResult({zone,err:true,text:humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Loyalty update',dataSafe:'No points were changed.'})}); return false; }
+      // Rules typed during the save stay dirty, not overwritten by reload.
+      const newerCfg = zone === 'rules' && JSON.stringify(cfgRef.current) !== sentCfg;
+      if (newerCfg) setCfgSnap(sentCfg);
+      setResult({zone,text:newerCfg ? okMsg + ' Newer rule edits are not saved yet.' : okMsg});
+      load(zone === 'adjust' ? cfgDirty0 : newerCfg); return true;
     } catch { setResult({zone,err:true,text:NETWORK_ERROR('Loyalty update') + ' No points were changed.'}); return false; }
-    finally { setBusy(false); }
+    finally { setBusy(false); if (!held) acting.current = false; }
   }
   const cfgDirty = cfgDirty0;
   // Error belongs under its own field, not in one line under the grid
@@ -107,12 +120,20 @@ export function LoyaltyPanel({ slug, currency }: { slug: string; currency: strin
         <button className="btn secondary" style={{ marginTop: 12, minHeight: 44 }}
           disabled={busy || !adjust.customerId || !Number(adjust.delta)}
           onClick={async () => {
+            if (acting.current) return; acting.current = true;
+            try {
+            const sent = { ...adjust };
             const who = data.top.find((c: any) => c.id === adjust.customerId);
             const delta = Math.trunc(Number(adjust.delta));
             if (!(await confirm({ title: `${delta > 0 ? 'Give' : 'Take back'} ${Math.abs(delta)} points ${delta > 0 ? 'to' : 'from'} ${who?.name || who?.email || 'this customer'}?`,
               description: `Their balance goes from ${who?.points ?? '?'} to ${(who?.points ?? 0) + delta} points.${(who?.points ?? 0) + delta < 0 ? ' That is below zero — they would owe points back before earning again.' : ''}${adjust.reason ? ` Reason: ${adjust.reason}` : ''}`,
               confirmLabel: delta > 0 ? 'Give points' : 'Take back points', cancelLabel: 'Cancel', danger: delta < 0 }))) return;
-            if (await post({ customerId: adjust.customerId, delta, reason: adjust.reason }, 'Points adjusted.', 'adjust')) setAdjust({ customerId: '', delta: '', reason: '' });
+            if (await post({ customerId: sent.customerId, delta, reason: sent.reason }, 'Points adjusted.', 'adjust', true)) {
+              // Next adjustment typed during the save stays, not cleared.
+              if (JSON.stringify(adjustRef.current) === JSON.stringify(sent)) setAdjust({ customerId: '', delta: '', reason: '' });
+              else setResult({zone:'adjust',text:'Points adjusted. The newer adjustment typed is not sent yet.'});
+            }
+            } finally { acting.current = false; }
           }}>
           Adjust points</button>
         {result?.zone==='adjust' && <div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:12}}>{result.text}</div>}

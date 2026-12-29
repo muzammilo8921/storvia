@@ -5,7 +5,8 @@
 // lines (keeping price/stock/SKU of combinations that already exist),
 // bulk-set price/stock, and manage ordered gallery media with alt text and
 // an optional variant link. First gallery image is the featured image.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useConfirm } from './modal-drawer';
 import CustomSelect from './custom-select';
 import { ProductImageField } from '@/components/product-image-field';
 import {
@@ -28,12 +29,22 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
   const [bulkPrice, setBulkPrice] = useState('');
   const [bulkStock, setBulkStock] = useState('');
   const [note, setNote] = useState('');
+  /* Video errors sat in `note` under the bulk row, a whole variant
+     table above the video field — read as nothing happening. */
+  const [videoNote, setVideoNote] = useState('');
+  const confirmDialog = useConfirm();
+  const galleryRef = useRef<HTMLLabelElement>(null);
 
-  const setAxis = (i: number, axis: ProductOption) =>
+  const setAxis = (i: number, axis: ProductOption) => {
+    setNote(''); // "N variants generated" must not ride over new edits
     onOptions(options.map((a, j) => (j === i ? axis : a)));
+  };
   const setValues = (i: number, text: string) => {
     const prev = new Map(options[i].values.map((v) => [v.value.toLowerCase(), v]));
+    /* "S, S" made two identical variants + duplicate swatch keys. */
+    const seen = new Set<string>();
     const values = text.split(',').map((s) => s.trim()).filter(Boolean)
+      .filter((value) => !seen.has(value.toLowerCase()) && seen.add(value.toLowerCase()))
       .map((value) => prev.get(value.toLowerCase()) || { value });
     setAxis(i, { ...options[i], values });
   };
@@ -44,12 +55,21 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
         v.value === value ? { ...v, color: color || undefined } : v),
     });
 
-  function generate() {
+  async function generate() {
     const axes = options.filter((a) => a.name.trim() && a.values.length);
     if (!axes.length) { setNote('Add an option with values first (e.g. Size: S, M, L).'); return; }
     const existing = new Map(
       parseVariantLines(variantsText).variants.map((v) => [v.title.toLowerCase(), v]));
     const combos = generateCombinations(axes);
+    /* Regenerating silently deleted hand-typed variant lines that are
+       not a combination (custom bundle, gift wrap…) with their
+       price/stock/SKU. Ask, naming how many go. */
+    const comboTitles = new Set(combos.map((c) => combinationTitle(c, axes).toLowerCase()));
+    const dropped = [...existing.values()].filter((v) => !comboTitles.has(v.title.toLowerCase()));
+    if (dropped.length && !await confirmDialog({
+      title: `Replace ${dropped.length} variant line${dropped.length === 1 ? '' : 's'}?`,
+      description: `${dropped.map((v) => v.title).join(', ')} ${dropped.length === 1 ? 'is' : 'are'} not in these options and will be removed, with price/stock/SKU. Nothing is saved until you save the product.`,
+      confirmLabel: 'Generate anyway', cancelLabel: 'Keep my lines', danger: true })) return;
     const lines = combos.map((combo) => {
       const title = combinationTitle(combo, axes);
       const old = existing.get(title.toLowerCase());
@@ -80,10 +100,18 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
   function bulkApply() {
     const { variants, error } = parseVariantLines(variantsText);
     if (error || !variants.length) { setNote(error || 'No variants to update. Generate or type variants first.'); return; }
+    /* Both boxes empty still said "Updated N variants" — nothing had
+       changed. A negative/garbled price silently zeroed every variant. */
+    if (!bulkPrice.trim() && !bulkStock.trim()) {
+      setNote('Type a price or stock first — nothing changed.'); return; }
+    const priceOk = !bulkPrice.trim() || (Number.isFinite(Number(bulkPrice)) && Number(bulkPrice) >= 0);
+    const stockOk = !bulkStock.trim() || (Number.isFinite(Number(bulkStock)) && Number(bulkStock) >= 0);
+    if (!priceOk || !stockOk) {
+      setNote(`${!priceOk ? 'Price' : 'Stock'} must be 0 or more — nothing changed.`); return; }
     const next = variants.map((v) => ({
       ...v,
-      price: bulkPrice.trim() === '' ? v.price : Math.max(0, Number(bulkPrice) || 0),
-      stock: bulkStock.trim() === '' ? v.stock : Math.max(0, Math.floor(Number(bulkStock)) || 0),
+      price: bulkPrice.trim() === '' ? v.price : Number(bulkPrice),
+      stock: bulkStock.trim() === '' ? v.stock : Math.floor(Number(bulkStock)),
     }));
     onVariants(formatVariants(next as any));
     setNote(`Updated ${next.length} variants. Save the product to apply.`);
@@ -111,8 +139,18 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
               placeholder="Size" value={axis.name}
               onChange={(e) => setAxis(i, { ...axis, name: e.target.value })} />
             <AxisValuesInput axis={axis} onText={(text) => setValues(i, text)} />
-            <button type="button" className="btn secondary small"
-              onClick={() => onOptions(options.filter((_, j) => j !== i))}>Remove</button>
+            <button type="button" className="btn secondary small" style={{ minHeight: 44 }}
+              onClick={async (e) => {
+                /* One tap beside the values box discarded the axis and
+                   its swatch colours, no undo in the form. */
+                if ((axis.name.trim() || axis.values.length) && !await confirmDialog({
+                  title: `Remove ${axis.name.trim() || 'this option'}?`,
+                  description: 'Its values and swatch colours go. Variant lines stay until you generate again. Nothing is saved until you save the product.',
+                  confirmLabel: 'Remove option', cancelLabel: 'Keep it', danger: true })) return;
+                const row = (e.currentTarget as HTMLElement).closest('div');
+                onOptions(options.filter((_, j) => j !== i)); setNote('');
+                setTimeout(() => row?.parentElement?.querySelector('button')?.focus(), 50);
+              }}>Remove</button>
           </div>
           {axis.values.length > 0 && (
             <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
@@ -122,9 +160,11 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
                   <input type="color" aria-label={`Swatch colour for ${v.value}`}
                     value={v.color || '#ffffff'}
                     onChange={(e) => setSwatch(i, v.value, e.target.value)}
-                    style={{ width: 28, height: 28, padding: 0, border: 'none', background: 'none', cursor: 'pointer' }} />
+                    style={{ width: 44, height: 44, padding: 0, border: 'none', background: 'none', cursor: 'pointer' }} />
                   {v.value}
                   {v.color && <button type="button" className="btn secondary small"
+                    aria-label={`Clear swatch colour for ${v.value}`}
+                    style={{ minWidth: 44, minHeight: 44 }}
                     onClick={() => setSwatch(i, v.value, '')}>×</button>}
                 </label>
               ))}
@@ -134,18 +174,18 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
       ))}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         {options.length < MAX_OPTIONS && (
-          <button type="button" className="btn secondary small"
+          <button type="button" className="btn secondary small" style={{ minHeight: 44 }}
             onClick={() => onOptions([...options, { name: '', values: [] }])}>+ Add option</button>
         )}
-        <button type="button" className="btn small" onClick={generate}>Generate variants</button>
+        <button type="button" className="btn small" style={{ minHeight: 44 }} onClick={generate}>Generate variants</button>
       </div>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 10, alignItems: 'center' }}>
         <span className="muted" style={{ fontSize: 12 }}>Set for all variants:</span>
         <input className="input" style={{ width: 110 }} type="number" min={0} placeholder="Price"
-          aria-label="Bulk price" value={bulkPrice} onChange={(e) => setBulkPrice(e.target.value)} />
+          aria-label="Bulk price" value={bulkPrice} onChange={(e) => { setBulkPrice(e.target.value); setNote(''); }} />
         <input className="input" style={{ width: 110 }} type="number" min={0} placeholder="Stock"
-          aria-label="Bulk stock" value={bulkStock} onChange={(e) => setBulkStock(e.target.value)} />
-        <button type="button" className="btn secondary small" onClick={bulkApply}>Apply</button>
+          aria-label="Bulk stock" value={bulkStock} onChange={(e) => { setBulkStock(e.target.value); setNote(''); }} />
+        <button type="button" className="btn secondary small" style={{ minHeight: 44 }} onClick={bulkApply}>Apply</button>
       </div>
       {note && <p className="muted" role="status" style={{ fontSize: 12 }}>{note}</p>}
     </div>
@@ -153,7 +193,9 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
     {variantRows.length > 0 && (
       <div style={{ overflowX:'visible' }}>
         <label>Variant details — SKU, barcode, weight, photo</label>
-        <table>
+        {/* Fixed layout + fluid inputs: fixed 130+150+90+170px columns
+            pushed the table past a 360px phone. */}
+        <table style={{ tableLayout: 'fixed', width: '100%' }}>
           <thead><tr>
             <th style={{ textAlign: 'left' }}>Variant</th><th>SKU</th><th>Barcode</th>
             <th>Weight (kg)</th><th>Photo</th>
@@ -164,16 +206,16 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
                 <td>{v.title}</td>
                 <td>{syntheticDefault
                   ? <span className="muted" style={{ fontSize: 12 }}>Product SKU above</span>
-                  : <input className="input" style={{ width: 130 }} aria-label={`SKU for ${v.title}`}
+                  : <input className="input" aria-label={`SKU for ${v.title}`}
+                      style={{ width: '100%', minWidth: 0 }}
                       value={v.sku || ''} onChange={(e) => setVariantField(i, { sku: e.target.value })} />}</td>
-                <td><input className="input" style={{ width: 150 }} aria-label={`Barcode for ${v.title}`}
+                <td><input className="input" style={{ width: '100%', minWidth: 0 }} aria-label={`Barcode for ${v.title}`}
                   inputMode="numeric" placeholder="EAN / UPC / GTIN"
                   value={v.barcode || ''} onChange={(e) => setVariantField(i, { barcode: e.target.value.trim() })} /></td>
-                <td><input className="input" style={{ width: 90 }} type="number" min={0} step="any"
-                  aria-label={`Weight kg for ${v.title}`} value={v.weightKg || ''}
-                  onChange={(e) => setVariantField(i, { weightKg: Math.max(0, Number(e.target.value) || 0) })} /></td>
+                <td><VariantWeightInput title={v.title} weightKg={v.weightKg || 0}
+                  onWeight={(w) => setVariantField(i, { weightKg: w })} /></td>
                 <td>
-                  <CustomSelect className="input" style={{ width: 170 }} aria-label={`Photo for ${v.title}`}
+                  <CustomSelect className="input" style={{ width: '100%', minWidth: 0 }} aria-label={`Photo for ${v.title}`}
                     value={v.image || ''}
                     onChange={(e) => setVariantField(i, { image: e.target.value })}>
                     <option value="">Gallery / main photo</option>
@@ -195,7 +237,7 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
     )}
 
     <div>
-      <label>Gallery — photos &amp; video (first photo is the main image, up to {MAX_MEDIA})</label>
+      <label ref={galleryRef} tabIndex={-1}>Gallery — photos &amp; video (first photo is the main image, up to {MAX_MEDIA})</label>
       {media.map((m, i) => (
         <div key={`${m.url}-${i}`} className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
           {m.kind === 'image'
@@ -209,11 +251,23 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
             aria-label="Show for variant" value={m.variantTitle || ''}
             onChange={(e) => setMedia(media.map((x, j) => j === i ? { ...x, variantTitle: e.target.value || undefined } : x))} />
           <button type="button" className="btn secondary small" aria-label="Move earlier"
+            style={{ minWidth: 44, minHeight: 44 }}
             disabled={i === 0} onClick={() => moveMedia(i, -1)}>↑</button>
           <button type="button" className="btn secondary small" aria-label="Move later"
+            style={{ minWidth: 44, minHeight: 44 }}
             disabled={i === media.length - 1} onClick={() => moveMedia(i, 1)}>↓</button>
-          <button type="button" className="btn secondary small"
-            onClick={() => setMedia(media.filter((_, j) => j !== i))}>Remove</button>
+          <button type="button" className="btn secondary small" style={{ minHeight: 44 }}
+            onClick={async () => {
+              /* Remove sits beside Move: one mis-tap lost the photo,
+                 its alt text and variant link, and silently promoted
+                 the next photo to main image. */
+              if (!await confirmDialog({
+                title: 'Remove this from the gallery?',
+                description: `${m.kind === 'image' ? 'The photo' : 'The video'}${m.alt ? ` “${m.alt}”` : ''} and its text go${i === 0 && m.kind === 'image' ? '; the next photo becomes the main image' : ''}. Nothing is saved until you save the product.`,
+                confirmLabel: 'Remove', cancelLabel: 'Keep it', danger: true })) return;
+              setMedia(media.filter((_, j) => j !== i));
+              setTimeout(() => galleryRef.current?.focus(), 50);
+            }}>Remove</button>
         </div>
       ))}
       {media.length < MAX_MEDIA && <>
@@ -223,17 +277,36 @@ export function ProductOptionsMediaEditor({ slug, options, media, variantsText, 
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
           <input className="input" style={{ flex: 1, minWidth: 220 }}
             placeholder="YouTube or Vimeo link" aria-label="Video link"
-            value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} />
-          <button type="button" className="btn secondary small" onClick={() => {
-            if (!parseExternalVideo(videoUrl)) { setNote('Paste a YouTube or Vimeo link.'); return; }
-            if (!media.some((m) => m.url === videoUrl.trim()))
-              setMedia([...media, { kind: 'external', url: videoUrl.trim(), alt: '' }]);
-            setVideoUrl('');
+            aria-describedby={videoNote ? 'gallery-video-note' : undefined}
+            value={videoUrl} onChange={(e) => { setVideoUrl(e.target.value); setVideoNote(''); }} />
+          <button type="button" className="btn secondary small" style={{ minHeight: 44 }} onClick={() => {
+            if (!parseExternalVideo(videoUrl)) { setVideoNote('Paste a YouTube or Vimeo link.'); return; }
+            /* A duplicate cleared the box exactly like a success. */
+            if (media.some((m) => m.url === videoUrl.trim())) {
+              setVideoNote('That video is already in the gallery.'); return; }
+            setMedia([...media, { kind: 'external', url: videoUrl.trim(), alt: '' }]);
+            setVideoUrl(''); setVideoNote('');
           }}>Add video</button>
         </div>
+        {videoNote && <p id="gallery-video-note" role="alert"
+          style={{ margin: '8px 0 0', fontSize: 13, color: '#b45309', fontWeight: 600 }}>{videoNote}</p>}
       </>}
     </div>
   </div>;
+}
+
+/** Weight keeps raw text while typing: value={weightKg || ''} ate the
+ *  "0" of 0.5 (0 is falsy), so a half-kilo variant could not be typed. */
+function VariantWeightInput({ title, weightKg, onWeight }:
+  { title: string; weightKg: number; onWeight: (w: number) => void }) {
+  const [text, setText] = useState(weightKg ? String(weightKg) : '');
+  useEffect(() => {
+    if (Math.max(0, Number(text) || 0) !== weightKg) setText(weightKg ? String(weightKg) : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weightKg]);
+  return <input className="input" style={{ width: '100%', minWidth: 0 }} type="number" min={0} step="any"
+    aria-label={`Weight kg for ${title}`} value={text}
+    onChange={(e) => { setText(e.target.value); onWeight(Math.max(0, Number(e.target.value) || 0)); }} />;
 }
 
 /** Comma-separated values input that keeps the seller's raw text while

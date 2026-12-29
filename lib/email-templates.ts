@@ -1,6 +1,6 @@
 import { prisma } from './prisma';
 import { sendMail } from './mailer';
-import { escapeHtml, parseJSON } from './utils';
+import { escapeHtml } from './utils';
 import { isImpersonatingSenderName } from './slug-guard';
 import { isPublicHttpUrl, isSafeInternalPath } from './url-guard';
 
@@ -85,15 +85,33 @@ export const DEFAULT_TEMPLATES: EmailTemplate[] = [
 export const TEMPLATE_KEYS = DEFAULT_TEMPLATES.map(t => t.key);
 
 export function parseTemplateSettings(settingsJson: string | null | undefined): Required<Omit<EmailTemplateSettings, 'templates'>> & { templates: EmailTemplate[] } {
-  const settings = parseJSON<any>(settingsJson, {});
-  const saved: EmailTemplateSettings = settings?.emailTemplates || { accent: '', fromName: '', templates: {} };
+  // Corrupt-but-present template config (next45): {} defaults
+  // re-enabled every template the seller had disabled (order/status/
+  // marketing mail sent again). Absent keeps defaults; corrupt blob/
+  // container = all templates off, corrupt entry = that template off.
+  const isObj = (v: any) => !!v && typeof v === 'object' && !Array.isArray(v);
+  let settings: any = {};
+  let corruptAll = false;
+  if (String(settingsJson || '').trim()) {
+    try { settings = JSON.parse(settingsJson as string); } catch { settings = null; }
+    if (!isObj(settings)) { corruptAll = true; settings = {}; }
+  }
+  if (settings.emailTemplates !== undefined && !isObj(settings.emailTemplates)) corruptAll = true;
+  const saved: EmailTemplateSettings = isObj(settings.emailTemplates)
+    ? settings.emailTemplates : { accent: '', fromName: '', templates: {} };
+  if ((saved as any).templates !== undefined && !isObj((saved as any).templates)) corruptAll = true;
   const accent = /^#[0-9a-f]{6}$/i.test(saved.accent || '') ? saved.accent : '#4d7c0f';
   const templates = DEFAULT_TEMPLATES.map(d => {
-    const o = saved.templates?.[d.key] || {};
+    const entry = isObj((saved as any).templates) ? (saved as any).templates[d.key] : undefined;
+    const corruptEntry = entry !== undefined && !isObj(entry);
+    const o = isObj(entry) ? entry : {};
     return { ...d,
       subject: typeof o.subject === 'string' && o.subject.trim() ? o.subject.slice(0, 200) : d.subject,
       body: typeof o.body === 'string' && o.body.trim() ? o.body.slice(0, 8000) : d.body,
-      enabled: typeof o.enabled === 'boolean' ? o.enabled : d.enabled,
+      enabled: corruptAll || corruptEntry ? false
+        : typeof o.enabled === 'boolean' ? o.enabled
+        : o.enabled === undefined || o.enabled === null || o.enabled === '' ? d.enabled
+        : o.enabled === 'true' || o.enabled === 1 || o.enabled === '1',
       ctaLabel: typeof o.ctaLabel === 'string' ? o.ctaLabel.slice(0, 60) : d.ctaLabel,
       ctaUrl: typeof o.ctaUrl === 'string' ? o.ctaUrl.slice(0, 500) : d.ctaUrl,
     };
@@ -151,7 +169,8 @@ export async function saveTemplateSettings(storeId: string, input: EmailTemplate
     const o = input.templates?.[d.key]; if (!o) continue;
     clean.templates[d.key] = {
       subject: String(o.subject ?? d.subject).slice(0, 200), body: String(o.body ?? d.body).slice(0, 8000),
-      enabled: o.enabled !== false, ctaLabel: String(o.ctaLabel ?? '').slice(0, 60), ctaUrl: String(o.ctaUrl ?? '').slice(0, 500),
+      // "false"/0 must persist OFF, never resurrect a disabled template.
+      enabled: o.enabled === true || (o.enabled as any) === 'true' || (o.enabled as any) === 1, ctaLabel: String(o.ctaLabel ?? '').slice(0, 60), ctaUrl: String(o.ctaUrl ?? '').slice(0, 500),
     };
   }
   // CAS merge: stale-blob write resurrected removed domain/pixel/bank keys.

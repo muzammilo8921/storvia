@@ -7,6 +7,7 @@ import {LogoutButton} from '@/components/forms';
 import LanguageToggle,{useLocale} from '@/components/language-toggle';
 import {translateChromeLabel,type Locale} from '@/lib/i18n';
 import {PanelMobileNav,type PanelNavItem} from '@/components/panel-mobile-nav';
+import {matchesSettingsQuery} from '@/lib/settings-search';
 
 /**
  * Agent 89 — Glass sidebar (seller / store dashboard).
@@ -65,6 +66,37 @@ const GROUPS:Group[]=[
  ]},
 ];
 
+// dec29-next53: page filter only matched the English label substring, so
+// "saman" / "order ki halat" / "grahak" found nothing. Roman + job words
+// per page, matched token-wise like Settings search.
+const KEYWORDS:Record<string,string>={
+ '':'home dashboard overview dukaan',
+ products:'saman cheezein item stock price rate list tasveer',
+ collections:'saman group category jama',
+ inventory:'stock godam quantity bacha hua',
+ orders:'order halat parcel delivery bhejna cod',
+ returns:'wapsi return refund ulta',
+ customers:'grahak customer log kharidar',
+ b2b:'wholesale thok company',
+ discounts:'discount offer rate kam sale code',
+ giftcards:'gift card tohfa',
+ 'product-types':'digital subscription mahina wala',
+ newsletter:'email list khabar bhejna',
+ 'email-templates':'email design message',
+ apps:'apps tools integration jorna',
+ theme:'design rang look dukaan sajana',
+ 'header-footer':'upar neeche header footer',
+ menus:'menu list links',
+ pages:'page safha likhna',
+ blog:'blog mazmoon likhna',
+ content:'reviews raye sitare',
+ policies:'policy qanoon wapsi shartein',
+ analytics:'report bikri sales hisab graph',
+ 'analytics/funnel':'report funnel log kahan rukte',
+ 'analytics/cohorts':'report purane grahak dobara',
+ settings:'settings bank paisa payment delivery charges tax staff otp code',
+ 'settings/activity':'activity log kis ne kya kiya',
+};
 const fmt=(n:number)=>n>=1000?`${(n/1000).toFixed(n>=10000?0:1).replace(/\.0$/,'')}k`:String(n);
 
 export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,locale:initialLocale='en'}:{
@@ -75,8 +107,10 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
  const {locale,t}=useLocale(initialLocale);
  const tr=(label:string)=>translateChromeLabel(label,locale);
  const badgeFor=(path:string):{n:number;label:string}|null=>{
-  if(path==='orders'&&counts?.pendingOrders)return{n:counts.pendingOrders,label:'unfulfilled orders'};
-  if(path==='inventory'&&counts?.lowStock)return{n:counts.lowStock,label:'items low or out of stock'};
+  // Corrupt counts (NaN / negative / fractional) must not render as badges.
+  const clean=(n?:number)=>typeof n==='number'&&Number.isFinite(n)&&n>0?Math.floor(n):0;
+  if(path==='orders'&&clean(counts?.pendingOrders))return{n:clean(counts?.pendingOrders),label:'unfulfilled orders'};
+  if(path==='inventory'&&clean(counts?.lowStock))return{n:clean(counts?.lowStock),label:'items low or out of stock'};
   return null;
  };
  const base=`/dashboard/${storeSlug}`;
@@ -154,7 +188,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
    ?!STAFF_HIDDEN.includes(i.path)
    :i.path!=='settings/activity')})).filter(g=>g.items.length);
  const groups=q
-  ?visible.map(g=>({...g,items:g.items.filter(i=>i.label.toLowerCase().includes(q)||tr(i.label).toLowerCase().includes(q))})).filter(g=>g.items.length)
+  ?visible.map(g=>({...g,items:g.items.filter(i=>matchesSettingsQuery(g.title+' '+i.label+' '+tr(i.label)+' '+(KEYWORDS[i.path]||''),q))})).filter(g=>g.items.length)
   :visible;
  // Enter in the filter opens the first match (outlined below while filtering).
  const firstMatch=q?groups[0]?.items[0]:undefined;
@@ -316,7 +350,11 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
     aria-label={t('filterPages')} aria-describedby={q?'ssb-search-hint':undefined}
     onChange={e=>setQuery(e.target.value)}
     onKeyDown={e=>{if(e.key==='Enter'&&firstMatch){e.preventDefault();
-     router.push(firstMatch.path?`${base}/${firstMatch.path}`:base)}}}/>
+     // Click the real nav link so the unsaved-changes guard runs;
+     // router.push jumped straight past it and discarded edits.
+     const href=firstMatch.path?`${base}/${firstMatch.path}`:base;
+     const link=asideRef.current?.querySelector<HTMLAnchorElement>(`a[href="${href}"]`);
+     if(link)link.click();else router.push(href);}}}/>
   {q&&<p className="ssb-search-hint" id="ssb-search-hint" role="status">
    {firstMatch?<><kbd>Enter</kbd> opens <b>{tr(firstMatch.label)}</b> · {matchCount} match{matchCount===1?'':'es'}</>
     :<>No matches — <kbd>Esc</kbd> clears</>}</p>}

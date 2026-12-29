@@ -1,6 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {toast} from './toast';
 import {useConfirm} from './modal-drawer';
@@ -19,7 +19,7 @@ export function OwnerProductStatus({id,status,title}:{id:string;status:string;ti
  const confirm=useConfirm();
  const [value,setValue]=useState(status); // unknown states show as-is, never faked as Draft
  const [busy,setBusy]=useState(false);
- const [err,setErr]=useState('');
+ const [err,setErr]=useState('');const lockRef=useRef(false);
  // Keep the pill in sync if the server value changes under us (router.refresh
  // after another moderation, filter change) instead of showing a stale status.
  useEffect(()=>{if(!busy)setValue(status);},[status,busy]);
@@ -27,26 +27,27 @@ export function OwnerProductStatus({id,status,title}:{id:string;status:string;ti
  // optimistic setValue, so the render-time `value`/`busy` guards are stale.
  async function change(next:string,opts?:{from?:string;skipConfirm?:boolean}){
   const prev=opts?.from??value;
-  if(next===prev||(!opts&&busy))return;
+  if(next===prev||lockRef.current)return; // busy state stale same-tick; Undo double-tap PATCHed twice
+  lockRef.current=true;
   if(!opts?.skipConfirm&&prev==='active'&&next!=='active'){
    setBusy(true); // lock the select while the modal is up (no queued confirms)
    const ok=await confirm({title:`Move “${title||'this product'}” to ${plain(next)}?`,
     description:'It is live now — customers will no longer see it in the store.',
     confirmLabel:next==='archived'?'Archive product':'Move to draft',danger:next==='archived'});
-   if(!ok){setBusy(false);return;}
+   if(!ok){lockRef.current=false;setBusy(false);return;}
   }
   setValue(next);setBusy(true);setErr('');
   try{
    const r=await fetch('/api/owner/products',{method:'PATCH',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({id,status:next})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(humanError({status:r.status,action:'Product status change',permissionFrom:'an owner account',dataSafe:'The product status was not changed.'}));
+   if(!r.ok||d.ok===false)throw new Error(humanError({status:r.status,action:'Product status change',permissionFrom:'an owner account',dataSafe:'The product status was not changed.'}));
    toast.success(`${d.title||title||'Product'} is now ${plain(next)}.`,
     {action:{label:'Undo',onClick:()=>{void change(prev,{from:next,skipConfirm:true});}}});
    router.refresh();
   }catch(e:any){setValue(prev);
    setErr(e?.message?.includes("didn't go through")?e.message:NETWORK_ERROR('Product status change')); }
-  finally{setBusy(false);}
+  finally{lockRef.current=false;setBusy(false);}
  }
  return <span className="op-status" data-status={value}>
   <span className="op-status-row">

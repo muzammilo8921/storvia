@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {humanError} from '@/lib/human-status';
 import {toast} from './toast';import {useConfirm} from './modal-drawer';
 import {useUnsavedGuard} from './use-unsaved-guard';import {SaveStatus} from './save-status';
@@ -15,24 +15,39 @@ export function OwnerBlog(){
  // In-page discard was guarded; sidebar leave discarded writing silently.
  useUnsavedGuard(dirty,'blog writing');
  const [titleErr,setTitleErr]=useState('');const [saveErr,setSaveErr]=useState('');
- const load=async()=>{setLoading(true);try{const r=await fetch('/api/owner/blog');const d=await r.json().catch(()=>({}));
-  if(r.ok){setPosts(d.posts||[]);setLoadErr('');}
-  else setLoadErr(humanError({status:r.status,server:d.error,action:'Load posts',dataSafe:'Your posts are safe — this list just could not load.'}));
- }catch{setLoadErr('Posts could not load — connection problem. Your posts are safe.');}setLoading(false);};
+ const acting=useRef(false);const loadSeq=useRef(0);
+ const formRef=useRef(form);formRef.current=form;
+ const load=async()=>{const seq=++loadSeq.current;setLoading(true);try{const r=await fetch('/api/owner/blog');const d=await r.json().catch(()=>({}));
+  if(seq!==loadSeq.current)return;
+  if(r.ok&&d?.ok!==false&&Array.isArray(d.posts)){setPosts(d.posts);setLoadErr('');}
+  else setLoadErr(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Load posts',dataSafe:'Your posts are safe — this list just could not load.'}));
+ }catch{if(seq===loadSeq.current)setLoadErr('Posts could not load — connection problem. Your posts are safe.');}if(seq===loadSeq.current)setLoading(false);};
  useEffect(()=>{load();},[]);
  const save=async(published:boolean)=>{
-  if(form.title.trim().length<3){setTitleErr('Write a title first (at least 3 characters). Nothing was saved.');document.getElementById('ob-title')?.focus();return;}
+  if(acting.current)return;
+  const sent=form;
+  if(sent.title.trim().length<3){setTitleErr('Write a title first (at least 3 characters). Nothing was saved.');document.getElementById('ob-title')?.focus();return;}
+  acting.current=true;
+  try{
   setTitleErr('');setSaveErr('');
-  if(published&&!form.body.trim()&&!await confirm({title:'Publish with no content?',description:'Readers will see the title and excerpt only.',confirmLabel:'Publish anyway',cancelLabel:'Keep writing'}))return;
-  if(!published&&form.id&&form.published&&!await confirm({title:'Save as draft?',description:'This post is live now — saving as draft takes it off the blog.',confirmLabel:'Unpublish to draft',cancelLabel:'Keep it live',danger:true}))return;
+  if(published&&!sent.body.trim()&&!await confirm({title:'Publish with no content?',description:'Readers will see the title and excerpt only.',confirmLabel:'Publish anyway',cancelLabel:'Keep writing'}))return;
+  if(!published&&sent.id&&sent.published&&!await confirm({title:'Save as draft?',description:'This post is live now — saving as draft takes it off the blog.',confirmLabel:'Unpublish to draft',cancelLabel:'Keep it live',danger:true}))return;
   setBusy(true);
   try{const r=await fetch('/api/owner/blog',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({...form,published})});
+    body:JSON.stringify({...sent,published})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){toast.success(d.message||(published?'Post published.':'Draft saved.'));setForm(blank);setSnap(JSON.stringify(blank));await load();}
-   else setSaveErr(humanError({status:r.status,server:d.error,action:'Save post'}));
+   if(r.ok&&d?.ok!==false){
+    // Writing typed during the save stays as unsaved edits, not blanked.
+    const newer=JSON.stringify(formRef.current)!==JSON.stringify(sent);
+    const savedPost={...sent,published,id:d.post?.id||sent.id};
+    if(newer){setForm(f=>({...f,id:savedPost.id}));setSnap(JSON.stringify(savedPost));}
+    else{setForm(blank);setSnap(JSON.stringify(blank));}
+    toast.success((typeof d.message==='string'&&d.message?d.message:(published?'Post published.':'Draft saved.'))+(newer?' Newer writing is not saved yet.':''));
+    await load();}
+   else setSaveErr(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Save post',dataSafe:'Your writing is still here.'}));
   }catch{setSaveErr('Connection problem — the post was not saved. Your writing is still here.');}
   setBusy(false);
+  }finally{acting.current=false;}
  };
  const set=(k:keyof Post,v:any)=>{setSaveErr('');setForm(f=>({...f,[k]:v}));};
  return <div>
@@ -55,8 +70,11 @@ export function OwnerBlog(){
     {(form.id||dirty)&&<SaveStatus busy={busy} dirty={dirty}/>}
     <button className="btn secondary" style={{minHeight:44}} disabled={busy} onClick={()=>save(false)}>Save draft</button>
     {form.id&&<button className="btn secondary" style={{minHeight:44}} disabled={busy} onClick={async()=>{
+      if(acting.current)return;acting.current=true;
+      try{
       if(dirty&&!await confirm({title:'Discard your edits?',danger:true,description:'What you typed has not been saved.',confirmLabel:'Discard',cancelLabel:'Keep editing'}))return;
-      setForm(blank);setSnap(JSON.stringify(blank));}}>Cancel edit</button>}
+      setForm(blank);setSnap(JSON.stringify(blank));
+      }finally{acting.current=false;}}}>Cancel edit</button>}
    </div>
   </div>
   <div className="card" style={{marginTop:16,overflowX:'visible'}}>
@@ -71,18 +89,30 @@ export function OwnerBlog(){
      <td>{p.updatedAt?new Date(p.updatedAt).toLocaleDateString():'—'}</td>
      <td><div className="row" style={{flexWrap:'wrap'}}>
       <button className="btn secondary small" style={{minHeight:44}} onClick={async()=>{
+        if(acting.current)return;acting.current=true;
+        try{
         if(dirty&&!await confirm({title:'Discard what you are writing?',danger:true,description:'It has not been saved.',confirmLabel:'Discard',cancelLabel:'Keep writing'}))return;
-        setForm(p);setSnap(JSON.stringify(p));window.scrollTo({top:0,behavior:'smooth'});}}>Edit</button>
+        setForm(p);setSnap(JSON.stringify(p));window.scrollTo({top:0,behavior:'smooth'});
+        }finally{acting.current=false;}}}>Edit</button>
       {p.published&&<a className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/blog/${p.slug}`} target="_blank" rel="noopener noreferrer">View</a>}
       <button className="btn danger small" style={{minHeight:44}} disabled={busy} onClick={async()=>{
+        if(acting.current)return;acting.current=true;
+        const formAtTap=form;
+        try{
         if(!await confirm({title:`Delete “${p.title}”?`,description:'The post is deleted for good.'+(form.id===p.id&&dirty?' Your unsaved edits to it will be discarded too.':''),confirmLabel:'Delete',danger:true}))return;
         setBusy(true);
         try{const r=await fetch('/api/owner/blog',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',id:p.id})});
          const d=await r.json().catch(()=>({}));
-         if(r.ok){toast.success('Deleted.');if(form.id===p.id){setForm(blank);setSnap(JSON.stringify(blank));}load();}
-         else toast.error(humanError({status:r.status,server:d.error,action:'Delete post',dataSafe:'The post is still there.'}));
+         if(r.ok&&d?.ok!==false){toast.success('Deleted.');
+          if(formRef.current.id===p.id){
+           // Writing typed during the delete is kept as a new unsaved draft.
+           if(JSON.stringify(formRef.current)!==JSON.stringify(formAtTap)){setForm(f=>({...f,id:undefined,published:false}));setSnap(JSON.stringify(blank));}
+           else{setForm(blank);setSnap(JSON.stringify(blank));}}
+          load();}
+         else toast.error(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Delete post',dataSafe:'The post is still there.'}));
         }catch{toast.error('Connection problem — the post was not deleted.');}
         setBusy(false);
+        }finally{acting.current=false;}
       }}>Delete</button>
      </div></td></tr>)}</tbody></table>}
   </div>

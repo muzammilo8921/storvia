@@ -49,7 +49,12 @@ export const plainToHtml = (v: unknown): string => String(v ?? '').split(/\n{2,}
 type LiveLike = { status?: string; visibility?: string; publishAt?: string | Date | null; memberOnly?: boolean };
 /** Buyable by direct URL: active, publish time reached, not hidden. Unlisted counts. */
 export function isProductLive(p: LiveLike, now = new Date()): boolean {
-  if (p.status !== 'active' || p.visibility === 'hidden') return false;
+  // Unknown visibility ("private"/"hidden " corrupt) read as live by
+  // direct URL. Absent/empty keeps legacy visible; only known
+  // visible/unlisted are live, hidden/unknown are not.
+  if (p.status !== 'active'
+    || !(p.visibility === undefined || p.visibility === ''
+      || p.visibility === 'visible' || p.visibility === 'unlisted')) return false;
   if (!p.publishAt) return true;
   const t = new Date(p.publishAt).getTime();
   return Number.isFinite(t) && t <= now.getTime();
@@ -106,6 +111,8 @@ export const emptyProductForm = (): ProductForm => ({
   weightKg: '', requiresShipping: true, options: [], media: [],
   digitalName: '', digitalUrl: '', digitalLimit: '5', digitalExpiry: '0',
 });
+const formBool=(v:unknown,d:boolean)=>v===undefined||v===null||v===''?d
+  :v===true||v==='true'||v===1||v==='1';
 export function productToForm(p: ProductLike): ProductForm {
   return {
     title: p.title || '', slug: p.slug || '', description: p.description || '',
@@ -115,16 +122,17 @@ export function productToForm(p: ProductLike): ProductForm {
     upsellIds: parseIdList(p.upsellIds).filter((id) => id !== p.id),
     crossSellIds: parseIdList(p.crossSellIds).filter((id) => id !== p.id),
     visibility: (PRODUCT_VISIBILITIES as readonly string[]).includes(p.visibility || '')
-      ? p.visibility as ProductVisibility : 'visible',
+      ? p.visibility as ProductVisibility
+      : p.visibility === undefined ? 'visible' : 'hidden', // corrupt -> hidden, save must not resurrect
     publishAt: toLocalInput(p.publishAt),
     price: p.price == null ? '' : String(p.price),
     compareAt: p.compareAt == null ? '' : String(p.compareAt),
     image: p.image || '', stock: String(p.stock ?? 0), sku: p.sku || '',
     status: (PRODUCT_STATUSES as readonly string[]).includes(p.status)
-      ? p.status as ProductStatus : 'draft', featured: !!p.featured, finalSale: !!p.finalSale, reviewsEnabled: p.reviewsEnabled !== false,
+      ? p.status as ProductStatus : 'draft', featured: formBool(p.featured,false), finalSale: formBool(p.finalSale,false), reviewsEnabled: formBool(p.reviewsEnabled,true),
     collectionId: p.collectionId || p.collection?.id || '',
     variants: formatVariants(p.variants),
-    weightKg: p.weightKg ? String(p.weightKg) : '', requiresShipping: p.requiresShipping !== false,
+    weightKg: p.weightKg ? String(p.weightKg) : '', requiresShipping: formBool(p.requiresShipping,true),
     digitalName: p.digitalFile?.name || '', digitalUrl: p.digitalFile?.url || '',
     digitalLimit: String(p.digitalFile?.downloadLimit ?? 5), digitalExpiry: String(p.digitalFile?.expiryDays ?? 0),
     options: parseOptions(p.options),
@@ -229,10 +237,10 @@ export function productPayload(f: ProductForm) {
     price: Number(f.price),
     compareAt: f.compareAt.trim() === '' ? null : Number(f.compareAt),
     image: f.image.trim(), stock: Math.floor(Number(f.stock)), sku: f.sku.trim(),
-    status: f.status, featured: !!f.featured, finalSale: !!f.finalSale, reviewsEnabled: f.reviewsEnabled !== false,
+    status: f.status, featured: formBool(f.featured,false), finalSale: formBool(f.finalSale,false), reviewsEnabled: formBool(f.reviewsEnabled,true),
     collectionId: f.collectionId || null, variants: f.variants.trim(),
     weightKg: f.weightKg.trim() === '' ? 0 : Math.min(1000, Math.max(0, Number(f.weightKg) || 0)),
-    requiresShipping: !!f.requiresShipping,
+    requiresShipping: formBool(f.requiresShipping,true),
     options: normalizeOptions(f.options), media: normalizeMedia(f.media),
   };
 }

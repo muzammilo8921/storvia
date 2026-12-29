@@ -164,9 +164,9 @@ export function ConfirmDialog({open,onCancel,onConfirm,title,description,confirm
 export type ConfirmOpts={title:string;description?:string;confirmLabel?:string;cancelLabel?:string;danger?:boolean};
 export type PromptOpts=ConfirmOpts&{placeholder?:string;defaultValue?:string;inputType?:string};
 type Job=
-  |{kind:'confirm';opts:ConfirmOpts;resolve:(v:boolean)=>void}
-  |{kind:'alert';opts:ConfirmOpts;resolve:(v:void)=>void}
-  |{kind:'prompt';opts:PromptOpts;resolve:(v:string|null)=>void};
+  |{kind:'confirm';opts:ConfirmOpts;resolve:(v:boolean)=>void;key:string;at:number;promise:Promise<boolean>}
+  |{kind:'alert';opts:ConfirmOpts;resolve:(v:void)=>void;key:string;at:number;promise:Promise<void>}
+  |{kind:'prompt';opts:PromptOpts;resolve:(v:string|null)=>void;key:string;at:number;promise:Promise<string|null>};
 type Api={confirm:(o:ConfirmOpts|string)=>Promise<boolean>;
           alert:(o:ConfirmOpts|string)=>Promise<void>;
           prompt:(o:PromptOpts|string)=>Promise<string|null>};
@@ -177,11 +177,26 @@ export function ModalProvider({children}:{children:React.ReactNode}){
   const [jobs,setJobs]=useState<Job[]>([]);
   const [value,setValue]=useState('');
   const [valueJob,setValueJob]=useState<Job|null>(null); // which prompt `value` belongs to
-  const push=useCallback((job:Job)=>setJobs(j=>[...j,job]),[]);
+  const jobsRef=useRef<Job[]>([]);
+  const settledRef=useRef(new Set<Job>());
+  const push=useCallback((job:Job)=>{jobsRef.current=[...jobsRef.current,job];setJobs(jobsRef.current);},[]);
+  // Same-tick double-tap on a button with no lock of its own queued the
+  // identical dialog twice; confirming both ran the action twice. An
+  // identical call within 350ms joins the pending one instead. (Later
+  // identical dialogs — e.g. deleting a second row — still queue.)
+  const enqueue=<T,>(kind:Job['kind'],opts:ConfirmOpts|PromptOpts):Promise<T>=>{
+    const key=kind+JSON.stringify(opts);const now=Date.now();
+    const dup=jobsRef.current.find(j=>j.key===key&&now-j.at<350);
+    if(dup)return dup.promise as Promise<T>;
+    let resolve!: (v:T)=>void;
+    const promise=new Promise<T>(r=>{resolve=r;});
+    push({kind,opts,resolve,key,at:now,promise} as unknown as Job);
+    return promise;
+  };
   const api=useRef<Api>({
-    confirm:o=>new Promise<boolean>(resolve=>push({kind:'confirm',opts:norm(o),resolve})),
-    alert:o=>new Promise<void>(resolve=>push({kind:'alert',opts:norm(o),resolve})),
-    prompt:o=>new Promise<string|null>(resolve=>push({kind:'prompt',opts:norm(o) as PromptOpts,resolve})),
+    confirm:o=>enqueue<boolean>('confirm',norm(o)),
+    alert:o=>enqueue<void>('alert',norm(o)),
+    prompt:o=>enqueue<string|null>('prompt',norm(o) as PromptOpts),
   }).current;
   const job=jobs[0]; // one at a time; later calls queue behind it
   // A queued prompt must not overwrite the showing prompt's text/default:
@@ -189,9 +204,14 @@ export function ModalProvider({children}:{children:React.ReactNode}){
   const shownValue=job&&job.kind==='prompt'?(valueJob===job?value:job.opts.defaultValue||''):value;
   const typeValue=(v:string)=>{setValue(v);setValueJob(job||null);};
   const settle=(v:boolean|string|null|void)=>{
-    if(!job)return;
+    // Double-tap on Confirm/Cancel fired settle twice with the same
+    // closure: slice(1) twice silently ate the NEXT queued dialog and
+    // its promise never resolved. Settle each job once, remove by identity.
+    if(!job||settledRef.current.has(job))return;
+    settledRef.current.add(job);
     (job.resolve as (x:typeof v)=>void)(v);
-    setJobs(j=>j.slice(1));
+    jobsRef.current=jobsRef.current.filter(j=>j!==job);
+    setJobs(jobsRef.current);
   };
   return (
     <Ctx.Provider value={api}>{children}

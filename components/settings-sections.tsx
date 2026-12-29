@@ -1,6 +1,6 @@
 'use client';
 // Taxes + Notifications settings sections (minimal text, glass + lime).
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {parseRegionRatesText,regionRatesToText,type TaxSettings} from '@/lib/tax-settings';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
@@ -12,18 +12,20 @@ const card:React.CSSProperties={marginTop:20};
 function useSave(slug:string){
   const router=useRouter();
   const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
+  // Same-tick double-tap: `busy` is state, Save fired twice.
+  const lock=useRef(false);
   async function save(body:any){
-    if(busy)return null;setBusy(true);setMsg('');setErr('');
+    if(lock.current)return null;lock.current=true;setBusy(true);setMsg('');setErr('');
     try{
       const r=await fetch(`/api/dashboard/${slug}/settings-section`,{method:'POST',
         headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const d=await r.json().catch(()=>({}));
-      if(r.ok){setMsg('');router.refresh();setBusy(false);return d}
+      if(r.ok&&d.ok!==false){setMsg('');router.refresh();lock.current=false;setBusy(false);return d}
       setErr(humanError({status:r.status,server:d.error}));
     }catch{setErr(NETWORK_ERROR())}
-    setBusy(false);return null;
+    lock.current=false;setBusy(false);return null;
   }
-  return{msg,err,busy,save};
+  return{msg,err,busy,save,clearErr:()=>setErr('')};
 }
 const toggle=(label:string,checked:boolean,onChange:(v:boolean)=>void)=>(
   <label style={{display:'flex',gap:10,alignItems:'center',cursor:'pointer',marginTop:4,minHeight:44,padding:'6px 0'}}>
@@ -35,8 +37,8 @@ export function TaxesSettings({slug,initial}:{slug:string;initial:TaxSettings}){
   const [snap,setSnap]=useState(()=>JSON.stringify({...initial,regionText:regionRatesToText(initial.taxRegionRates)}));
   const dirty=JSON.stringify(t)!==snap;
   useUnsavedGuard(dirty,'tax settings');
-  const {err,busy,save}=useSave(slug);
-  const set=(k:string,v:any)=>{setT((p:any)=>({...p,[k]:v}));
+  const {err,busy,save,clearErr}=useSave(slug);
+  const set=(k:string,v:any)=>{clearErr();setT((p:any)=>({...p,[k]:v}));
     setFieldErr(f=>({...f,[k]:''}))};
   const [fieldErr,setFieldErr]=useState<Record<string,string>>({});
   // Field-near errors (was one banner at the top). Also mirrors the server
@@ -106,17 +108,18 @@ export function NotificationsSettings({slug,initial}:{
   const [n,setN]=useState(initial);const [snap,setSnap]=useState(()=>JSON.stringify(initial));
   const dirty=JSON.stringify(n)!==snap;
   useUnsavedGuard(dirty,'notification settings');
-  const {err,busy,save}=useSave(slug);
+  const {err,busy,save,clearErr}=useSave(slug);
   const [emailErr,setEmailErr]=useState('');
+  const setN2=(fn:(p:any)=>any)=>{clearErr();setN(fn);};
   return <div>
     <section className="card" style={card}>
       {toggle('Order confirmation email to customer',n.orderConfirmation,
-        v=>setN(p=>({...p,orderConfirmation:v})))}
-      {toggle('New-order email to me',n.newOrderSeller,v=>setN(p=>({...p,newOrderSeller:v})))}
+        v=>setN2(p=>({...p,orderConfirmation:v})))}
+      {toggle('New-order email to me',n.newOrderSeller,v=>setN2(p=>({...p,newOrderSeller:v})))}
       {n.newOrderSeller&&<div style={{maxWidth:420,marginTop:12}}>
         <label htmlFor="notify-email">Email</label>
         <input id="notify-email" className="input" type="email" inputMode="email" autoComplete="email" value={n.sellerEmail}
-          onChange={e=>{setN(p=>({...p,sellerEmail:e.target.value}));setEmailErr('')}}/>
+          onChange={e=>{setN2(p=>({...p,sellerEmail:e.target.value}));setEmailErr('')}}/>
         {emailErr&&<p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{emailErr}</p>}</div>}
       {err&&<div className="error" role="alert" style={{marginTop:12}}>{err}</div>}
       <button type="button" className="btn" style={{marginTop:8,minHeight:44}} disabled={busy||!dirty}

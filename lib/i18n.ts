@@ -33,7 +33,10 @@ export function storeLanguageSettings(settings: unknown): { languages: Locale[];
     ? settings as Record<string, unknown> : {};
   const raw = Array.isArray(o.languages) ? o.languages.filter(isLocale) : [];
   const languages = [...new Set(raw)] as Locale[];
-  if (!languages.length) languages.push('en', 'ur-Latn', 'ur');
+  // Absent = all (legacy). Present-but-corrupt/empty/all-invalid read
+  // as all-enabled, resurrecting languages the seller turned off (and
+  // a settings save of ['xx'] persisted all three). Fail to English.
+  if (!languages.length) languages.push(...(o.languages === undefined ? LOCALES : ['en' as Locale]));
   const def = isLocale(o.defaultLanguage) && languages.includes(o.defaultLanguage)
     ? o.defaultLanguage : languages[0];
   return { languages, defaultLanguage: def };

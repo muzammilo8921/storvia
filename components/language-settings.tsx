@@ -3,7 +3,7 @@
 // default. Free on all plans. Product/page content stays seller-entered
 // (never auto-translated); platform chrome (header, cart, checkout,
 // tracking) renders in the shopper's chosen language, Urdu = RTL.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import { LOCALES, localeName, type Locale } from '@/lib/i18n';
@@ -19,6 +19,8 @@ export function LanguageSettings({ slug, initial }:
   const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [snap, setSnap] = useState(() => JSON.stringify({languages: initial.languages, def: initial.defaultLanguage}));
   const dirty = JSON.stringify({languages, def}) !== snap;
+  const busyRef = useRef(false);
+  const currentRef = useRef({languages, def}); currentRef.current = {languages, def};
   useUnsavedGuard(dirty, 'language settings');
 
   function toggle(l: Locale, on: boolean) {
@@ -29,17 +31,24 @@ export function LanguageSettings({ slug, initial }:
     else setMsg('');
   }
   async function save() {
-    if (busy) return; setBusy(true); setMsg(''); setErr('');
+    if (busyRef.current) return; busyRef.current = true;
+    const sent = {languages, def}; setBusy(true); setMsg(''); setErr('');
     try {
       const r = await fetch(`/api/dashboard/${slug}/settings-section`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ section: 'languages', languages, defaultLanguage: def }),
+        body: JSON.stringify({ section: 'languages', languages: sent.languages, defaultLanguage: sent.def }),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setMsg(''); setSnap(JSON.stringify({languages, def})); router.refresh(); }
-      else setErr(humanError({status: r.status, server: d.error}));
-    } catch { setErr(NETWORK_ERROR()); }
-    setBusy(false);
+      if (r.ok && d.ok !== false) {
+        setSnap(JSON.stringify(sent));
+        setMsg(JSON.stringify(currentRef.current) !== JSON.stringify(sent)
+          ? 'Saved — your newer changes are not saved yet.' : '');
+        router.refresh();
+      }
+      else setErr(humanError({status: r.status, server: typeof d.error === 'string' ? d.error : undefined,
+        action: 'Language save', dataSafe: 'Your saved languages are unchanged.'}));
+    } catch { setErr(NETWORK_ERROR('Language save')); }
+    busyRef.current = false; setBusy(false);
   }
   return <section className="card" style={{ marginTop: 20 }}>
     {LOCALES.map(l => (

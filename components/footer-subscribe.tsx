@@ -15,7 +15,7 @@ export function FooterSubscribe({slug,title}:{slug:string;title:string}){
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({email:email.trim(),website:trap})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setMsg(d.alreadySubscribed?'Aap pehle se subscribed hain — dobara kuch nahi karna.':'Email check karein — confirm karne ka link bheja hai. Spam folder bhi dekh lein.');setEmail('');}
+   if(r.ok){setMsg(d.alreadySubscribed?'Aap pehle se subscribed hain — dobara kuch nahi karna.':'Agar ye email pehle se subscribed nahi hai to confirm karne ka link aayega — inbox aur spam folder dekh lein.');setEmail('');}
    else setErr(/invalid email/i.test(d.error||'')?'Email theek likhein — jaisay name@gmail.com':'Abhi subscribe nahi hua. Thodi dair baad dobara koshish karein.');
   }catch{setErr('Internet masla hai — subscribe nahi hua. Email yahin hai, dobara koshish karein.');}
   setBusy(false);

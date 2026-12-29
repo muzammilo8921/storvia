@@ -43,6 +43,15 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
  const fail=(zone:'editor'|'list',text:string)=>{setErrZone(zone);setErr(text)};
  const [selected,setSelected]=useState<Set<string>>(new Set());
  const taRef=useRef<HTMLTextAreaElement>(null);
+ // First-tap lock incl. confirms (busy state was stale same-tick).
+ const acting=useRef(false);
+ const withLock=async(fn:()=>Promise<void>)=>{if(acting.current)return;acting.current=true;
+  try{await fn()}finally{acting.current=false}};
+ const formRef=useRef('');formRef.current=JSON.stringify({id:editing?.id||null,title,excerpt,body,image,imageAlt,authorName,tags,seo,pub});
+ // Selection pruned to posts that still exist (no ghost bulk bar).
+ useEffect(()=>{setSelected(prev=>{const ids=new Set(posts.map(p=>p.id));
+   const next=new Set([...prev].filter(id=>ids.has(id)));
+   return next.size===prev.size?prev:next;});},[posts]);
  const filtered=useMemo(()=>posts.filter(p=>
   (filter==='all'||statusOf(p).toLowerCase()===filter)&&
   (p.title+' '+p.slug+' '+(p.tags||'')).toLowerCase().includes(query.toLowerCase())),[posts,query,filter]);
@@ -57,6 +66,8 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   return !dirty||await confirmDialog({title:'Discard unsaved changes?',description:'Your edits on this post have not been saved yet. Discarding loses them — the saved post stays as it is.',confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true});
  }
  async function start(post?:StorePost){
+  if(acting.current)return;acting.current=true;
+  try{
   if(!await discardGuard())return;
   setEditing(post||null);
   setTitle(post?.title||'');setExcerpt(post?.excerpt||'');setBody(post?.body||'');
@@ -70,6 +81,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   // row looked like nothing happened. Bring the editor to the seller.
   requestAnimationFrame(()=>document.getElementById('blog-editor-card')
    ?.scrollIntoView({behavior:'smooth',block:'start'}));
+  }finally{acting.current=false}
  }
  function applyTool(tool:typeof TOOLS[number]){
   const ta=taRef.current;if(!ta)return;
@@ -91,38 +103,69 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   requestAnimationFrame(()=>{ta.focus();ta.setSelectionRange(selStart,selEnd)});
  }
  async function save(){
+  if(acting.current)return;acting.current=true;
+  try{
   if(!title.trim()){setTitleErr('Give the post a title — shoppers see it as the headline.');document.getElementById('post-title')?.focus();return}
   setBusy(true);setErr('');setTitleErr('');
+  const sent=formRef.current;const sentTitle=title.trim();const wasEditing=editing;
   const payload={title:title.trim(),excerpt,body,image,imageAlt,authorName,tags,
    published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo};
   let r:Response;try{r=await fetch(editing?`/api/dashboard/${slug}/posts/${editing.id}`:`/api/dashboard/${slug}/posts`,
    {method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})}
   catch{setBusy(false);fail('editor',NETWORK_ERROR('Save post'));return}
   const d=await r.json().catch(()=>({}));setBusy(false);
-  if(r.ok){setMsg(`Saved “${title.trim()}” — ${statusOf({...payload,publishAt:payload.publishAt} as any).toLowerCase()}.`);
-   setOpen(false);setEditing(null);router.refresh()}
+  if(r.ok&&d?.ok!==false){
+   if(formRef.current!==sent){
+    // Typing during the save stays open and dirty, not eaten.
+    const savedId=wasEditing?.id||d.data?.id||d.id;const s=JSON.parse(sent);
+    if(savedId)setEditing({...(wasEditing||{}),id:savedId,title:sentTitle,excerpt:s.excerpt,body:s.body,
+     image:s.image,imageAlt:s.imageAlt,authorName:s.authorName,tags:s.tags,
+     slug:s.seo.slug||wasEditing?.slug||'',published:s.pub.published,
+     publishAt:s.pub.publishAt?new Date(s.pub.publishAt).toISOString():null,
+     seoTitle:s.seo.seoTitle,seoDescription:s.seo.seoDescription,ogImage:s.seo.ogImage,
+     noindex:s.seo.noindex,createdAt:wasEditing?.createdAt||new Date().toISOString()} as StorePost);
+    setMsg(`Saved “${sentTitle}” — your newer edits are not saved yet.`+(savedId?'':' Saving again creates another copy, so check the list first.'));
+   }else{
+    setMsg(`Saved “${sentTitle}” — ${statusOf({...payload,publishAt:payload.publishAt} as any).toLowerCase()}.`);
+    setOpen(false);setEditing(null);
+   }
+   router.refresh()}
   else fail('editor',humanError({status:r.status,server:d.error,action:'Save post'}));
+  }finally{acting.current=false}
  }
  async function duplicate(post:StorePost){
-  if(busy)return;setBusy(true);setErr('');setMsg('');
+  if(acting.current)return;acting.current=true;
+  try{
+  setBusy(true);setErr('');setMsg('');
   let r:Response;try{r=await fetch(`/api/dashboard/${slug}/posts`,{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({title:post.title+' copy',excerpt:post.excerpt,body:post.body,image:post.image,
     imageAlt:post.imageAlt||'',authorName:post.authorName||'',tags:post.tags||'',published:false})})}
   catch{setBusy(false);fail('list',NETWORK_ERROR('Duplicate post')+' No copy was made.');return}
-  setBusy(false);
-  if(r.ok){setMsg(`Duplicated “${post.title}” as a draft.`);router.refresh()}else{const d=await r.json().catch(()=>({}));fail('list',humanError({status:r.status,server:d.error,action:'Duplicate post'}))}
+  const d=await r.json().catch(()=>({}));setBusy(false);
+  if(r.ok&&d?.ok!==false){setMsg(`Duplicated “${post.title}” as a draft.`);router.refresh()}else{fail('list',humanError({status:r.status,server:d.error,action:'Duplicate post'}))}
+  }finally{acting.current=false}
  }
  async function del(post:StorePost){
-  if(busy)return;
+  if(acting.current)return;acting.current=true;
+  try{
+  const atTap=formRef.current;
   const openHere=!!(editing&&open&&editing.id===post.id);
   if(!await confirmDialog({title:`Delete post “${post.title}”?`,description:'Customers will no longer see it and its link will stop working. This cannot be undone.'+(openHere?(dirty?' Your unsaved edits to it in the editor will be discarded and the editor will close.':' The editor open above will close.'):''),confirmLabel:'Delete post',cancelLabel:'Keep post',danger:true}))return;
   setBusy(true);setErr('');setMsg('');let r:Response;try{r=await fetch(`/api/dashboard/${slug}/posts/${post.id}`,{method:'DELETE'})}
-  catch{setBusy(false);fail('list',NETWORK_ERROR('Delete post')+' The post is still there.');return}setBusy(false);
-  if(r.ok){setMsg(`Deleted “${post.title}”.`);if(editing?.id===post.id){setOpen(false);setEditing(null)}router.refresh()}
-  else{const d=await r.json().catch(()=>({}));fail('list',humanError({status:r.status,server:d.error,action:'Delete post',dataSafe:'The post is still there — nothing was deleted.'}))}
+  catch{setBusy(false);fail('list',NETWORK_ERROR('Delete post')+' The post is still there.');return}
+  const d=await r.json().catch(()=>({}));setBusy(false);
+  if(r.ok&&d?.ok!==false){setMsg(`Deleted “${post.title}”.`);
+   if(editing?.id===post.id){
+    if(formRef.current!==atTap){setEditing(null);setMsg(`Deleted “${post.title}” — what you typed is kept above as a new unsaved post.`);}
+    else{setOpen(false);setEditing(null)}}
+   router.refresh()}
+  else{fail('list',humanError({status:r.status,server:d.error,action:'Delete post',dataSafe:'The post is still there — nothing was deleted.'}))}
+  }finally{acting.current=false}
  }
  async function bulk(action:'publish'|'unpublish'|'delete'){
-  const ids=[...selected];if(!ids.length||busy)return;
+  const ids=[...selected];if(!ids.length||acting.current)return;acting.current=true;
+  try{
+  const atTap=formRef.current;
   const n=ids.length,one=n===1;
   const sched=action==='publish'?posts.filter(p=>ids.includes(p.id)&&statusOf(p)==='Scheduled'):[];
   const openHit=!!(editing&&open&&ids.includes(editing.id));
@@ -142,18 +185,22 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
      :await fetch(`/api/dashboard/${slug}/posts/${id}`,{method:'PATCH',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({published:action==='publish',...(action==='publish'?{publishAt:null}:{})})});
-    if(!r.ok)failed.push(id);
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||d?.ok===false)failed.push(id);
    }catch{failed.push(id)/* counted below — never claim a bulk action fully worked */}
   }
   const done=n-failed.length;
   setBusy(false);
   // Only the failed posts stay selected, so a retry never re-acts on done ones.
   setSelected(new Set(failed));
-  if(openHit&&!(editing&&failed.includes(editing.id))){setOpen(false);setEditing(null)}
+  if(openHit&&!(editing&&failed.includes(editing.id))){
+   if(formRef.current!==atTap)setEditing(null);
+   else{setOpen(false);setEditing(null)}}
   router.refresh();
   const verb=action==='delete'?'Deleted':action==='publish'?'Published':'Unpublished';
   if(!failed.length)setMsg(`${verb} ${done} post${done===1?'':'s'}.`);
   else fail('list',`${verb} ${done} of ${n} posts — the ${failed.length} that did not go through ${failed.length===1?'is':'are'} unchanged and still selected. Try those again.`);
+  }finally{acting.current=false}
  }
  const toggleSel=(id:string)=>setSelected(prev=>{const n=new Set(prev);
   if(n.has(id))n.delete(id);else n.add(id);return n});
@@ -162,8 +209,8 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    <span className="muted">Showing {filtered.length} of {posts.length} post{posts.length===1?'':'s'} · {posts.filter(p=>statusOf(p)==='Live').length} live
     {posts.some(p=>statusOf(p)==='Scheduled')?` · ${posts.filter(p=>statusOf(p)==='Scheduled').length} scheduled`:''}</span>
    <div className="sv-filter-row" style={{gap:8}}>
-    <input className="input" placeholder="Search…" aria-label="Search posts" value={query} onChange={e=>setQuery(e.target.value)}/>
-    <CustomSelect className="input" value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Filter by status">
+    <input className="input" placeholder="Search…" aria-label="Search posts" value={query} onChange={e=>{setQuery(e.target.value);setMsg('');if(errZone==='list')setErr('');}}/>
+    <CustomSelect className="input" value={filter} onChange={e=>{setFilter(e.target.value);setMsg('');if(errZone==='list')setErr('');}} aria-label="Filter by status">
      <option value="all">All statuses</option><option value="live">Live</option>
      <option value="draft">Draft</option><option value="scheduled">Scheduled</option>
     </CustomSelect>
@@ -222,7 +269,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    {err&&errZone==='editor'&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
    <div className="row" style={{marginTop:16,gap:8}}>
     <button className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save post'}</button>
-    <button className="btn secondary" style={B44} onClick={async()=>{if(await discardGuard()){setOpen(false);setEditing(null)}}}>Cancel</button>
+    <button className="btn secondary" style={B44} disabled={busy} onClick={()=>withLock(async()=>{if(await discardGuard()){setOpen(false);setEditing(null)}})}>Cancel</button>
    </div>
   </div>}
   {open&&msg&&<div className="success" role="status">{msg}</div>}

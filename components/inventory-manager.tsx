@@ -1,5 +1,5 @@
 'use client';
-import {useMemo,useState} from 'react';import {useRouter} from 'next/navigation';
+import {useMemo,useRef,useState} from 'react';import {useRouter} from 'next/navigation';
 import CustomSelect from './custom-select';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
@@ -13,9 +13,16 @@ const REASONS=['count','correction','received','damaged','quality_control','safe
 export function InventoryManager({slug,rows,locations,transfers,canEdit,threshold}:
  {slug:string;rows:any[];locations:any[];transfers:any[];canEdit:boolean;threshold:number}){
  const router=useRouter();const confirmDialog=useConfirm();
+ // Same-tick double-tap: `busy` is state, so Add location / Ship /
+ // Create transfer each fired twice and confirms queued a second dialog.
+ const runLock=useRef(false);const confirmLock=useRef(false);
+ const ask=async(opts:any)=>{if(confirmLock.current)return false;
+  confirmLock.current=true;
+  try{return await confirmDialog(opts);}finally{confirmLock.current=false;}};
  const activeLocs=locations.filter((l:any)=>l.active);
  const[locId,setLocId]=useState(''); // '' = sellable total
  const[edits,setEdits]=useState<Record<string,{setTo:string;threshold:string}>>({});
+ const editsRef=useRef(edits);editsRef.current=edits;
  const[reason,setReason]=useState('count');const[busy,setBusy]=useState(false);
  const[res,setRes]=useState<{zone:string;msg:string;err:string}|null>(null);
  const[history,setHistory]=useState<any>(null);
@@ -35,26 +42,37 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
    body:body?JSON.stringify(body):undefined});}
   catch{throw new Error(NETWORK_ERROR(action)+' Nothing was changed.');}
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(d.conflicts?.length
+  if(!r.ok||d.ok===false)throw new Error(d.conflicts?.length
    ?'Stock changed while you were editing — nothing was overwritten. '+d.conflicts.map((c:any)=>
     `${c.title}: you saw ${c.expectedStock}, now ${c.currentStock}`).join('; ')+'. Check the new numbers and save again.'
    :humanError({status:r.status,server:d.error,action,dataSafe:'Nothing was changed.'}));
   return d;}
  // Result renders in the zone that was tapped, not one banner at the
  // page top far from Locations/Transfers below the table.
- async function run(fn:()=>Promise<string>,zone='bulk'){setBusy(true);setRes(null);
+ async function run(fn:()=>Promise<string>,zone='bulk'){
+  if(runLock.current)return;runLock.current=true;setBusy(true);setRes(null);
   try{const m=await fn();setRes(m?{zone,msg:m,err:''}:null);router.refresh();}
-  catch(e:any){setRes({zone,msg:'',err:e.message});}setBusy(false);}
+  catch(e:any){setRes({zone,msg:'',err:e.message});}
+  runLock.current=false;setBusy(false);}
  const zoneRes=(zone:string)=>res?.zone===zone&&<>
   {res.msg&&<p role="status" style={{color:'#16a34a',fontWeight:650}}>{res.msg}</p>}
   {res.err&&<p role="alert" style={{color:'#dc2626',fontWeight:650}}>{res.err}</p>}</>;
  const saveBulk=()=>run(async()=>{
+  const sentEdits=edits;
   const items=changed.map(r=>{const e=edits[key(r)];
    return{productId:r.productId,variantId:r.variantId,locationId:locId||null,
     setTo:e.setTo===''?stockAt(r):Number(e.setTo),expectedStock:stockAt(r),
     ...(e.threshold!==''?{lowStockThreshold:Number(e.threshold)}:{})};});
   const d=await call(`/api/dashboard/${slug}/inventory/bulk`,'POST',{items,reason});
-  setEdits({});return`Updated ${d.updated} item${d.updated===1?'':'s'}.`;});
+  if(typeof d.updated!=='number')throw new Error('Save could not be confirmed — check the numbers before saving again.');
+  // Stock typed during the save was wiped with the sent edits.
+  const kept=Object.keys(sentEdits).some(k=>
+   JSON.stringify(editsRef.current[k])!==JSON.stringify(sentEdits[k]));
+  setEdits(cur=>{const n={...cur};
+   for(const k of Object.keys(sentEdits))
+     if(JSON.stringify(cur[k])===JSON.stringify(sentEdits[k]))delete n[k];
+   return n;});
+  return`Updated ${d.updated} item${d.updated===1?'':'s'}.`+(kept?' Newer edits are not saved yet.':'');});
  const showHistory=async(r:any)=>{await run(async()=>{
   const q=r.variantId?`variantId=${r.variantId}`:`productId=${r.productId}`;
   const d=await call(`/api/dashboard/${slug}/inventory/history?${q}&limit=50`,'GET',undefined,'Loading history');
@@ -75,7 +93,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
   {zoneRes('bulk')}
   <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'visible',width:'100%',alignItems:'center',margin:'0 0 12px',paddingBottom:2}}>
    {activeLocs.length>1&&<label>Location <CustomSelect className="input" aria-label="Location" value={locId}
-     onChange={async e=>{const v=e.target.value;if(changed.length&&!await confirmDialog({title:'Discard unsaved stock edits?',description:`${changed.length} edited item(s) are not saved yet. Switching location discards them.`,confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true}))return;setLocId(v);setEdits({});}} style={{width:220}}>
+     onChange={async e=>{const v=e.target.value;if(changed.length&&!await ask({title:'Discard unsaved stock edits?',description:`${changed.length} edited item(s) are not saved yet. Switching location discards them.`,confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true}))return;setLocId(v);setEdits({});}} style={{width:220}}>
      <option value="">All locations (sellable total)</option>
      {activeLocs.map((l:any)=><option key={l.id} value={l.id}>{l.name}{l.isDefault?' (default)':''}</option>)}
     </CustomSelect></label>}
@@ -84,7 +102,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
      {REASONS.map(r=><option key={r} value={r}>{cap(r)}</option>)}</CustomSelect></label>
     <button className="btn small" style={B44} disabled={busy||!changed.length} onClick={saveBulk}>
      Save changes{changed.length?` (${changed.length})`:''}</button>
-    {!!changed.length&&<button className="btn small" style={B44} disabled={busy} onClick={async()=>{if(await confirmDialog({title:'Discard unsaved stock edits?',description:`${changed.length} edited item(s) will go back to their saved numbers.`,confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true}))setEdits({});}}>Discard</button>}
+    {!!changed.length&&<button className="btn small" style={B44} disabled={busy} onClick={async()=>{if(await ask({title:'Discard unsaved stock edits?',description:`${changed.length} edited item(s) will go back to their saved numbers.`,confirmLabel:'Discard edits',cancelLabel:'Keep editing',danger:true}))setEdits({});}}>Discard</button>}
     {!!changed.length&&<SaveStatus dirty busy={busy}/>}</>}
   </div>
   <div className="card" style={{overflowX:'visible'}}>
@@ -140,7 +158,7 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
        {l.fulfillOnline?'Stop online fulfilment':'Fulfil online'}</button>}
      {canEdit&&l.active&&!l.isDefault&&<button className="btn small" style={B44} disabled={busy}
        onClick={async()=>{const selectedHere=locId===l.id;
-        if(await confirmDialog({title:`Deactivate ${l.name}?`,description:'It stops being used for stock and fulfilment. Stock records stay.'+(selectedHere?(changed.length?` Your ${changed.length} unsaved stock edit(s) for this location will be discarded.`:' The stock table above is showing this location — it will switch back to all locations.'):''),confirmLabel:'Deactivate',cancelLabel:'Keep location',danger:true}))
+        if(await ask({title:`Deactivate ${l.name}?`,description:'It stops being used for stock and fulfilment. Stock records stay.'+(selectedHere?(changed.length?` Your ${changed.length} unsaved stock edit(s) for this location will be discarded.`:' The stock table above is showing this location — it will switch back to all locations.'):''),confirmLabel:'Deactivate',cancelLabel:'Keep location',danger:true}))
          run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations/${l.id}`,'DELETE');
           if(selectedHere){setLocId('');setEdits({});}return'Location deactivated.';},'locations');}}>Deactivate</button>}
     </div>)}
@@ -153,8 +171,12 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
      <input className="input" aria-label="New location city" placeholder="City" value={locCity} style={{width:120,minHeight:44}}
       onChange={e=>{setLocCity(e.target.value);if(res?.zone==='locAdd')setRes(null);}}/>
      <button className="btn small" style={B44} disabled={busy||!locName.trim()}
-      onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/locations`,'POST',
-       {name:locName.trim(),city:locCity.trim()});setLocName('');setLocCity('');return'Location added.';},'locAdd')}>Add location</button>
+      onClick={()=>run(async()=>{const sentName=locName,sentCity=locCity;
+       await call(`/api/dashboard/${slug}/inventory/locations`,'POST',
+       {name:sentName.trim(),city:sentCity.trim()});
+       // Next location typed during the save was cleared as if added.
+       setLocName(cur=>cur===sentName?'':cur);setLocCity(cur=>cur===sentCity?'':cur);
+       return'Location added.';},'locAdd')}>Add location</button>
     </div>}
    </div>
    <div className="card"><h3>Transfers</h3>{zoneRes('trForm')}
@@ -172,9 +194,13 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
      <input className="input" style={{width:70}} inputMode="numeric" aria-label="Quantity" value={tr.qty}
       onChange={e=>setTr({...tr,qty:e.target.value.replace(/[^0-9]/g,'')})}/>
      <button className="btn small" style={B44} disabled={busy||!tr.origin||!tr.dest||!tr.variantId||!Number(tr.qty)||!!trProblem}
-      onClick={()=>run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers`,'POST',
-       {originLocationId:tr.origin,destinationLocationId:tr.dest,
-        items:[{variantId:tr.variantId,qty:Number(tr.qty)}]});setTr({origin:'',dest:'',variantId:'',qty:'1'});return'Transfer created (draft).';},'trForm')}>Create</button>
+      onClick={()=>run(async()=>{const sentTr=tr;
+       await call(`/api/dashboard/${slug}/inventory/transfers`,'POST',
+       {originLocationId:sentTr.origin,destinationLocationId:sentTr.dest,
+        items:[{variantId:sentTr.variantId,qty:Number(sentTr.qty)}]});
+       setTr(cur=>JSON.stringify(cur)===JSON.stringify(sentTr)
+        ?{origin:'',dest:'',variantId:'',qty:'1'}:cur);
+       return'Transfer created (draft).';},'trForm')}>Create</button>
     </div>}
     {trProblem&&<p role="alert" style={{color:'#b91c1c',fontWeight:650}}>{trProblem}</p>}{zoneRes('trList')}{canEdit&&activeLocs.length<2&&<p className="muted">Add a second location to transfer stock.</p>}
     {transfers.length===0?<p className="muted">No transfers yet.</p>:
@@ -183,11 +209,11 @@ export function InventoryManager({slug,rows,locations,transfers,canEdit,threshol
       <span className="muted">{locNameOf(t.originLocationId)} → {locNameOf(t.destinationLocationId)} ·{' '}
        {t.items.map((i:any)=>`${i.title} × ${i.qty}${i.receivedQty?` (received ${i.receivedQty})`:''}`).join(', ')}</span>{' '}
       {canEdit&&t.status==='draft'&&<button className="btn small" style={B44} disabled={busy}
-        onClick={async()=>{if(await confirmDialog({title:`Ship transfer ${t.number}?`,description:`${locNameOf(t.originLocationId)} stock leaves now and cannot be sold until it is received at ${locNameOf(t.destinationLocationId)}.`,confirmLabel:'Ship it',cancelLabel:'Not yet'}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'ship'});return'Transfer shipped.';},'trList');}}>Ship</button>}
+        onClick={async()=>{if(await ask({title:`Ship transfer ${t.number}?`,description:`${locNameOf(t.originLocationId)} stock leaves now and cannot be sold until it is received at ${locNameOf(t.destinationLocationId)}.`,confirmLabel:'Ship it',cancelLabel:'Not yet'}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'ship'});return'Transfer shipped.';},'trList');}}>Ship</button>}
       {canEdit&&['in_transit','partially_received'].includes(t.status)&&<button className="btn small" style={B44} disabled={busy}
-        onClick={async()=>{if(await confirmDialog({title:`Receive all of ${t.number}?`,description:`Every item is added to ${locNameOf(t.destinationLocationId)} stock and becomes sellable. Only do this when the boxes are actually there.`,confirmLabel:'Receive all',cancelLabel:'Not yet'}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'receive'});return'Transfer received.';},'trList');}}>Receive all</button>}
+        onClick={async()=>{if(await ask({title:`Receive all of ${t.number}?`,description:`Every item is added to ${locNameOf(t.destinationLocationId)} stock and becomes sellable. Only do this when the boxes are actually there.`,confirmLabel:'Receive all',cancelLabel:'Not yet'}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'receive'});return'Transfer received.';},'trList');}}>Receive all</button>}
       {canEdit&&['draft','in_transit','partially_received'].includes(t.status)&&<button className="btn small" style={B44} disabled={busy}
-        onClick={async()=>{if(await confirmDialog({title:`Cancel transfer ${t.number}?`,description:'Stock stays where it is now.',confirmLabel:'Cancel transfer',cancelLabel:'Keep transfer',danger:true}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'cancel'});return'Transfer cancelled.';},'trList');}}>Cancel</button>}
+        onClick={async()=>{if(await ask({title:`Cancel transfer ${t.number}?`,description:'Stock stays where it is now.',confirmLabel:'Cancel transfer',cancelLabel:'Keep transfer',danger:true}))run(async()=>{await call(`/api/dashboard/${slug}/inventory/transfers/${t.id}`,'POST',{action:'cancel'});return'Transfer cancelled.';},'trList');}}>Cancel</button>}
      </div>)}
    </div>
   </div>

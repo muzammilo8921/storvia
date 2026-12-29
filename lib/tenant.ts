@@ -10,6 +10,7 @@ export const OWNER_CAMPAIGN_MAX_RECIPIENTS = 5000;
 export const OWNER_CAMPAIGN_MAX_PER_DAY = 3;
 
 import {getPlanAccess,planRecordFromStore} from './plan-state';
+import {isOnValue} from './validation';
 type StoreLike = { status?: string | null; settings?: string | null; plan?: string|null; planStatus?: string|null; trialStartedAt?: Date|string|null; currentPeriodEndsAt?: Date|string|null; paymentPending?: boolean|null; paymentPendingSince?: Date|string|null; pausedAt?: Date|string|null; createdAt?: Date|string|null };
 type SettingsLike = { storeOpen?: unknown; pausedMessage?: unknown } | null | undefined;
 
@@ -48,11 +49,15 @@ export function assertStoreSellable(store: StoreLike | null | undefined, setting
   // Plan pause (free month + grace over, unpaid): no orders. Legacy stores
   // with no trial/period dates are NOT paused here (backfill first, jan:
   // existing stores must not instantly pause) unless explicitly paused.
-  if (store.planStatus==='paused'||store.trialStartedAt||store.currentPeriodEndsAt){
+  // Normalised status: planStatus:" PAUSED " with no dates skipped the
+  // gate entirely and sold (next51).
+  if (planRecordFromStore(store as any).status==='paused'||store.trialStartedAt||store.currentPeriodEndsAt){
     if(!getPlanAccess(planRecordFromStore(store as any)).storefrontLive)
       return { ok:false, status:403, error:'This store is temporarily unavailable.' };
   }
-  if (s && s.storeOpen === false)
+  // Wrong-type storeOpen ("false"/0/unknown present value) is CLOSED:
+  // only an absent key or an explicit true-ish value sells.
+  if (s && s.storeOpen !== undefined && !isOnValue(s.storeOpen))
     return { ok: false, status: 403, error: String(s.pausedMessage || 'This store is temporarily closed.') };
   return { ok: true };
 }
@@ -141,7 +146,7 @@ export function requireWritableStore(
   if (store.status !== 'active')
     return { ok: false, status: 403, error: STORE_SUSPENDED_ERROR, code: STORE_SUSPENDED_CODE };
   if (opts?.fulfil || opts?.suspendedOnly) return { ok: true };
-  if (store.planStatus === 'paused' || store.trialStartedAt || store.currentPeriodEndsAt) {
+  if (planRecordFromStore(store as any).status === 'paused' || store.trialStartedAt || store.currentPeriodEndsAt) {
     if (!getPlanAccess(planRecordFromStore(store as any)).canEdit)
       return { ok: false, status: 402, error: 'Store paused. Choose a plan to edit again. Your data is safe.', code: 'STORE_PAUSED' };
   }

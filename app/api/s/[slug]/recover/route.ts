@@ -71,16 +71,18 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
     if (variant && variant.active === false) continue;
     const kind = normalizeKind(prod.kind); const virtual = isVirtualKind(kind);
     const preorder = isPreorder(prod) ? preorderSplit(variant ? variant.price : prod.price, prod.preorderDepositPercent) : null;
-    let cap = variant ? purchasableCap(variant) : Math.min(99, Math.max(0, prod.stock));
-    let available = variant ? isPurchasable(variant) : prod.stock > 0;
+    // dec29-next54: no-variant backorder/untracked stock 0 par bhi
+    // buyable hai (cart resolver next48) — recover line drop kar deta tha.
+    let cap = variant ? purchasableCap(variant) : purchasableCap({stock:prod.stock,trackStock:prod.trackStock,backorder:prod.backorder} as any);
+    let available = variant ? isPurchasable(variant) : isPurchasable({stock:prod.stock,trackStock:prod.trackStock,backorder:prod.backorder} as any);
     if (virtual || preorder) { available = true; cap = 99; }
     let specs: PoolSpec[] = [];
     if (kind === 'bundle') {
       const b = await bundleStock(store.id, prod.id);
       cap = b.available == null ? 99 : Math.min(99, b.available); available = cap > 0;
-      specs = b.components.filter((c: any) => c.trackStock && !String(c.backorder).startsWith('allow') && c.qty > 0)
+      specs = b.components.filter((c: any) => c.trackStock && !(c.backorder==='allow'||c.backorder==='allow_notify') && c.qty > 0)
         .map((c: any) => ({key: c.componentProductId + ':' + (c.variantId || ''), per: c.qty, stock: c.stock}));
-    } else if (!virtual && !preorder && (variant ? variant.trackStock !== false && !String(variant.backorder || '').startsWith('allow') : true)) {
+    } else if (!virtual && !preorder && (variant ? variant.trackStock !== false && !(variant.backorder==='allow'||variant.backorder==='allow_notify') : prod.trackStock !== false && !(prod.backorder==='allow'||prod.backorder==='allow_notify'))) {
       specs = [{key: prod.id + ':' + (variant?.id || ''), per: 1, stock: variant ? variant.stock : prod.stock}];
     }
     if (!available || cap < 1) continue;

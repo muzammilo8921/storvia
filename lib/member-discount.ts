@@ -9,23 +9,31 @@
  *  never exceeds the subtotal. Caller proves identity first: signed-in
  *  customer session for this store matching the checkout email — a
  *  typed email alone earns nothing. */
+import {parseStrictNumber} from './validation';
+// next52: pct [90]/"0x5a"/true manufactured a member discount and a
+// corrupt merchandiseDiscount/line made the result NaN (checkout total
+// NaN). Strict-parse every input; corrupt line contributes 0.
+const strictPct=(v:unknown)=>{const n=parseStrictNumber(v);return n==null?0:Math.min(90,Math.max(0,n))};
+const lineTotal=(l:{price:number;quantity:number})=>{const pr=parseStrictNumber(l?.price),q=parseStrictNumber(l?.quantity);return pr==null||q==null||pr<0||q<0?0:pr*q};
 export function memberDiscountFor(
   lines: { price: number; quantity: number; kind?: string }[],
   merchandiseDiscount: number,
   discountPercent: number,
 ): number {
-  const pct = Math.min(90, Math.max(0, Number(discountPercent) || 0));
+  const pct = strictPct(discountPercent);
   if (pct <= 0) return 0;
-  const subtotal = lines.reduce((a, l) => a + l.price * l.quantity, 0);
+  const subtotal = lines.reduce((a, l) => a + lineTotal(l), 0);
   const eligible = lines
     .filter(l => l.kind !== 'membership')
-    .reduce((a, l) => a + l.price * l.quantity, 0);
-  return Math.min(
-    Math.max(0, subtotal - Math.max(0, merchandiseDiscount)),
+    .reduce((a, l) => a + lineTotal(l), 0);
+  const merch = parseStrictNumber(merchandiseDiscount);
+  const out = Math.min(
+    Math.max(0, subtotal - Math.max(0, merch ?? 0)),
     Math.round(eligible * pct) / 100,
   );
+  return Number.isFinite(out) ? Math.max(0, out) : 0;
 }
 export function memberDiscountTitle(planName: string, discountPercent: number): string {
-  const pct = Math.min(90, Math.max(0, Number(discountPercent) || 0));
+  const pct = strictPct(discountPercent);
   return `Member discount (${planName} — ${pct}% kam)`;
 }

@@ -1,10 +1,10 @@
 'use client';
 import CustomSelect from './custom-select';
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 type Rev={id:string;authorName:string;rating:number;title:string;body:string;createdAt:string;verified?:boolean;helpfulCount?:number;reply?:string;replyAt?:string|null};
 type Summary={count:number;average:number;recommendPercent:number;distribution:{stars:number;count:number;percent:number}[]};
-const stars=(n:number)=>'★'.repeat(Math.round(n))+'☆'.repeat(Math.max(0,5-Math.round(n)));
+const stars=(n:number)=>{const k=Math.min(5,Math.max(0,Math.round(Number(n)||0)));return '★'.repeat(k)+'☆'.repeat(5-k)}; // dec29-next51: corrupt rating 6/NaN par 6 star / khaali
 const fmtDate=(v:string)=>{const d=new Date(v);return isNaN(d.getTime())?'':d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})};
 export function ReviewsSection({slug,productId,initial,summary:initialSummary,accent,reviewPoints=0}:
  {slug:string;productId:string;initial:Rev[];summary:Summary;accent?:string;reviewPoints?:number}){
@@ -16,18 +16,23 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
  const [voted,setVoted]=useState<Record<string,boolean>>(()=>{try{return JSON.parse(localStorage.getItem(`storvia-helpful-${slug}`)||'{}')}catch{return{}}});
  const [page,setPage]=useState(1);const [hasMore,setHasMore]=useState(initial.length>=10);
  const [loading,setLoading]=useState(false);const [loadErr,setLoadErr]=useState('');const [helpErr,setHelpErr]=useState('');
- const load=useCallback(async(nextPage:number,append:boolean,s=sort,f=filter)=>{
+ const load=useCallback(async(nextPage:number,append:boolean,over:{sort?:string;filter?:number;search?:string;verifiedOnly?:boolean}={})=>{
   setLoading(true);
+  const s=over.sort??sort,f=over.filter??filter,sq=over.search??search,vo=over.verifiedOnly??verifiedOnly;
   try{const q=new URLSearchParams({productId,sort:s,page:String(nextPage),perPage:'10',...(f?{rating:String(f)}:{}),
-    ...(search.trim()?{q:search.trim()}:{}),...(verifiedOnly?{verified:'1'}:{})});
+    ...(sq.trim()?{q:sq.trim()}:{}),...(vo?{verified:'1'}:{})});
    const r=await fetch(`/api/s/${slug}/reviews?${q}`);const d=await r.json().catch(()=>({}));
    if(r.ok){setReviews(prev=>append?[...prev,...(d.reviews||[])]:d.reviews||[]);
     if(d.summary)setSummary(d.summary);setHasMore(!!d.hasMore);setPage(nextPage);setLoadErr('');}
    else setLoadErr('Reviews load nahi hue — neeche purani list dikh rahi hai, ye taaza nahi hai. Internet check karke dobara try karein.');
   }catch{setLoadErr('Internet ka masla hai — reviews load nahi hue, neeche purani list dikh rahi hai. Dobara try karein.')}
   finally{setLoading(false)}},[slug,productId,sort,filter,search,verifiedOnly]);
- useEffect(()=>{if(sort!=='newest'||filter||verifiedOnly)load(1,false)},[sort,filter,verifiedOnly]); // eslint-disable-line
- useEffect(()=>{if(!search.trim())return;const t=setTimeout(()=>load(1,false),400);return()=>clearTimeout(t)},[search]); // eslint-disable-line
+ // dec29-next51: filter/sort/search SAFA karne par list purani filtered hi
+ // rehti thi (default par wapas aane par load hi nahi hota tha).
+ const booted=useRef(false);
+ useEffect(()=>{if(!booted.current)return;load(1,false)},[sort,filter,verifiedOnly]); // eslint-disable-line
+ useEffect(()=>{if(!booted.current){booted.current=true;return}
+  const t=setTimeout(()=>load(1,false),400);return()=>clearTimeout(t)},[search]); // eslint-disable-line
  async function helpful(r:Rev){if(voted[r.id])return;setHelpErr('');
   const next={...voted,[r.id]:true};setVoted(next);
   try{localStorage.setItem(`storvia-helpful-${slug}`,JSON.stringify(next))}catch{}
@@ -41,6 +46,9 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
    const d=await res.json().catch(()=>({}));
    if(res.ok&&typeof d.helpfulCount==='number')
     setReviews(prev=>prev.map(x=>x.id===r.id?{...x,helpfulCount:d.helpfulCount}:x));
+   else if(res.status===429){ // dec29-next51: vote is internet se pehle gin liya gaya — undo+dobara dabayein jhoot tha, har tap 429
+    setReviews(prev=>prev.map(x=>x.id===r.id?{...x,helpfulCount:Math.max(0,(x.helpfulCount||1)-1)}:x));
+    setHelpErr('Is internet se is review ka vote pehle hi gin liya gaya hai — dobara dabane ki zaroorat nahi.');}
    else if(!res.ok)undo();
   }catch{undo()}}
  const [form,setForm]=useState({authorName:'',authorEmail:'',rating:5,title:'',body:''});
@@ -49,10 +57,11 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
   try{const r=await fetch(`/api/s/${slug}/reviews`,{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({productId,...form})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setMsg(d.status==='pending'?'Shukriya! Aap ka review store ki manzoori ke baad nazar aayega.'
+   if(r.ok){setMsg(d.status==='hidden'?'Shukriya! Aap ka review save ho gaya hai, lekin store ne isay abhi chhupaya hua hai — nazar nahi aayega. Store se rabta karein.'
+     :d.status==='pending'?'Shukriya! Aap ka review store ki manzoori ke baad nazar aayega.'
      :d.verified?`Shukriya! Aap ka review Verified buyer badge ke saath lag gaya hai.${d.pointsAwarded?` Aap ko ${d.pointsAwarded} loyalty points mile hain.`:''}`:'Shukriya! Aap ka review mil gaya hai.');
     setForm({authorName:'',authorEmail:'',rating:5,title:'',body:''});
-    setSort('newest');setFilter(0);await load(1,false,'newest',0);router.refresh();}
+    setSort('newest');setFilter(0);setSearch('');setVerifiedOnly(false);await load(1,false,{sort:'newest',filter:0,search:'',verifiedOnly:false});router.refresh();}
    else setErr(r.status===429?'Bohat zyada try ho gaya hai — thodi dair ruk kar dobara bhejein. Review abhi save nahi hua, likha hua yahin hai.'
      :'Review nahi bheja ja saka — naam aur review check karke dobara try karein. Likha hua yahin hai, kuch save nahi hua.');}
   catch{setErr('Internet ka masla hai — review save nahi hua, likha hua yahin hai. Dobara try karein.')}finally{setBusy(false)}}
@@ -98,7 +107,7 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
     </div>
     {loadErr&&<div className="error" role="alert" style={{marginBottom:12}}>{loadErr}</div>}
     {helpErr&&<div className="error" role="alert" style={{marginBottom:12}}>{helpErr}</div>}
-    {reviews.length===0?<p className="muted">{search.trim()?`“${search.trim()}” se koi review nahi mila — kam alfaaz likh kar try karein.`:filter?`Abhi ${filter} star wala koi review nahi hai.`:'Abhi koi review nahi hai. Pehla review aap likhein.'}</p>:
+    {reviews.length===0?(loadErr?null:<p className="muted">{search.trim()?`“${search.trim()}” se koi review nahi mila — kam alfaaz likh kar try karein.`:filter?`Abhi ${filter} star wala koi review nahi hai.`:'Abhi koi review nahi hai. Pehla review aap likhein.'}</p>):
      reviews.map(r=><div className="card" key={r.id} style={{marginBottom:14}}>
       <span className="stars" aria-label={`5 mein se ${r.rating} star`}>{stars(r.rating)}</span>
       {r.title&&<b> {r.title}</b>}
@@ -128,7 +137,7 @@ export function ReviewsSection({slug,productId,initial,summary:initialSummary,ac
         color:(hover||form.rating)>=n?'#f59e0b':'#d6d3e0'}}>★</button>)}
      <span className="muted">{['','Bohat bura','Theek thaak','Acha','Bohat acha','Behtareen'][hover||form.rating]}</span></div>
     <div className="form-grid">
-     <div><label>Naam</label><input className="input" required maxLength={80} autoComplete="name" style={{fontSize:16,minHeight:52}} value={form.authorName}
+     <div><label>Naam</label><input className="input" required minLength={2} maxLength={80} autoComplete="name" style={{fontSize:16,minHeight:52}} value={form.authorName}
        onChange={e=>setForm({...form,authorName:e.target.value})}/></div>
      <div><label>Email <span className="muted">(optional — sirf Verified badge ke liye, kabhi public nahi hoga)</span></label>
        <input className="input" type="email" autoComplete="email" style={{fontSize:16,minHeight:52}} value={form.authorEmail}

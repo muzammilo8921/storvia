@@ -3,7 +3,7 @@ import CustomSelect from './custom-select';
 // Agent 60 — merchant settings for the Announcement Countdown app, shown on
 // the dashboard Apps page while the app is installed. Saves via
 // POST /api/dashboard/[slug]/countdown (merges into Store.settings).
-import {useState} from 'react';import {useRouter} from 'next/navigation';
+import {useRef,useState} from 'react';import {useRouter} from 'next/navigation';
 import {CountdownTimer} from './countdown-timer';
 import type {CountdownConfig} from '@/lib/countdown';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
@@ -20,21 +20,25 @@ export function CountdownSettings({slug,initial}:{slug:string;initial:CountdownC
  const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [err,setErr]=useState('');
  const edit=(fn:()=>void)=>{fn();setMsg('');setErr('');};
  const current={message,endsAt,expiredText,link,evergreen};
+ const busyRef=useRef(false);const currentRef=useRef(current);currentRef.current=current;
  const [snap,setSnap]=useState(()=>JSON.stringify({message:initial.message,endsAt:(initial.endsAt||'').slice(0,16),expiredText:initial.expiredText,link:initial.link,evergreen:initial.evergreen}));
  const dirty=JSON.stringify(current)!==snap;
  useUnsavedGuard(dirty,'countdown settings');
  const linkErr=link.trim()&&!safeCountdownLink(link)?'Link must start with / or be a full https:// URL — shoppers cannot open it as typed.':'';
  async function save(){
-  if(busy||!dirty||linkErr)return;
-  setBusy(true);setMsg('');setErr('');
+  if(busyRef.current||!dirty||linkErr)return;busyRef.current=true;
+  const sent=current;setBusy(true);setMsg('');setErr('');
   try{
    const r=await fetch(`/api/dashboard/${slug}/countdown`,{method:'POST',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify(current)});
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(sent)});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setSnap(JSON.stringify(current));setMsg(endsAt&&new Date(endsAt).getTime()<=Date.now()&&!evergreen?'The end date has passed, so shoppers see the "after it ends" text.':'Live on your storefront.');router.refresh()}
-   else setErr(humanError({status:r.status,server:d.error,action:'Countdown save',dataSafe:'Your saved countdown is unchanged.'}));
+   if(r.ok&&d.ok!==false){setSnap(JSON.stringify(sent));
+    setMsg(JSON.stringify(currentRef.current)!==JSON.stringify(sent)
+     ?'Saved — your newer edits are not saved yet.'
+     :sent.endsAt&&new Date(sent.endsAt).getTime()<=Date.now()&&!sent.evergreen?'The end date has passed, so shoppers see the "after it ends" text.':'Live on your storefront.');router.refresh()}
+   else setErr(humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Countdown save',dataSafe:'Your saved countdown is unchanged.'}));
   }catch{setErr(NETWORK_ERROR('Countdown save'))}
-  finally{setBusy(false)}
+  finally{busyRef.current=false;setBusy(false)}
  }
  return <div className="card" style={{marginTop:24}}>
   <h3 style={{marginTop:0}}>Announcement Countdown settings</h3>

@@ -14,6 +14,7 @@ import {encryptCredentials,decryptCredentials,verifyStripeSignature,expireStripe
 import {planRecordFromStore,trialEndsAt,type PlanRecord} from './plan-state';
 import {claimWebhookEventFenced,markWebhookEvent} from './payment-webhook-claim';
 import {sendMail} from './mailer';import {formatMoney} from './markets';import {escapeHtml} from './utils';import {siteUrl} from './site-url';
+import {mutatePlatformSetting,clearPlatformSetting} from './platform-setting-cas';
 import type {BillingDeps,BillingProviderId,NormalizedPaymentEvent,PlanId,ProviderAdapter} from './billing';
 
 export const BILLING_PROVIDERS:{id:BillingProviderId;label:string;fields:{key:string;label:string}[];hosted:boolean}[]=[
@@ -70,10 +71,14 @@ export async function ownerProviderStatuses(){
 export async function saveOwnerProviderCredentials(provider:BillingProviderId,values:Record<string,string>){
  if(provider!=='stripe')throw new Error('Owner billing is Stripe only. Other providers cannot be connected.');
  const spec=BILLING_PROVIDERS[0];
- // No catch-to-null: blank-means-keep + mode-change guard need the
- // real prev; a failed read claimed fields were missing.
- const row=await prisma.platformSetting.findUnique({where:{key:settingKey(provider)}});
- const prev=(row?.value?decryptCredentials(row.value):null)||{};
+ // CAS mutation (dec29-next54): read-modify-write upsert let a save
+ // racing a clear/rotate resurrect the old secret from its stale
+ // blank-means-keep prev. On a CAS miss prev is re-read fresh, so a
+ // cleared secret stays cleared and blank-keep fails validation.
+ // No catch-to-null on the read itself: a failed read claimed fields
+ // were missing (mutatePlatformSetting throws it through).
+ await mutatePlatformSetting(settingKey(provider),raw=>{
+ const prev=(raw?decryptCredentials(raw):null)||{};
  const clean:Record<string,string>={};
  for(const f of spec.fields)clean[f.key]=String(values[f.key]||'').trim().slice(0,500)||prev[f.key]||'';
  if(prev.secretKey&&stripeMode(clean.secretKey)!==stripeMode(prev.secretKey)&&!String(values.webhookSecret||'').trim())
@@ -86,14 +91,15 @@ export async function saveOwnerProviderCredentials(provider:BillingProviderId,va
   throw new Error('Stripe secret key must start with sk_test_, sk_live_ or rk_.');
  if(clean.webhookSecret&&!/^whsec_/.test(clean.webhookSecret))
   throw new Error('Stripe webhook secret must start with whsec_.');
- await prisma.platformSetting.upsert({where:{key:settingKey(provider)},
-  create:{key:settingKey(provider),value:encryptCredentials(clean)},
-  update:{value:encryptCredentials(clean)}});
+ return encryptCredentials(clean);
+ });
 }
 export async function clearOwnerProviderCredentials(provider:BillingProviderId){
  // Allowed for legacy providers too: disconnecting is how stored legacy
  // keys get cleaned up. It never enables a non-Stripe checkout.
- await prisma.platformSetting.deleteMany({where:{key:settingKey(provider)}});
+ // CAS delete (dec29-next54): a concurrent blank-keep save must not
+ // resurrect the cleared keys after this returns.
+ await clearPlatformSetting(settingKey(provider));
 }
 /** Honest connection test: Stripe read-only balance ping. */
 export async function testOwnerProvider(provider:BillingProviderId):Promise<{ok:boolean;message:string}>{
@@ -259,7 +265,7 @@ export async function billingAdapter(provider:BillingProviderId):Promise<Provide
      'Idempotency-Key':`storvia-plan-${a.storeId}-${a.planId}-${Math.floor(Date.now()/60000)}`},
     body:body.toString(),signal:AbortSignal.timeout(15_000)});
    const d:any=await r.json().catch(()=>({}));
-   if(!r.ok||!d.url||!d.id)throw new Error('Card payment could not start. Try again.');
+   if(!r.ok||!d.url||!/^cs_[A-Za-z0-9_]+$/.test(String(d.id||'')))throw new Error('Card payment could not start. Try again.'); // cs_ shape: binding ref must be a real session id (batch65)
    // Provider-returned destination is not trusted blindly: https on
    // Stripe's checkout host only, else a compromised/misrouted response
    // sends the paying seller to an arbitrary site.

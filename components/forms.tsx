@@ -157,5 +157,17 @@ export function OnboardingForm(){
 
 export function LogoutButton(){
  const router=useRouter();const {t}=useLocale();
- return <button className="btn secondary small" onClick={async()=>{await post('/api/auth/logout',{});router.push('/login')}}>{t('logout')}</button>
+ const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
+ /* A failed logout still pushed to /login: the seller read "logged
+    out" while the session stayed alive on a shared device, and a
+    double-tap sent two logouts. Only leave on a real logout. */
+ return <span style={{display:'inline-flex',flexDirection:'column',gap:4,alignItems:'flex-start'}}>
+  <button className="btn secondary small" disabled={busy} style={{minHeight:44}}
+   onClick={async()=>{if(busy)return;setBusy(true);setErr('');
+    const{r}=await post('/api/auth/logout',{});
+    if(r.ok){router.push('/login');return;}
+    setBusy(false);setErr('Logout nahi hua — aap abhi bhi logged in hain. Dobara try karein.');}}>
+   {busy?'Logging out…':t('logout')}</button>
+  {err&&<span role="alert" style={{fontSize:12.5,color:'#b91c1c',fontWeight:650,maxWidth:240}}>{err}</span>}
+ </span>
 }

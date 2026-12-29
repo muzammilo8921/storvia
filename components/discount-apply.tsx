@@ -6,6 +6,7 @@
 // Preview only: checkout still re-validates and consumes the use server-side.
 // Wiring: see improve100/r1-026.md (3 lines in components/storefront.tsx).
 import { useEffect, useRef, useState } from 'react';
+import {currencyExponent} from '@/lib/markets'; // dec29-next55 JPY/KWD exponent
 // normalizeCode inlined (same logic as lib/discounts) — that lib pulls node:crypto, unusable in client bundle
 const normalizeCode=(c:unknown)=>String(c??'').trim().toUpperCase().replace(/\s+/g,'');
 import s from './discount-apply.module.css';
@@ -68,7 +69,7 @@ export function DiscountApply({ slug, currency, items, subtotal, value, onChange
         // Min-order shortfall from the preview endpoint: say exactly how
         // much more to add, so the code feels reachable, not rejected.
         setMsg(d.reason === 'min_order' && d.shortfall > 0
-          ? `${base} Add ${/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(d.shortfall||0)).toLocaleString()}`:`${currency} ${Number(d.shortfall).toLocaleString(undefined,{maximumFractionDigits:2})}`} more to use it.`
+          ? `${base} Add ${/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(d.shortfall||0)).toLocaleString()}`:`${currency} ${Number(d.shortfall).toLocaleString(undefined,{maximumFractionDigits:currencyExponent(currency)})}`} more to use it.`
           : base);
       }
     } catch {
@@ -104,7 +105,7 @@ export function DiscountApply({ slug, currency, items, subtotal, value, onChange
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items?.length, subtotal]);
 
-  const fmt = (n: number) => /^(rs|pkr)$/i.test(String(currency||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${currency} ${Number(n||0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const fmt = (n: number) => /^(rs|pkr)$/i.test(String(currency||'').trim()) ? `Rs ${Math.round(Number(n||0)).toLocaleString()}` : `${currency} ${Number(n||0).toLocaleString(undefined, { maximumFractionDigits: currencyExponent(currency) })}`;
   return (
     <div className={s.wrap}>
       <label htmlFor={`discount-${slug}`}>Discount code</label>

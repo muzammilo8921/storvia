@@ -58,6 +58,7 @@ export default function ToastProvider(){
      early while its progress bar still showed time left, and a blur
      resumed it even though the pointer was still over it. */
   const pauses=useRef(new Map<number,Set<'hover'|'focus'|'hidden'>>());
+  const firedRef=useRef(new Set<number>()); // toast action (Undo) fires once, not per double-tap
   const setAll=useCallback((next:ToastItem[])=>{itemsRef.current=next;setItems(next);},[]);
   const clearTimer=useCallback((id:number)=>{
     const rec=timers.current.get(id); if(rec){clearTimeout(rec.tm);timers.current.delete(id);}
@@ -149,7 +150,7 @@ export default function ToastProvider(){
       <span style={{flex:'1 1 170px',minWidth:0,overflowWrap:'anywhere'}}>{t.message}</span>
       {t.action&&(t.action.href
         ?<a href={t.action.href} onClick={()=>dismiss(t.id)} style={{flex:'0 0 auto',display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 6px',color:'#4d7c0f',fontWeight:800,textDecoration:'none'}}>{t.action.label}</a>
-        :<button type="button" onClick={()=>{t.action?.onClick?.();dismiss(t.id);}} style={{flex:'0 0 auto',display:'inline-flex',alignItems:'center',minHeight:44,background:'none',border:0,color:'#4d7c0f',fontWeight:800,cursor:'pointer',font:'inherit',padding:'0 6px'}}>{t.action.label}</button>)}
+        :<button type="button" onClick={()=>{if(firedRef.current.has(t.id))return;firedRef.current.add(t.id);t.action?.onClick?.();dismiss(t.id);}} style={{flex:'0 0 auto',display:'inline-flex',alignItems:'center',minHeight:44,background:'none',border:0,color:'#4d7c0f',fontWeight:800,cursor:'pointer',font:'inherit',padding:'0 6px'}}>{t.action.label}</button>)}
       <button type="button" aria-label="Dismiss notification" onClick={()=>dismiss(t.id)} style={{flex:'0 0 auto',background:'none',border:0,color:'rgba(28,42,30,.55)',cursor:'pointer',fontSize:16,lineHeight:1,padding:4,borderRadius:8,minWidth:44,minHeight:44}}>✕</button>
       {t.duration>0&&<span key={t.tick} aria-hidden className="sv-toast-bar" style={{position:'absolute',left:0,bottom:0,height:3,width:'100%',transformOrigin:'left',background:ACCENT[t.kind],animation:`sv-toast-bar ${t.duration}ms linear forwards`,animationPlayState:t.paused?'paused':'running'}}/>}
     </div>)}

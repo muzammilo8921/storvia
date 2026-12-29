@@ -3,18 +3,23 @@
 // OR paste an image URL. Uploads go to /api/dashboard/[slug]/upload, which
 // magic-byte-checks and stores the file; the returned /api/uploads/… URL is
 // what gets saved on Product.image, exactly like a pasted remote URL.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useConfirm } from './modal-drawer';
 import { MAX_PRODUCT_IMAGE_BYTES, PRODUCT_IMAGE_ACCEPT, isValidProductImageUrl } from '@/lib/product-images';
 
 export function ProductImageField({ slug, value, onChange }: {
   slug: string; value: string; onChange: (v: string) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const confirmDialog = useConfirm();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [broken, setBroken] = useState(false);
   const [drag, setDrag] = useState(false);
   const preview = value.trim() && isValidProductImageUrl(value) ? value.trim() : '';
+  // Parent swapping in another product's image kept the old image's
+  // "Preview failed" (and upload error) over the new, valid one.
+  useEffect(() => { setBroken(false); setErr(''); }, [value]);
 
   async function upload(file: File | undefined) {
     if (!file) return;
@@ -52,7 +57,9 @@ export function ProductImageField({ slug, value, onChange }: {
             <button type="button" className="btn secondary small" style={{ minHeight: 44 }} disabled={busy}
               onClick={() => inputRef.current?.click()}>{busy ? 'Uploading…' : 'Upload image'}</button>
             {value && <button type="button" className="btn secondary small" style={{ minHeight: 44 }} disabled={busy}
-              onClick={() => { onChange(''); setBroken(false); setErr(''); }}>Remove</button>}
+              onClick={async () => { // One accidental tap beside Upload lost an
+                // uploaded URL that exists nowhere else in the form.
+                if (await confirmDialog({ title: 'Remove this image?', description: 'The image link is cleared from the form. Nothing is saved until you save the product.', confirmLabel: 'Remove image', cancelLabel: 'Keep image', danger: true })) { onChange(''); setBroken(false); setErr(''); } }}>Remove</button>}
           </div>
           <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>
             Drag &amp; drop here, or upload PNG/JPG/WebP/GIF/AVIF up to {MAX_PRODUCT_IMAGE_BYTES / 1024 / 1024} MB.

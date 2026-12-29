@@ -14,6 +14,7 @@
  */
 
 import {ALL_COUNTRIES,canonicalCountryCode,currencyCodeOf,isValidCurrency} from './countries';
+import {parseStrictNumber,badNumericValue,isOffValue,isOnValue} from './validation';
 
 export type ProviderId = "paypal" | "adyen" | "checkoutcom" | "braintree" | "authorize" | "square" | "verifone" | "worldpay" | "mollie" | "klarna" | "razorpay" | "payu" | "ccavenue" | "cashfree" | "instamojo" | "paytm" | "phonepe" | "upi" | "tabby" | "tamara" | "paytabs" | "telr" | "hyperpay" | "network" | "ccavenue_ae" | "flutterwave" | "paystack" | "dlocal" | "mercadopago" | "pagseguro" | "xendit" | "midtrans" | "hitpay" | "fawry" | "paymob" | "yookassa" | "liqpay" | "tbc" | "bog" | "easypaisa" | "jazzcash" | "raast" | "safepay" | "payfast" | "stripe" | "cod" | "bank_transfer" | "applepay" | "googlepay" | "samsungpay" | "alipay" | "wechatpay" | "grabpay" | "gcash" | "maya" | "ovo" | "dana" | "bkash" | "nagad" | "esewa" | "khalti" | "mpesa" | "pix" | "oxxo" | "boleto" | "ideal" | "bancontact" | "blik" | "twint" | "vipps" | "swish" | "mobilepay" | "mbway" | "bizum";
 
@@ -396,7 +397,10 @@ for(const c of COUNTRIES){
 }
 
 const isProvider=(v:any):v is ProviderId=>ALL_PROVIDERS.includes(v);
-const minor=(v:any,max=100_000_000_00)=>{const n=Math.round(Number(v));return Number.isFinite(n)?Math.min(max,Math.max(0,n)):0};
+// Strict (next51): shippingFeeMinor:[] free, freeShippingOverMinor:[100]
+// free-over-Rs-1, exchangeRate:[2] repriced the market — arrays passed
+// the boolean/NaN guard (Number([])=0, Number([2])=2).
+const minor=(v:any,max=100_000_000_00)=>{const p=parseStrictNumber(v);return p!==null?Math.min(max,Math.max(0,Math.round(p))):0};
 
 /** Normalize one stored market; returns null for unusable rows. */
 export function normalizeMarket(raw:any):Market|null{
@@ -407,21 +411,28 @@ export function normalizeMarket(raw:any):Market|null{
   const currency=currencyCodeOf(String(raw.currency||''));
   if(!country||!isValidCurrency(currency))return null;
   const methods=[...new Set((Array.isArray(raw.paymentMethods)?raw.paymentMethods:[]).filter(isProvider))] as ProviderId[];
-  const cod=raw.codEnabled===true;
-  const rate=Number(raw.exchangeRate);
+  const cod=isOnValue(raw.codEnabled);
+  // Present-but-invalid money/tax fields: minor()/clamp read them as 0
+  // (free shipping / free-over-0 / tax-free override). Inactive market
+  // instead — seller re-saves; absent fields keep legacy defaults.
+  const corrupt=badNumericValue(raw.shippingFeeMinor)||badNumericValue(raw.freeShippingOverMinor)||badNumericValue(raw.taxPercent);
+  const rate=parseStrictNumber(raw.exchangeRate) ?? NaN; // invalid preserved for validateMarket to reject
   return {country,currency,
     shippingFeeMinor:minor(raw.shippingFeeMinor),
     freeShippingOverMinor:raw.freeShippingOverMinor==null?null:minor(raw.freeShippingOverMinor),
     codEnabled:cod,
     deliveryEstimate:String(raw.deliveryEstimate||'').slice(0,80),
-    paymentMethods:methods.length?methods:(cod?['cod']:['bank_transfer']),
+    // Only an ABSENT paymentMethods key gets the legacy default; a
+    // present empty/corrupt list means no methods, never bank/COD
+    // resurrected (validateMarket rejects empty on save).
+    paymentMethods:methods.length?methods:(raw.paymentMethods===undefined?(cod?['cod']:['bank_transfer']):[]),
     isDefault:raw.isDefault===true,
     // Preserve an explicitly-sent invalid rate so validateMarket/route can
     // reject it; only a missing rate (legacy rows) defaults to 1.
     exchangeRate:raw.exchangeRate==null?1:rate,
-    taxPercent:raw.taxPercent==null?null:Math.min(100,Math.max(0,Number(raw.taxPercent)||0)),
-    taxInclusive:typeof raw.taxInclusive==='boolean'?raw.taxInclusive:null,
-    active:raw.active!==false};
+    taxPercent:raw.taxPercent==null?null:Math.min(100,Math.max(0,parseStrictNumber(raw.taxPercent)||0)),
+    taxInclusive:typeof raw.taxInclusive==='boolean'?raw.taxInclusive:isOnValue(raw.taxInclusive)?true:isOffValue(raw.taxInclusive)?false:null,
+    active:!corrupt&&!isOffValue(raw.active)}; // " FALSE "/"off" market stays off
 }
 
 export interface MarketsConfig{businessCountry:string;markets:Market[];configured:boolean}
@@ -434,18 +445,32 @@ export function marketsFromSettings(settings:any):MarketsConfig{
   const s=settings&&typeof settings==='object'?settings:{};
   const biz=canonicalCountryCode(s.businessCountry)||canonicalCountryCode(s.country)||'PK';
   const stored=(Array.isArray(s.markets)?s.markets:[]).map(normalizeMarket).filter(Boolean) as Market[];
+  // Present-but-corrupt markets (non-array, empty, or every entry
+  // unusable) must not fabricate the legacy default market below —
+  // that re-enabled COD + flat shipping on a configured store.
+  if(s.markets!==undefined&&!stored.length){
+    const cur=currencyCodeOf(String(s.currency||'Rs'));
+    return{businessCountry:biz,configured:true,markets:[{country:biz,
+      currency:isValidCurrency(cur)?cur:'PKR',shippingFeeMinor:0,
+      freeShippingOverMinor:null,codEnabled:false,deliveryEstimate:'',
+      paymentMethods:[],isDefault:true,exchangeRate:1,taxPercent:null,
+      taxInclusive:null,active:false}]};
+  }
   if(stored.length){
     if(!stored.some(m=>m.isDefault))stored[0].isDefault=true;
     return{businessCountry:biz,markets:stored,configured:true};
   }
   const cur=currencyCodeOf(String(s.currency||'Rs'));const currency=isValidCurrency(cur)?cur:'PKR';
   const methods:ProviderId[]=[];
-  if(s.codEnabled!==false)methods.push('cod');
-  if(s.bankTransferEnabled)methods.push('bank_transfer');
+  // Wrong-type booleans: codEnabled:"false" is OFF (absent = legacy on);
+  // bank only on an explicit true.
+  if(s.codEnabled===undefined||isOnValue(s.codEnabled))methods.push('cod');
+  if(isOnValue(s.bankTransferEnabled))methods.push('bank_transfer');
   // Legacy COD-off + bank-off stays off: no method is offered (checkout
   // closed) until the seller enables one — never silently re-enable COD.
-  const fee=Math.max(0,Number(s.shippingFee??250)||0);
-  const freeOver=Math.max(0,Number(s.freeShippingOver)||0);
+  const feeParsed=s.shippingFee==null?250:parseStrictNumber(s.shippingFee);
+  const fee=feeParsed!==null?Math.max(0,feeParsed):250; // invalid stored fee (incl. []): default, never free
+  const freeOver=Math.max(0,parseStrictNumber(s.freeShippingOver)||0); // true/[1] must not become free-over-Rs-1
   return{businessCountry:biz,configured:false,markets:[{
     country:biz,currency,
     shippingFeeMinor:Math.round(fee*10**currencyExponent(currency)),
@@ -457,7 +482,14 @@ export function marketsFromSettings(settings:any):MarketsConfig{
 export function marketForCountry(cfg:MarketsConfig,country?:string):Market{
   const all=Array.isArray(cfg?.markets)?cfg.markets.filter(m=>m&&typeof m==='object'):[];
   const active=all.filter(m=>m.active!==false);
-  const list=active.length?active:all;
+  // All markets inactive = seller paused every market; resurrecting
+  // them (list=all) kept selling. Return the default/first market
+  // inert: no methods, COD off — checkout closes, nothing reprices.
+  if(all.length&&!active.length){
+    const base=all.find(m=>m.isDefault)||all[0];
+    return{...base,active:false,codEnabled:false,paymentMethods:[]};
+  }
+  const list=active;
   const wanted=canonicalCountryCode(country);
   return (wanted?list.find(m=>m.country===wanted):undefined)
     ||list.find(m=>m.isDefault)||list[0];

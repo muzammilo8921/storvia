@@ -1,8 +1,9 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {currencyExponent} from '@/lib/markets'; // dec29-next55 JPY/KWD exponent
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-const money=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+const money=(n:number,currency:string)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${currency} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:currencyExponent(currency)})}`;
 import styles from './store-search.module.css';
 import {romanQuery} from './roman-search';
 /** Highlight each typed term inside a result title (case-insensitive).
@@ -102,7 +103,9 @@ export function StoreSearch({slug,currency='Rs',accent,fg}:{slug:string;currency
        style={{display:'flex',alignItems:'center',minHeight:52,padding:'8px',color:'inherit'}}>Page dekhein: <b>{p.title}</b></Link>)}
      {(data.posts||[]).map((p:any)=><Link key={p.slug} href={`/s/${slug}/blog/${p.slug}`} onClick={()=>setOpen(false)}
        style={{display:'flex',alignItems:'center',minHeight:52,padding:'8px',color:'inherit'}}>Blog parhein: <b>{p.title}</b></Link>)}
-     {items.length===0&&<div style={{padding:8}}>“{q.trim()}” par kuch nahi mila.
+     {items.length===0&&<div style={{padding:8}}>{((data.collections||[]).length||(data.pages||[]).length||(data.posts||[]).length)
+       ?<>“{q.trim()}” par product nahi mila — neeche wala result dekhein.</>
+       :<>“{q.trim()}” par kuch nahi mila.</>}
        {data.suggestion&&<> Kya aap ka matlab tha <button type="button" onClick={()=>go(data.suggestion)}
          style={{background:'none',border:'none',cursor:'pointer',color:accent||'#6d28d9',fontWeight:700,padding:'0 4px',minHeight:52}}>{data.suggestion}</button>?</>}</div>}
      <button type="button" className={styles.seeAll} onClick={()=>go(q)} style={{background:'none',border:'none',borderTop:'1px solid rgba(0,0,0,.08)',borderRadius:'0 0 10px 10px',

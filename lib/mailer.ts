@@ -75,9 +75,14 @@ export function mailFromEmail():string{
 export function mailConfigured(){return smtpConfigured()}
 /** Env OR owner-saved (Owner → Settings) mail config. Async: DB read. */
 export async function mailReady():Promise<boolean>{
- if(smtpConfigured())return true;
+ // Saved config wins over env at send time, so readiness must check
+ // it first (next45): env-configured + unreadable saved row claimed
+ // ready, OTP was issued, then the send refused. Unreadable = not
+ // ready; absent saved row = env decides.
  try{const {getPlatformMailConfig}=await import('./platform-mail');
-  return !!(await getPlatformMailConfig());}catch{return false}
+  if(await getPlatformMailConfig())return true;
+ }catch{return false}
+ return smtpConfigured();
 }
 /** Owner-only diagnostics: where mail will try to go, never any secret. */
 export function smtpDiagnostics(){
@@ -206,7 +211,9 @@ export async function sendMailImmediate(to:string,rawSubject:string,html:string,
  const subject=sanitizeHeaderValue(rawSubject,300); // CRLF/header-injection guard for every caller
  // Owner-saved config (Owner → Settings) wins over env: changing the OTP
  // mail/app password there takes effect immediately, no redeploy.
- const saved=await import('./platform-mail').then(m=>m.getPlatformMailConfig()).catch(()=>null);
+ // No catch-to-null: an unreadable saved config must not fall
+ // through to env credentials (rotated-away secret resurrection).
+ const saved=await import('./platform-mail').then(m=>m.getPlatformMailConfig());
  if(saved){
   const body=text||html.replace(/<[^>]+>/g,' ');
   if(saved.provider!=='smtp'){

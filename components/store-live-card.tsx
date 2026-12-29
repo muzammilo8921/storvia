@@ -2,16 +2,23 @@
 // Dashboard top card (Adaa16A): is the store live, why / why not, the one
 // fix, and the store link with Copy + View. One row on desktop, stacked
 // thumb-size buttons on mobile, never horizontal scroll.
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import type {StoreLiveView} from '@/lib/seller-human';
 
 export function StoreLiveCard({view,storePath,storeUrl}:{view:StoreLiveView;storePath:string;storeUrl:string}){
  const [copied,setCopied]=useState(false);const [copyErr,setCopyErr]=useState(false);
+ const timer=useRef<ReturnType<typeof setTimeout>|null>(null);const seq=useRef(0);
+ // A changed store link must not keep the old link's "Copied ✓".
+ useEffect(()=>{seq.current++;setCopied(false);setCopyErr(false);},[storeUrl]);
  async function copy(){
-  try{await navigator.clipboard.writeText(storeUrl);setCopyErr(false);setCopied(true);
-   setTimeout(()=>setCopied(false),2000);}
-  catch{setCopyErr(true)}
+  const my=++seq.current;
+  try{await navigator.clipboard.writeText(storeUrl);if(my!==seq.current)return;
+   setCopyErr(false);setCopied(true);
+   if(timer.current)clearTimeout(timer.current);
+   timer.current=setTimeout(()=>setCopied(false),2000);}
+  // A failed re-copy beside a stale "Copied ✓" said both at once.
+  catch{if(my===seq.current){setCopied(false);setCopyErr(true);}}
  }
  return <section className={`card so-live${view.live?'':' so-live-off'}`} aria-label="Store status">
   <div className="so-live-main">

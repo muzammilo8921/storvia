@@ -1,6 +1,8 @@
+import {randomUUID} from 'node:crypto';
 import {prisma} from './prisma';
 import {APP_CATALOG,APP_KEYS,installedApps,type AppDef} from './apps';
 import {logActivity} from './auth';
+import {mutatePlatformSetting} from './platform-setting-cas';
 
 // Owner apps management (agent 018). Catalog definitions stay in lib/apps.ts
 // (keys gate real storefront features); owner overrides (enabled/name/desc/
@@ -11,24 +13,35 @@ import {logActivity} from './auth';
 export type ManagedApp=AppDef&{enabled:boolean;featured:boolean;installs:number;adoption:number};
 type Override={enabled?:boolean;featured?:boolean;name?:string;desc?:string;category?:string};
 const SETTING_KEY='appCatalog';
+// Wrong-type stored enabled ("false"/0/unknown present value) is OFF:
+// only absent or explicit true-ish leaves the app enabled.
+const appEnabled=(o:any)=>o?.enabled===undefined||o?.enabled===null||o?.enabled===''
+ ||o?.enabled===true||o?.enabled==='true'||o?.enabled===1||o?.enabled==='1';
+function parseOverrides(raw:string|null|undefined):Record<string,Override>{
+ if(!raw?.trim())return{};
+ // Corrupt/non-object doc is the same wipe as a failed read: parseJSON
+ // fallback {} read as "nothing disabled" and the next save wrote it
+ // over every override. Throw, doc intact.
+ let v:any;try{v=JSON.parse(raw)}catch{v=null}
+ if(!v||typeof v!=='object'||Array.isArray(v))
+  throw new Error('App catalog data is corrupted. Contact support.');
+ return v;
+}
 async function getOverrides():Promise<Record<string,Override>>{
  // No catch-to-{}: a failed read read as "nothing disabled" (install
  // gate re-opened) and setAppEnabled/updateAppMeta then SAVED that
  // empty doc over every stored override, wiping the disabled list.
  // Throw instead — callers fail closed / 500 honestly, nothing wiped.
  const row=await prisma.platformSetting.findUnique({where:{key:SETTING_KEY}});
- if(!row?.value?.trim())return{};
- // Corrupt/non-object doc is the same wipe as a failed read: parseJSON
- // fallback {} read as "nothing disabled" and the next save wrote it
- // over every override. Throw, doc intact.
- let v:any;try{v=JSON.parse(row.value)}catch{v=null}
- if(!v||typeof v!=='object'||Array.isArray(v))
-  throw new Error('App catalog data is corrupted. Contact support.');
- return v;
+ return parseOverrides(row?.value);
 }
-async function saveOverrides(o:Record<string,Override>){
- await prisma.platformSetting.upsert({where:{key:SETTING_KEY},
-  create:{key:SETTING_KEY,value:JSON.stringify(o)},update:{value:JSON.stringify(o)}});
+/** CAS mutation (dec29-next54): plain read-modify-write upsert lost
+ *  concurrent owner actions — disable-vs-meta (or disable-vs-disable)
+ *  each read the same doc and the later save resurrected the app the
+ *  earlier one disabled. Re-apply over the fresh doc on a CAS miss. */
+async function mutateOverrides(fn:(o:Record<string,Override>)=>void){
+ await mutatePlatformSetting(SETTING_KEY,raw=>{
+  const o=parseOverrides(raw);fn(o);return JSON.stringify(o);});
 }
 /** Atomic per-store app toggle. Store.apps is a JSON string, so a plain
  *  read-modify-write loses concurrent toggles (install A + uninstall B in
@@ -37,6 +50,25 @@ async function saveOverrides(o:Record<string,Override>){
  *  or null when the store does not exist. */
 export async function toggleStoreAppAtomic(storeId:string,key:string,install:boolean):Promise<string[]|null>{
  return (prisma as any).$transaction(async(tx:any)=>{
+  if(install){
+   // Install-vs-disable race (dec29-next54): the route pre-check
+   // (isAppEnabled) is not atomic with this toggle — an install that
+   // passed it just before the owner disabled the app committed AFTER
+   // the disable strip loop passed its store, resurrecting a disabled
+   // app. Lock the overrides row first (creating the empty doc so the
+   // lock exists even before any override was saved; lock order
+   // platform->store matches disable's CAS-write->strip), then decide
+   // on the locked value: a concurrent disable either already landed
+   // (refuse here) or waits for this install and strips it after.
+   await tx.$queryRawUnsafe(
+    'INSERT INTO "PlatformSetting" ("id","key","value","updatedAt") VALUES ($1,$2,$3,NOW()) ON CONFLICT ("key") DO NOTHING',
+    randomUUID(),SETTING_KEY,'{}');
+   const cat=await tx.$queryRawUnsafe(
+    'SELECT "value" FROM "PlatformSetting" WHERE "key" = $1 FOR UPDATE',SETTING_KEY);
+   if(!appEnabled(parseOverrides(cat[0]?.value)[key]))
+    throw Object.assign(new Error('This app is disabled platform-wide by the owner.'),
+     {code:'APP_DISABLED'});
+  }
   const rows=await tx.$queryRawUnsafe(
    'SELECT "apps" FROM "Store" WHERE "id" = $1 FOR UPDATE',storeId);
   if(!rows?.length)return null;
@@ -54,7 +86,7 @@ export async function toggleStoreAppAtomic(storeId:string,key:string,install:boo
 }
 export async function isAppEnabled(key:string):Promise<boolean>{
  if(!APP_KEYS.includes(key))return false;
- const o=await getOverrides();return o[key]?.enabled!==false;
+ const o=await getOverrides();return appEnabled(o[key]);
 }
 /** Catalog as store owners should see it: enabled only, owner-renamed,
  *  owner-featured apps first (stable: catalog order kept within each group).
@@ -62,9 +94,9 @@ export async function isAppEnabled(key:string):Promise<boolean>{
  *  changed nothing sellers could see. */
 export async function visibleCatalog():Promise<(AppDef&{featured:boolean})[]>{
  const o=await getOverrides();
- return APP_CATALOG.filter(a=>o[a.key]?.enabled!==false)
+ return APP_CATALOG.filter(a=>appEnabled(o[a.key]))
   .map(a=>({...a,name:o[a.key]?.name||a.name,desc:o[a.key]?.desc||a.desc,category:o[a.key]?.category||a.category,
-   featured:!!o[a.key]?.featured}))
+   featured:(o[a.key]?.featured as unknown)===true||(o[a.key]?.featured as unknown)==='true'||(o[a.key]?.featured as unknown)===1}))
   .sort((x,y)=>Number(y.featured)-Number(x.featured));
 }
 export async function ownerAppsOverview(){
@@ -76,7 +108,7 @@ export async function ownerAppsOverview(){
  const catalog:ManagedApp[]=APP_CATALOG.map(a=>{
   const o=overrides[a.key]||{};const installs=list.filter(s=>s.apps.includes(a.key)).length;
   return {...a,name:o.name||a.name,desc:o.desc||a.desc,category:o.category||a.category,
-   enabled:o.enabled!==false,featured:!!o.featured,installs,
+   enabled:appEnabled(o),featured:(o.featured as unknown)===true||(o.featured as unknown)==='true'||(o.featured as unknown)===1,installs,
    adoption:list.length?Math.round(installs/list.length*100):0};});
  return {catalog,stores:list,totalStores:list.length,
   totalInstalls:catalog.reduce((n,a)=>n+a.installs,0),
@@ -84,7 +116,7 @@ export async function ownerAppsOverview(){
 }
 export async function setAppEnabled(actor:string,key:string,enabled:boolean){
  if(!APP_KEYS.includes(key))return{ok:false as const,error:'Unknown app.',status:400};
- const o=await getOverrides();o[key]={...o[key],enabled};await saveOverrides(o);
+ await mutateOverrides(o=>{o[key]={...o[key],enabled}});
  let removedFrom=0;
  if(!enabled){ // real effect: uninstall everywhere so features turn off now
   const stores=await prisma.store.findMany({select:{id:true,apps:true}} as any);
@@ -96,12 +128,12 @@ export async function setAppEnabled(actor:string,key:string,enabled:boolean){
 }
 export async function updateAppMeta(actor:string,key:string,meta:{name?:string;desc?:string;category?:string;featured?:boolean}){
  if(!APP_KEYS.includes(key))return{ok:false as const,error:'Unknown app.',status:400};
- const o=await getOverrides();const cur={...o[key]};
- if(meta.name!==undefined)cur.name=meta.name.trim().slice(0,60)||undefined;
- if(meta.desc!==undefined)cur.desc=meta.desc.trim().slice(0,240)||undefined;
- if(meta.category!==undefined)cur.category=meta.category.trim().slice(0,40)||undefined;
- if(meta.featured!==undefined)cur.featured=meta.featured;
- o[key]=cur;await saveOverrides(o);
+ await mutateOverrides(o=>{const cur={...o[key]};
+  if(meta.name!==undefined)cur.name=meta.name.trim().slice(0,60)||undefined;
+  if(meta.desc!==undefined)cur.desc=meta.desc.trim().slice(0,240)||undefined;
+  if(meta.category!==undefined)cur.category=meta.category.trim().slice(0,40)||undefined;
+  if(meta.featured!==undefined)cur.featured=meta.featured;
+  o[key]=cur;});
  await logActivity(actor,'app.updated',key);
  return{ok:true as const,key};
 }
@@ -110,7 +142,11 @@ export async function setStoreApp(actor:string,storeId:string,key:string,install
  if(install&&!(await isAppEnabled(key)))return{ok:false as const,error:'This app is disabled platform-wide by the owner.',status:403};
  const store=await prisma.store.findUnique({where:{id:storeId},select:{id:true,name:true,slug:true,apps:true}} as any) as any;
  if(!store)return{ok:false as const,error:'Store not found.',status:404};
- const apps=await toggleStoreAppAtomic(storeId,key,install);
+ let apps:string[]|null;
+ try{apps=await toggleStoreAppAtomic(storeId,key,install);}
+ catch(e:any){if(e?.code==='APP_DISABLED')
+  return{ok:false as const,error:'This app is disabled platform-wide by the owner.',status:403};
+  throw e;}
  if(!apps)return{ok:false as const,error:'Store not found.',status:404};
  await logActivity(actor,install?'app.installed':'app.uninstalled',`${key} ${install?'on':'off'} ${store.slug}`);
  return{ok:true as const,storeId,slug:store.slug,apps};
@@ -121,8 +157,12 @@ export async function bulkSetStoreApp(actor:string,key:string,install:boolean,st
  const where=storeIds?.length?{id:{in:storeIds.slice(0,500)}}:{};
  const stores=await prisma.store.findMany({where,select:{id:true,apps:true}} as any) as any[];
  let changed=0;
- for(const s of stores){const had=installedApps(s).includes(key);
-  if(had!==install){await toggleStoreAppAtomic(s.id,key,install);changed++;}}
+ try{
+  for(const s of stores){const had=installedApps(s).includes(key);
+   if(had!==install){await toggleStoreAppAtomic(s.id,key,install);changed++;}}
+ }catch(e:any){if(e?.code==='APP_DISABLED')
+  return{ok:false as const,error:'This app is disabled platform-wide by the owner.',status:403};
+  throw e;}
  await logActivity(actor,'app.bulk',`${key} ${install?'installed on':'removed from'} ${changed} store(s)`);
  return{ok:true as const,key,install,changed,total:stores.length};
 }

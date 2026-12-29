@@ -38,7 +38,9 @@ async function slugForHostStrict(host:string):Promise<string|null>{
  // and defeat the ambiguity fail-closed.
  const slugs=new Set<string>();
  let after='';
+ const scanDeadline=Date.now()+10_000; // batch65: bounded public scan; throw -> 503 below, never a guessed tenant
  for(;;){
+  if(Date.now()>scanDeadline)throw Object.assign(new Error('host resolve scan deadline exceeded'),{code:'SCAN_DEADLINE'});
   const stores=await prisma.store.findMany({
    where:{OR:candidates.map(c=>({settings:{contains:c,mode:'insensitive'}})),
     ...(after?{id:{gt:after}}:{})},

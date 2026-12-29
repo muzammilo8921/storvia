@@ -2,7 +2,7 @@
 import CustomSelect from './custom-select';
 // Agent 27 — full store settings form (replaces the minimal SettingsForm in
 // theme-editor.tsx for the settings page; that export stays for compatibility).
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {STORE_TIMEZONES} from '@/lib/store-settings';
@@ -30,7 +30,10 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
  const [err,setErr]=useState('');const [warn,setWarn]=useState('');const [delErr,setDelErr]=useState('');
  const [busy,setBusy]=useState(false);const [confirmSlug,setConfirmSlug]=useState('');
  const [query,setQuery]=useState('');
- const set=(k:string,v:any)=>setS((p:any)=>({...p,[k]:v}));
+ const set=(k:string,v:any)=>{setErr('');setS((p:any)=>({...p,[k]:v}));};
+ // Same-tick double submit: `busy` is state, Save fired twice.
+ const saveLock=useRef(false);
+ const stateRef=useRef<any>(null);
  const ret=s.returns||{}; const setRet=(k:string,v:any)=>setS((p:any)=>({...p,returns:{...(p.returns||{}),[k]:v}}));
  // Snapshot the state as the form actually initialised it (category/description
  // defaults applied) and refresh it after a successful save with the server's
@@ -50,6 +53,7 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
   if(Number(s.minOrderAmount||0)<0)problems.push('Minimum order amount cannot be negative (0 = no minimum).');}
  const savedCurrency=(()=>{try{return JSON.parse(snapshot).initial?.currency||'PKR'}catch{return 'PKR'}})();
  useUnsavedGuard(dirty,'store settings');
+ stateRef.current={name:storeName,category:cat,description:desc,s};
  const num=(k:string,label:string,hint?:string)=>(
   <div><label htmlFor={`gen-${k}`}>{label}</label>
    <input id={`gen-${k}`} className="input" type="number" inputMode="numeric" min={0} value={s[k]??0} onChange={e=>set(k,e.target.value)}/>
@@ -67,8 +71,10 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
    <span><b>{label}</b><span className="muted" style={{display:'block',fontSize:13}}>{hint}</span></span></label>);
 
  async function save(e:React.FormEvent){
-  e.preventDefault();if(busy||problems.length)return;
+  e.preventDefault();if(saveLock.current||problems.length)return;
+  saveLock.current=true;
   setBusy(true);setErr('');setWarn('');
+  const sentName=storeName,sentCat=cat,sentDesc=desc,sentS=s;
   // Shipping / Taxes / Payments (COD + bank) have ONE home each in their
   // own Settings tab — never send those keys from General, or a stale
   // copy here would overwrite edits made there (server merges by presence).
@@ -76,32 +82,40 @@ export function StoreSettingsForm({slug,role,name,category,description,plan,stat
    shippingUncovered:_su,shippingHidePaidWhenFree:_sh,taxEnabled:_te,taxPercent:_tp,
    taxLabel:_tl,taxId:_ti,taxInclusive:_tin,taxOnShipping:_tos,taxRegionRates:_tr,
    taxRegionRatesText:_trt,codEnabled:_ce,codFee:_cf,codMinOrder:_cmin,codMaxOrder:_cmax,
-   codInstructions:_ci,bankTransferEnabled:_be,bankDetails:_bd,...general}=stripMeta(s);
+   codInstructions:_ci,bankTransferEnabled:_be,bankDetails:_bd,...general}=stripMeta(sentS);
   const settings={...general,
-   minOrderAmount:Math.max(0,Number(s.minOrderAmount)||0),lowStockThreshold:Math.min(100000,Math.max(0,Math.floor(Number(s.lowStockThreshold??5)||0)))};
+   minOrderAmount:Math.max(0,Number(sentS.minOrderAmount)||0),lowStockThreshold:Math.min(100000,Math.max(0,Math.floor(Number(sentS.lowStockThreshold??5)||0)))};
   try{
    const r=await fetch(`/api/dashboard/${slug}/store-settings`,{method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({name:storeName,category:cat,description:desc,settings})});
+    body:JSON.stringify({name:sentName,category:sentCat,description:sentDesc,settings})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){const saved=d.settings||settings;setS(saved);
-    setSnapshot(JSON.stringify({name:storeName,category:cat,description:desc,initial:stripMeta(saved)}));
-    setWarn(d.warning||'');router.refresh();} // SaveStatus says Saved, once
+   if(r.ok&&d.ok!==false){const saved=d.settings||settings;
+    setSnapshot(JSON.stringify({name:sentName,category:sentCat,description:sentDesc,initial:stripMeta(saved)}));
+    // Edits typed during the save were overwritten by the saved copy
+    // and then called Saved.
+    const cur=stateRef.current;
+    const newer=cur&&(cur.name!==sentName||cur.category!==sentCat||cur.description!==sentDesc||
+     JSON.stringify(stripMeta(cur.s))!==JSON.stringify(stripMeta(sentS)));
+    if(!newer)setS(saved);
+    setWarn([d.warning,newer?'Saved — newer edits are not saved yet.':''].filter(Boolean).join(' '));
+    router.refresh();} // SaveStatus says Saved, once
    else setErr(humanError({status:r.status,server:d.error,permissionFrom:'the store owner/admin'}));
   }catch{setErr(NETWORK_ERROR());}
-  setBusy(false);
+  saveLock.current=false;setBusy(false);
  }
  async function deleteStore(){
-  if(busy||confirmSlug!==slug)return;
+  if(saveLock.current||confirmSlug!==slug)return;
+  saveLock.current=true;
   setBusy(true);setDelErr('');
   try{
    const r=await fetch(`/api/dashboard/${slug}/store-settings`,{method:'DELETE',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmSlug})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){router.push('/dashboard');router.refresh();return;}
+   if(r.ok&&d.ok!==false){router.push('/dashboard');router.refresh();return;}
    setDelErr(humanError({status:r.status,server:d.error,action:'Delete',permissionFrom:'the store owner (only the owner can delete)',dataSafe:'Your store was NOT deleted — everything is still there.'}));
   }catch{setDelErr('Delete didn\'t go through — connection problem. Your store was NOT deleted.');}
-  setBusy(false);
+  saveLock.current=false;setBusy(false);
  }
  const q=query.trim().toLowerCase();
  const section=(title:string,sub:string,children:React.ReactNode,keywords='')=>{

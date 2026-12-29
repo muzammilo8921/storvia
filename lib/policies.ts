@@ -4,6 +4,7 @@
 // slugs, aliases for pages seeded before policies existed, and the default
 // text shown until a merchant writes their own.
 import type {StorePage} from './pages-editor';
+import {isOnValue,parseStrictDate} from './validation';
 
 export type PolicyKey='refund'|'privacy'|'terms'|'shipping'|'contact';
 export type PolicyDef={key:PolicyKey;title:string;slug:string;aliases:string[];blurb:string};
@@ -49,7 +50,10 @@ export type PolicyStatus={def:PolicyDef;page:StorePage|null;live:boolean;url:str
 export function policyStatuses(storeSlug:string,pages:StorePage[]):PolicyStatus[]{
  return POLICY_DEFS.map(def=>{
   const page=findPolicyPage(pages,def);
-  return {def,page,live:page?!!page.published&&(!page.publishAt||new Date(page.publishAt).getTime()<=Date.now()):true,url:`/s/${storeSlug}/policies/${def.slug}`};
+  // next53: published:"false"/"off" and publishAt:true/[]/garbage read live
+  // (content.ts fixed next52; policy status had its own truthy copy).
+  const at=page?.publishAt==null||page?.publishAt===''?null:parseStrictDate(page.publishAt);
+  return {def,page,live:page?isOnValue(page.published)&&(page.publishAt==null||page.publishAt===''||(!!at&&at.getTime()<=Date.now())):true,url:`/s/${storeSlug}/policies/${def.slug}`};
  });
 }
 

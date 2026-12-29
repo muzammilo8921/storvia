@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {isPublicHttpUrl,isSafeInternalPath} from './url-guard';
+import {strictNumber} from './validation';
 /** Header & footer editor (complete100/050).
  * Stored inside Store.theme JSON as theme.header / theme.footer — no schema
  * change, real DB state. Defaults reproduce the previous hardcoded chrome
@@ -14,14 +15,22 @@ export const isSafeNavHref=(raw:string)=>{const v=String(raw||'').trim();
 const href=z.string().max(500).refine(isSafeNavHref,{message:'Link must start with /, https://, mailto:, tel: or #.'});
 const color=z.string().max(50).refine(v=>!v||/^#[0-9a-f]{3,8}$/i.test(v.trim()),{message:'Use a hex colour like #111827, or leave blank for the theme colour.'});
 export const navLinkSchema=z.object({label:z.string().min(1).max(60),href});
+/* Stored "false"/0/'0' failed z.boolean, so ONE bad flag discarded
+   the WHOLE header/footer to defaults — custom nav, logo and every
+   other setting vanished (next50 probe). Recognised variants count;
+   anything else still fails the field (write path stays strict). */
+const boolField=(d:boolean)=>z.preprocess(v=>
+ v===true||v===1||(typeof v==='string'&&['true','1'].includes(v.trim().toLowerCase()))?true
+ :v===false||v===0||(typeof v==='string'&&['false','0'].includes(v.trim().toLowerCase()))?false
+ :v,z.boolean().default(d));
 export const headerSchema=z.object({
  logoText:z.string().max(80).default(''),           // blank = store name
  logoImage:z.string().max(2000).default(''),        // blank = text logo
- logoWidth:z.coerce.number().int().min(24).max(320).default(140),
- sticky:z.boolean().default(true),
- showAnnouncement:z.boolean().default(true),
+ logoWidth:strictNumber(z.number().int().min(24).max(320).default(140)), /* z.coerce turned true/''/null into 1/0/0 */
+ sticky:boolField(true),
+ showAnnouncement:boolField(true),
  announcementLink:href.default(''),
- showCart:z.boolean().default(true),
+ showCart:boolField(true),
  background:color.default(''),                      // blank = theme/headerStyle
  textColor:color.default(''),
  nav:z.array(navLinkSchema).max(12).default([]),
@@ -30,13 +39,13 @@ export const footerSchema=z.object({
  about:z.string().max(1000).default(''),            // blank = store description/category
  background:color.default(''),                      // blank = theme primary
  textColor:color.default(''),
- showContact:z.boolean().default(true),
- showSocial:z.boolean().default(true),
- showPages:z.boolean().default(true),               // published CMS pages column
- showNewsletter:z.boolean().default(false),
+ showContact:boolField(true),
+ showSocial:boolField(true),
+ showPages:boolField(true),               // published CMS pages column
+ showNewsletter:boolField(false),
  newsletterTitle:z.string().max(120).default('Get offers first'),
  copyright:z.string().max(300).default(''),         // blank = © year store name
- showPoweredBy:z.boolean().default(true),
+ showPoweredBy:boolField(true),
  columns:z.array(z.object({title:z.string().min(1).max(60),links:z.array(navLinkSchema).max(12)})).max(4).default([]),
 });
 export const headerFooterSchema=z.object({header:headerSchema,footer:footerSchema});
@@ -57,10 +66,27 @@ export function normalizeHeaderFooter(theme:any):{header:HeaderConfig;footer:Foo
   ?{...theme.footer,columns:Array.isArray(theme.footer.columns)
     ?theme.footer.columns.map((c:any)=>c&&typeof c==='object'?{...c,links:cleanLinks(c.links)}:c)
     :theme.footer.columns}:{};
- const h=headerSchema.safeParse(rawHeader);
- const f=footerSchema.safeParse(rawFooter);
- const header=h.success?h.data:headerSchema.parse({});
- const footer=f.success?f.data:footerSchema.parse({});
+ /* Field-by-field, as the docstring always claimed: one corrupt
+    field (bad colour, logoWidth "abc", one broken nav link) used
+    to reset every other header/footer setting to defaults. */
+ const fieldwise=(schema:any,raw:any)=>{
+  const out:any={};
+  for(const k of Object.keys(schema.shape)){
+   const v=raw?.[k];
+   if(Array.isArray(v)&&(k==='nav'||k==='columns')){
+    const itemSchema=k==='nav'?navLinkSchema
+     :z.object({title:z.string().min(1).max(60),links:z.array(navLinkSchema).max(12)});
+    out[k]=v.map((it:any)=>{
+     if(k==='columns'&&it&&typeof it==='object'&&Array.isArray(it.links))
+      it={...it,links:it.links.filter((l:any)=>navLinkSchema.safeParse(l).success)};
+     const r=itemSchema.safeParse(it);return r.success?r.data:null;})
+     .filter(Boolean).slice(0,k==='nav'?12:4);
+    continue;}
+   const r=schema.shape[k].safeParse(v);
+   out[k]=r.success?r.data:schema.shape[k].parse(undefined);}
+  return out;};
+ const header=fieldwise(headerSchema,rawHeader) as HeaderConfig;
+ const footer=fieldwise(footerSchema,rawFooter) as FooterConfig;
  // Stored logo URLs predate any guard and render as <img src> to every
  // shopper: drop loopback/userinfo/protocol-relative values to the text
  // logo instead of failing the whole header back to defaults.

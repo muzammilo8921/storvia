@@ -19,7 +19,8 @@ export function WishlistButton({slug,product}:{slug:string;product:any}){
   const bc=product.kind==='bundle'&&product.bundleAvailable!==undefined
    ?(product.bundleAvailable===null?99:Number(product.bundleAvailable)||0):undefined;
   const vs=(product.variants||[]).filter((v:any)=>v.active!==false&&(virtual||(bc!==undefined?bc>0:v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow'))));
-  const r=toggleWishItem(getWishlist(slug) as any,{...product,price:vs.length?Math.min(...vs.map((v:any)=>v.price)):product.price});
+  const activeVs=(product.variants||[]).filter((v:any)=>v.active!==false); // dec29-next50: sold-out par base price savedPrice jhoot (qeemat-kam ka jhoota dawa)
+  const r=toggleWishItem(getWishlist(slug) as any,{...product,price:vs.length?Math.min(...vs.map((v:any)=>v.price)):activeVs.length?Math.min(...activeVs.map((v:any)=>v.price)):product.price});
   localStorage.setItem(wishKey(slug),JSON.stringify(r.list));
   window.dispatchEvent(new Event('storvia-wishlist'));setOn(r.on);
  }}>{on?'♥ Wishlist mein saved hai':'♡ Wishlist mein dalein'}</button>
@@ -61,8 +62,14 @@ export function TrackRecent({slug,product}:{slug:string;product:any}){
 }
 export function BackInStockForm({slug,productId,variants}:{slug:string;productId:string;variants?:any[]}){
  const soldOut=(variants||[]).filter((v:any)=>v&&v.active!==false&&v.trackStock!==false&&v.stock<=0&&!String(v.backorder||'').startsWith('allow'));
+ // dec29-next52: "Koi bhi option" (product-level alert) is rejected 409
+ // by the server whenever ANY variant is sellable, yet it was the
+ // default whenever 2+ options were sold out — the first tap always
+ // failed. Product-level only when every active option is sold out;
+ // otherwise the shopper picks a sold-out option (first preselected).
+ const anyBuyableVariant=(variants||[]).some((v:any)=>v&&v.active!==false&&!soldOut.includes(v));
  const [email,setEmail]=useState('');const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);const [done,setDone]=useState(false);
- const [variantId,setVariantId]=useState(soldOut.length===1?soldOut[0].id:'');
+ const [variantId,setVariantId]=useState(soldOut.length===1||(anyBuyableVariant&&soldOut.length>1)?soldOut[0].id:'');
  // Scoped removal token: subscribe returns it ONLY when this call created/
  // reset the alert; unsubscribe without it (or a member session / email
  // unsubscribe link) is 403 by design — bare email must never cancel an
@@ -92,23 +99,34 @@ export function BackInStockForm({slug,productId,variants}:{slug:string;productId
      try{localStorage.setItem(tokenKey(variantId),
       JSON.stringify({email:email.trim().toLowerCase(),token:d.token}))}catch{}}
     setMsg(d.already?'Aap pehle se list mein hain — stock aate hi email bhejein ge. Spam folder bhi dekh lena.':'Ho gaya — stock aate hi is email par khabar bhejein ge. Spam folder bhi dekh lena.') }}
-  else setErr(/email/i.test(String(d.error||''))?'Email sahi likhein, maslan naam@gmail.com — khabar isi par aayegi.':/already|exists/i.test(String(d.error||''))?'Aap pehle se list mein hain — stock aate hi email aayegi.':'Save nahi hua — email yahin likha hai, dobara dabayein.')}catch{setErr('Internet ka masla hai — kuch save nahi hua, email yahin hai. Dobara dabayein.')}finally{setBusy(false)}};
+  // dec29-next52: reason-named Roman — 409 (stock aa gaya), 429, 403
+  // and 404 all read "dobara dabayein", which could never succeed.
+  else setErr(r.status===409?'Khushkhabri — ye cheez ab stock mein hai, order kar sakte hain. Khabar ki zaroorat nahi rahi.'
+   :r.status===429?'Bohat zyada koshish ho gayi hai — kuch dair ruk kar dobara try karein.'
+   :r.status===403?(action==='unsubscribe'?'Is browser se hatana nahi ho raha — kisi email ke neeche diye unsubscribe link se hatayein, ya sign in karke try karein.':'Is store par stock-khabar wali sahulat ab band hai.')
+   :r.status===404?'Ye cheez ab store par nahi mili — page dobara khol kar dekhein.'
+   :/email/i.test(String(d.error||''))?'Email sahi likhein, maslan naam@gmail.com — khabar isi par aayegi.'
+   :'Save nahi hua — email yahin likha hai, dobara dabayein.')}catch{setErr('Internet ka masla hai — kuch save nahi hua, email yahin hai. Dobara dabayein.')}finally{setBusy(false)}};
  return <form className="card" style={{marginTop:18}} onSubmit={e=>{e.preventDefault();if(!done)submit('subscribe')}}>
-  <b>{soldOut.length&&soldOut.length<(variants||[]).length?'Jo option stock mein nahi, woh aaye to khabar dein':'Stock khatam hai — wapas aaye to khabar dein'}</b>
-  <p className="muted" style={{margin:'6px 0 0',fontSize:13.5}}>Sirf stock ki khabar ke liye email chahiye — order ke liye email lazmi nahi hota.</p>
+  <b>{soldOut.length&&anyBuyableVariant?'Jo option stock mein nahi, woh aaye to khabar dein':'Stock khatam hai — wapas aaye to khabar dein'}</b>
+  <p className="muted" style={{margin:'6px 0 0',fontSize:13.5}}>Sirf stock ki khabar ke liye email chahiye — aam cheezon ke order par email lazmi nahi, download/membership/subscription ke liye chahiye hoga.</p>
   {msg&&<div className="success" role="status" style={{overflowWrap:'anywhere',marginTop:10}}>{msg}</div>}
   {err&&<div className="error" role="alert" aria-live="polite" style={{overflowWrap:'anywhere',marginTop:10}}>{err}</div>}
   {!done&&<>
    {soldOut.length>1&&<div style={{marginTop:10}}><label htmlFor="bis-variant">Kaunsa option?</label>
     <CustomSelect id="bis-variant" className="input" style={{minHeight:52,fontSize:16}} value={variantId}
      onChange={(e:any)=>setVariantId(e.target.value)}>
-     <option value="">Koi bhi option</option>
+     {!anyBuyableVariant&&<option value="">Koi bhi option</option>}
      {soldOut.map((v:any)=><option key={v.id} value={v.id}>{v.title}</option>)}
     </CustomSelect></div>}
    <div className="row" style={{marginTop:10,flexWrap:'wrap'}}><input className="input" type="email" required placeholder="Aap ka email" aria-label="Aap ka email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} style={{flex:'1 1 200px',minWidth:0,minHeight:52,fontSize:16}}/>
    <button className="btn" disabled={busy} style={{minHeight:52,flex:'1 1 140px',justifyContent:'center'}}>{busy?'Save ho raha hai…':'Khabar dein'}</button></div></>}
-  {done&&<button type="button" className="btn secondary" style={{marginTop:10,minHeight:52}} disabled={busy}
+  {/* dec29-next52: already-pending from another browser returns no
+      removal token — the remove button then 403'd every tap. Only
+      offer removal we can actually prove; name the real route. */}
+  {done&&token&&<button type="button" className="btn secondary" style={{marginTop:10,minHeight:52}} disabled={busy}
    onClick={()=>submit('unsubscribe')}>Ab khabar nahi chahiye</button>}
+  {done&&!token&&<p className="muted" style={{margin:'10px 0 0',fontSize:13.5}}>Khabar band karni ho to kisi email ke neeche diye unsubscribe link se hatayein, ya sign in karke yahin se hatayein.</p>}
  </form>
 }
 export {FreeShippingBar} from './free-shipping-bar';

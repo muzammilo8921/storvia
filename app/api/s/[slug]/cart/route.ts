@@ -45,11 +45,16 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(!item.variantId&&prod.variants.length>1){lines.push({productId:item.productId,variantId:null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'unavailable',quantity:item.quantity});continue}
   const variant=item.variantId?prod.variants.find((v:any)=>v.id===item.variantId):prod.variants[0];
   if(item.variantId&&!variant){lines.push({productId:item.productId,variantId:item.variantId,sellingPlanId:item.sellingPlanId||null,available:false,reason:'unavailable',quantity:item.quantity});continue}
+  // dec29-next54: inactive variant checkout reject karta hai — virtual/
+  // preorder/bundle override usay cart mein buyable bana deta tha.
+  if(variant&&(variant as any).active===false){lines.push({productId:item.productId,variantId:variant.id,sellingPlanId:item.sellingPlanId||null,available:false,reason:'unavailable',quantity:item.quantity});continue}
   const kind=normalizeKind(prod.kind);const virtual=isVirtualKind(kind);
   const preorder=isPreorder(prod)?preorderSplit(variant?variant.price:prod.price,prod.preorderDepositPercent):null;
   let stock=variant?variant.stock:prod.stock;
-  let cap=variant?purchasableCap(variant as any):Math.min(99,Math.max(0,stock));
-  let available=variant?isPurchasable(variant as any):stock>0;
+  // dec29-next48: no-variant backorder/untracked — card/catalog buyable,
+  // cart resolver unavailable kar deta tha.
+  let cap=variant?purchasableCap(variant as any):purchasableCap({stock,trackStock:prod.trackStock,backorder:prod.backorder} as any);
+  let available=variant?isPurchasable(variant as any):isPurchasable({stock,trackStock:prod.trackStock,backorder:prod.backorder} as any);
   if(virtual||preorder){available=true;cap=99;stock=Math.max(stock,99)}
   let specs:PoolSpec[]=[];
   if(kind==='bundle'){
@@ -57,9 +62,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     stock=b.available==null?99:b.available;cap=Math.min(99,stock);available=stock>0;
     // Tracked, non-backorder components are the pool this bundle eats
     // (checkout decrements exactly these, preorder bundle included).
-    specs=b.components.filter((c:any)=>c.trackStock&&!String(c.backorder).startsWith('allow')&&c.qty>0)
+    specs=b.components.filter((c:any)=>c.trackStock&&!(c.backorder==='allow'||c.backorder==='allow_notify')&&c.qty>0)
       .map((c:any)=>({key:c.componentProductId+':'+(c.variantId||''),per:c.qty,stock:c.stock}));
-  }else if(!virtual&&!preorder&&(variant?(variant as any).trackStock!==false&&!String((variant as any).backorder||'').startsWith('allow'):true)){
+  }else if(!virtual&&!preorder&&(variant?(variant as any).trackStock!==false&&!((variant as any).backorder==='allow'||(variant as any).backorder==='allow_notify'):prod.trackStock!==false&&!(prod.backorder==='allow'||prod.backorder==='allow_notify'))){ // dec29-next48: backorder pool nahi khaata
     specs=[{key:prod.id+':'+(variant?.id||''),per:1,stock}];
   }
   let price=preorder?preorder.deposit:(variant?variant.price:prod.price);
@@ -79,7 +84,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     maxQ=cap<=5?cap:99;
     if(qty<=0){lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId||null,available:false,reason:'out_of_stock',quantity:item.quantity});continue}
   }
-  lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId||null,planLabel,kind,
+  lines.push({productId:prod.id,variantId:variant?.id||null,sellingPlanId:item.sellingPlanId||null,planLabel,kind,memberOnly:!!prod.memberOnly, // dec29-next47: checkout email-required truth up front
    preorderReleaseAt:preorder?prod.preorderReleaseAt:null,preorderBalance:preorder?preorder.balance:0,available,reason:available?null:'out_of_stock', // dec28-next31: available/reason restored (next30 comment had swallowed them, emptying every revalidated cart)
    title:prod.title,variant:prod.variants.length>1?(variant?.title||''):'',
    image:(variant as any)?.image||featuredImage(prod as any),

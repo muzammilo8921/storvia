@@ -23,8 +23,11 @@ async function handle(req: Request) {
   // honestly (ok:false + 500 so the scheduler retries) — the old code
   // returned {ok:true} when campaigns failed, and a flows throw meant
   // due campaigns never ran at all. Both halves are idempotent.
+  // One total budget (batch65): flows 40s + campaigns default 50s
+  // sequential overran the window; the record write never landed.
+  const started=Date.now();
   let flows:any=null, flowError=false;
-  try { flows = await runMarketingFlows({deadlineMs:40_000}); }
+  try { flows = await runMarketingFlows({deadlineMs:25_000}); }
   catch (e:any) { flowError=true;console.error('[cron/marketing] flows failed:',e?.code||'',e instanceof Error?e.message:e); }
   let campaignError=false;const campaignRun = await processDueCampaigns('cron')
    .catch((e:any) => {campaignError=true;console.error('[cron/marketing] campaigns failed:',e?.code||'',e instanceof Error?e.message:e);return {processed:0,failed:1};});

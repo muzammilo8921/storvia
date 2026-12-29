@@ -71,13 +71,47 @@ const mk=(label:string,href:string):MenuItem=>({id:newId(),label,type:'custom',t
  * from the legacy header.nav / footer.columns so nothing changes visually.
  * Old 2-level menus parse fine (children get children:[]). */
 export function normalizeMenus(theme:any):Menu[]{
- // Same legacy rule as header/footer: an unsafe stored href drops to
- // '/' item-by-item instead of discarding every menu to the fallback.
- const cleanItems=(items:any):any=>Array.isArray(items)
-  ?items.map((it:any)=>it&&typeof it==='object'
-    ?{...it,href:isSafeNavHref(String(it.href||''))?it.href:'/',children:cleanItems(it.children)}:it):items;
+ /* One corrupt item/menu (visible:"false", location " Header ",
+    a duplicate handle) failed the WHOLE parse and every custom
+    menu silently reverted to the legacy fallback (next50).
+    Salvage menu-by-menu/item-by-item; first handle/location wins.
+    Write path (menusSchema) stays strict. */
+ const boolOf=(v:any,d:boolean)=>v===true||v===1
+  ||(typeof v==='string'&&['true','1'].includes(v.trim().toLowerCase()))?true
+  :v===false||v===0
+  ||(typeof v==='string'&&['false','0'].includes(v.trim().toLowerCase()))?false:d;
+ const cleanItem=(it:any,depth:number):any=>{
+  if(!it||typeof it!=='object'||Array.isArray(it))return null;
+  const type=typeof it.type==='string'?it.type.trim().toLowerCase():'custom';
+  const out:any={...it,
+   id:typeof it.id==='string'&&it.id.trim()?it.id.trim().slice(0,64):newId(),
+   label:typeof it.label==='string'?it.label.trim().slice(0,60):'',
+   type:(MENU_LINK_TYPES as readonly string[]).includes(type)?type:'custom',
+   target:typeof it.target==='string'?it.target.trim().slice(0,200):'',
+   href:typeof it.href==='string'&&isSafeNavHref(it.href)?it.href.trim().slice(0,500):'/',
+   badge:typeof it.badge==='string'?it.badge.slice(0,20):'',
+   newTab:boolOf(it.newTab,false),visible:boolOf(it.visible,true),
+   children:depth<2&&Array.isArray(it.children)
+    ?it.children.map((c:any)=>cleanItem(c,depth+1)).filter(Boolean).slice(0,20):[]};
+  if(!out.label)return null;
+  if((TARGET_TYPES as readonly string[]).includes(out.type)&&!out.target)return null;
+  return out;};
+ const seenHandle=new Set<string>();const seenLoc=new Set<string>();
  const rawMenus=Array.isArray(theme?.menus)
-  ?theme.menus.map((m:any)=>m&&typeof m==='object'?{...m,items:cleanItems(m.items)}:m):theme?.menus;
+  ?theme.menus.map((m:any)=>{
+    if(!m||typeof m!=='object'||Array.isArray(m))return null;
+    const handle=typeof m.handle==='string'?m.handle.trim().toLowerCase():'';
+    const loc=typeof m.location==='string'?m.location.trim().toLowerCase():'custom';
+    const location=(MENU_LOCATIONS as readonly string[]).includes(loc)?loc:'custom';
+    if(!/^[a-z0-9-]+$/.test(handle)||handle.length>60)return null;
+    if(seenHandle.has(handle))return null;seenHandle.add(handle);
+    if(location!=='custom'){
+     if(seenLoc.has(location))return null;seenLoc.add(location);}
+    return{id:typeof m.id==='string'&&m.id.trim()?m.id.trim().slice(0,64):handle,
+     handle,title:typeof m.title==='string'&&m.title.trim()?m.title.trim().slice(0,80):handle,
+     location,items:Array.isArray(m.items)
+      ?m.items.map((it:any)=>cleanItem(it,0)).filter(Boolean).slice(0,30):[]};})
+   .filter(Boolean).slice(0,20):theme?.menus;
  const p=menusSchema.safeParse({menus:rawMenus});
  if(p.success&&p.data.menus.length)return p.data.menus;
  const {header,footer}=normalizeHeaderFooter(theme);

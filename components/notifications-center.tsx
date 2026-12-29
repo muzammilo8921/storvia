@@ -25,35 +25,42 @@ export function NotificationsCenter({ slug }: { slug: string }) {
   const [page, setPage] = useState(1); const [per, setPer] = useState(25);
   const [snap, setSnap] = useState('');
   const snapInit = useRef(false); const confirm = useConfirm();
+  const loadSeq = useRef(0); // only the latest filter/page load may land (a slow Failed reply used to overwrite the Sent list)
+  const acting = useRef(false); // lock from first tap, before suppress/remove confirms
+  const posting = useRef(false); // busy state stale same-tick: double Save posted twice
+  const emailRef = useRef(''); emailRef.current = email;
 
   const load = async (status = filter, pg = page, pp = per) => {
+    const seq = ++loadSeq.current;
     try {
       const qs = new URLSearchParams({ page: String(pg), per: String(pp), ...(status ? { status } : {}) });
       const r = await fetch(`${api}?${qs}`);
       const d = await r.json().catch(() => null);
-      if (r.ok && d) {
+      if (seq !== loadSeq.current) return; // stale reply for an older filter/page
+      if (r.ok && d && d.ok !== false && Array.isArray(d.log) && Array.isArray(d.suppressions) && d.messaging) {
+        setMsg(prev => prev?.zone === 'load' ? null : prev);
         // Filter/page/suppress reloads used to overwrite unsaved SMS/
         // WhatsApp preference edits with the saved copy, silently.
         setData((prev:any) => prev && snap !== '' && JSON.stringify(prev.messaging) !== snap
           ? { ...d, messaging: prev.messaging } : d);
         if (!snapInit.current) { snapInit.current = true; setSnap(JSON.stringify(d.messaging)); } }
       else setMsg({zone:'load',err:true,text:humanError({ status: r.status, server: d?.error, action: 'Load', dataSafe: 'Nothing was changed.' })});
-    } catch { setMsg({zone:'load',err:true,text:NETWORK_ERROR('Load')}); }
+    } catch { if (seq === loadSeq.current) setMsg({zone:'load',err:true,text:NETWORK_ERROR('Load')}); }
   };
   useEffect(() => { load('', 1, 25); /* eslint-disable-next-line */ }, []);
   // Result in the card tapped (suppression vs preferences), not at the
   // very top above the send log — far from every button here.
   const post = async (body: any, okMsg: string, zone: string) => {
-    if (busy) return null;
+    if (posting.current) return null; posting.current = true;
     setBusy(true); setMsg(null);
     try {
       const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => null);
-      if (!r.ok) { setMsg({zone,err:true,text:humanError({ status: r.status, server: d?.error, action: 'Save', dataSafe: 'Your saved notification settings are unchanged.' })}); return null; }
+      if (!r.ok || d?.ok === false) { setMsg({zone,err:true,text:humanError({ status: r.status, server: typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined, action: 'Save', dataSafe: 'Your saved notification settings are unchanged.' })}); return null; }
       if (body.action === 'messaging') setSnap(JSON.stringify(body.action ? { smsOrderUpdates: body.smsOrderUpdates, whatsappOrderUpdates: body.whatsappOrderUpdates, whatsappCodConfirm: body.whatsappCodConfirm, senderId: String(body.senderId||'').trim() } : body));
       setMsg({zone,text:d?.message || okMsg}); await load(); return d;
     } catch { setMsg({zone,err:true,text:NETWORK_ERROR('Save')}); return null; }
-    finally { setBusy(false); }
+    finally { setBusy(false); posting.current = false; }
   };
   const m = data?.messaging;
   const dirty = !!m && snap !== '' && JSON.stringify(m) !== snap;
@@ -101,7 +108,7 @@ export function NotificationsCenter({ slug }: { slug: string }) {
         <input className="input" type="email" aria-label="Email to suppress" autoComplete="off" placeholder="email@example.com" value={email}
           onChange={e => { if (msg?.zone === 'suppress') setMsg(null); setEmail(e.target.value); }} style={{ flex: '1 1 220px', minHeight: 48, fontSize: 16 }} />
         <button className="btn" style={{minHeight:48}} disabled={busy || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())}
-          onClick={async () => { if (!(await confirm({ title: `Stop marketing email to ${email.trim()}?`, description: 'They get no marketing email again until you remove them below. Order emails still go through.', confirmLabel: 'Suppress', cancelLabel: 'Keep emailing' }))) return; if (await post({ action: 'suppress', email: email.trim(), reason }, 'Added to suppression list.', 'suppress')) setEmail(''); }}>
+          onClick={async () => { if (acting.current) return; acting.current = true; try { if (!(await confirm({ title: `Stop marketing email to ${email.trim()}?`, description: 'They get no marketing email again until you remove them below. Order emails still go through.', confirmLabel: 'Suppress', cancelLabel: 'Keep emailing' }))) return; const sentEmail = email.trim(); if (await post({ action: 'suppress', email: sentEmail, reason }, 'Added to suppression list.', 'suppress')) setEmail((cur) => cur.trim() === sentEmail ? '' : cur); } finally { acting.current = false; } }}>
           Suppress</button>
       </div>
       {!!email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && <p role="alert" style={{color:'#b91c1c',fontWeight:650}}>That email looks incomplete — check it before suppressing, or the wrong person stays blocked.</p>}
@@ -114,14 +121,14 @@ export function NotificationsCenter({ slug }: { slug: string }) {
           <td>{new Date(s.createdAt).toLocaleDateString()}</td>
           <td>{s.reason === 'manual'
             ? <button className="btn small" style={{minHeight:44}} disabled={busy}
-              onClick={async () => { if (await confirm({ title: `Email ${s.email} again?`, description: 'Marketing email can go to them again from the next send.', confirmLabel: 'Remove from list', cancelLabel: 'Keep suppressed' })) post({ action: 'unsuppress', email: s.email }, 'Removed from suppression list.', 'suppress'); }}>Remove</button>
+              onClick={async () => { if (acting.current) return; acting.current = true; try { if (await confirm({ title: `Email ${s.email} again?`, description: 'Marketing email can go to them again from the next send.', confirmLabel: 'Remove from list', cancelLabel: 'Keep suppressed' })) await post({ action: 'unsuppress', email: s.email }, 'Removed from suppression list.', 'suppress'); } finally { acting.current = false; } }}>Remove</button>
             : <span className="muted" style={{ fontSize: 12 }}>{s.reason === 'unsubscribe' ? 'Clears on re-subscribe + confirm' : 'Cannot be removed'}</span>}</td>
         </tr>)}</tbody></table>}
     </section>
 
     <section className="card" style={{ padding: 18 }}>
       <h3 style={{ marginTop: 0 }}>SMS &amp; WhatsApp</h3>
-      <p className="card" style={{ padding: 12 }}>⚠️ {data.messagingStatus.note}</p>
+      <p className="card" style={{ padding: 12 }}>⚠️ {data.messagingStatus?.note || 'Provider status unavailable.'}</p>
       {([
         ['smsOrderUpdates', 'SMS order updates (preference — needs your SMS provider)'],
         ['whatsappOrderUpdates', 'WhatsApp order updates (preference — needs WhatsApp Business API)'],

@@ -7,7 +7,7 @@ import {jsonRoute} from '@/lib/api-error';import {getCustomerSession} from '@/li
 import {sessionIsMember} from '@/lib/member-access';
 import {isProductLive} from '@/lib/products';
 const S=z.object({productId:z.string().min(1),authorName:z.string().trim().min(2).max(80),
- authorEmail:z.string().trim().email(),
+ authorEmail:z.string().trim().max(254).refine(v=>!v||z.string().email().safeParse(v).success).optional().default(''), // dec29-next51: UI email optional hai (sirf Verified badge) — khaali email par review 400 ho jata tha
  rating:z.number().int().min(1).max(5),title:z.string().trim().max(120).optional().default(''),
  body:z.string().trim().min(3).max(2000)});
 async function gatedStore(slug:string){

@@ -1,5 +1,5 @@
 'use client';
-import {useMemo,useState} from 'react';import {useRouter} from 'next/navigation';
+import {useMemo,useRef,useState} from 'react';import {useRouter} from 'next/navigation';
 import {AppIcon} from './app-icon';
 import {toast} from './toast';
 import {useConfirm} from './modal-drawer';
@@ -20,6 +20,7 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
  /** Server-proven state for panel apps (on ≠ showing). Key = app key. */
  truth?:Record<string,string>}){
  const router=useRouter();const confirmDialog=useConfirm();const [apps,setApps]=useState<string[]>(installed);const [busy,setBusy]=useState('');
+ const lockRef=useRef(false);
  const [query,setQuery]=useState('');const [cat,setCat]=useState('All');const [err,setErr]=useState<{key:string;msg:string}|null>(null);
  const cats=useMemo(()=>['All','Installed',...Array.from(new Set(catalog.map(a=>a.category).filter(Boolean)))],[catalog]);
  const shown=catalog.filter(a=>{
@@ -29,7 +30,10 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
   return !q||`${a.name} ${a.desc} ${a.category}`.toLowerCase().includes(q);
  });
  async function toggle(a:any){
-  if(busy)return;
+  if(lockRef.current)return;lockRef.current=true;
+  try{await toggleInner(a);}finally{lockRef.current=false}
+ }
+ async function toggleInner(a:any){
   const install=!apps.includes(a.key);
   if(!install&&!(await confirmDialog({title:`Uninstall ${a.name}?`,danger:true,
    description:'Remove is not delete: its storefront features switch off straight away, but your settings and data are kept — reinstalling brings it back as it was.',
@@ -38,10 +42,10 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
   try{
    const r=await fetch(`/api/dashboard/${slug}/apps`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:a.key,install})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setApps(Array.isArray(d.apps)?d.apps:install?[...apps,a.key]:apps.filter(k=>k!==a.key));
+   if(r.ok&&d.ok!==false){setApps(Array.isArray(d.apps)?d.apps.filter((k:any)=>typeof k==='string'):install?[...apps,a.key]:apps.filter(k=>k!==a.key));
     toast.success(install?(PANEL_APPS.includes(a.key)?`${a.name} installed — set up below.`:`${a.name} installed — open your store to check it (not tested yet).`):`${a.name} uninstalled.`);router.refresh();
     if(install&&PANEL_APPS.includes(a.key))setTimeout(()=>document.getElementById('app-'+a.key)?.scrollIntoView({behavior:'smooth',block:'start'}),350)}
-   else{const m=humanError({status:r.status,server:d.error,action:install?'Install':'Uninstall',
+   else{const m=humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:install?'Install':'Uninstall',
      permissionFrom:'the store owner/admin',dataSafe:'This app was not changed.'});setErr({key:a.key,msg:m})}
   }catch{const m=NETWORK_ERROR(install?'Install':'Uninstall')+' This app was not changed.';setErr({key:a.key,msg:m})}
   finally{setBusy('')}
@@ -93,12 +97,16 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
 }
 export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];currency:string}){
  const router=useRouter();const confirmDialog=useConfirm();const [result,setResult]=useState<{zone:string;msg:string;err?:boolean;warn?:boolean}|null>(null);const [busy,setBusy]=useState('');
+ const lockRef=useRef(false);
  const itemsOf=(c:any)=>{try{const a=typeof c.cart==='string'?JSON.parse(c.cart):c.items;return Array.isArray(a)?a:[]}catch{return[]}};
  const waiting=carts.filter(c=>!c.recovered&&!c.emailedAt);
  const recoverable=carts.filter(c=>!c.recovered).reduce((a,c)=>a+(Number(c.total)||0),0);
  const recovered=carts.filter(c=>c.recovered).length;
  async function act(body:any,label:string){
-  if(busy)return;
+  if(lockRef.current)return;lockRef.current=true;
+  try{await actInner(body,label);}finally{lockRef.current=false}
+ }
+ async function actInner(body:any,label:string){
   if(body.action==='sendAll'&&!(await confirmDialog({title:`Email all ${waiting.length} waiting shoppers?`,
    description:'Each one gets a recovery email with a link back to their cart. This cannot be unsent.',
    confirmLabel:'Send to all',cancelLabel:'Not yet'})))return;
@@ -114,13 +122,15 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
   try{
    const r=await fetch(`/api/dashboard/${slug}/abandoned-cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){const m=d.dev?'Email prepared, but email sending is not set up yet — nothing was actually sent. Connect your store email in Settings → Integrations, then try again.'
-     :body.action==='sendAll'?`Recovery emails sent: ${d.sent}${d.failed?`, failed: ${d.failed}`:''}`
+   if(r.ok&&d.ok!==false){const m=d.dev?'Email prepared, but email sending is not set up yet — nothing was actually sent. Connect your store email in Settings → Integrations, then try again.'
+     :body.action==='sendAll'?(typeof d.sent==='number'&&Number.isFinite(d.sent)
+       ?`Recovery emails sent: ${d.sent}${typeof d.failed==='number'&&d.failed?`, failed: ${d.failed}`:''}`
+       :'Send finished, but the sent count could not be confirmed — check the list before sending again.')
      :body.action==='dismiss'?'Cart dismissed.':'Recovery email sent.';
     // Dismiss removes the row on refresh, taking a row-zone result with
     // it — the seller saw no confirmation. Dismiss reports at list top.
     setResult({zone:body.action==='dismiss'?'all':label,msg:m,warn:!!d.dev});router.refresh()}
-   else setResult({zone:label,err:true,msg:humanError({status:r.status,server:d.error,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})});
+   else setResult({zone:label,err:true,msg:humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})});
   }catch{setResult({zone:label,err:true,msg:'Network error — nothing was sent or changed. Check your connection and try again.'})}
   finally{setBusy('')}
  }

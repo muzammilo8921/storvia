@@ -25,8 +25,8 @@ export function ThemeEditor({slug,initialTheme,initialSections,storeName}:{slug:
   try{
    const r=await fetch(`/api/dashboard/${slug}/theme`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:sanitizeColorsFonts(theme),sections})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setSaved(JSON.stringify({theme,sections}));setMsg('Theme saved. Open your store to see it.');toast.success('Theme saved. Open your store to see it.');router.refresh()}
-   else{setErr(d.error||'Failed');toast.error(d.error||'Theme not saved.')}
+   if(r.ok&&d?.ok!==false){setSaved(JSON.stringify({theme,sections}));setMsg('Theme saved. Open your store to see it.');toast.success('Theme saved. Open your store to see it.');router.refresh()}
+   else{const m=typeof d?.error==='string'&&d.error?d.error:'Theme not saved.';setErr(m);toast.error(m)}
   }catch{setErr('Network error — theme not saved. Try again.');toast.error('Network error — theme not saved. Try again.')}finally{setBusy(false)}
  }
  // Unsaved-work protection: warn on tab close/refresh, Ctrl/Cmd+S saves, and
@@ -97,7 +97,7 @@ export function SettingsForm({slug,name,description,initial}:{slug:string;name:s
   const settings={...s,shippingFee:Math.max(0,Number(s.shippingFee)||0),freeShippingOver:Math.max(0,Number(s.freeShippingOver)||0),taxPercent:Math.min(100,Math.max(0,Number(s.taxPercent)||0))};
   const r=await fetch(`/api/dashboard/${slug}/settings`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:storeName,description:desc,settings})});
   const d=await r.json().catch(()=>({}));
-  if(r.ok){setMsg('Settings saved.');router.refresh()}else setErr(d.error||'Failed to save.')}}>
+  if(r.ok&&d?.ok!==false){setMsg('Settings saved.');router.refresh()}else setErr(typeof d?.error==='string'&&d.error?d.error:'Failed to save.')}}>
   {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
   <label>Store name</label><input className="input" value={storeName} onChange={e=>setStoreName(e.target.value)}/>
   <label>Description</label><textarea className="input" rows={3} value={desc} onChange={e=>setDesc(e.target.value)}/>
@@ -135,7 +135,8 @@ export function CustomSectionBuilder({onAdd}:{onAdd:(s:any)=>void}){
   <button type="button" className="btn secondary" style={{marginTop:14}} onClick={()=>onAdd({id:'custom-'+Date.now().toString(36),type:'custom',title,text:'',enabled:true,html,css})}>Add my section</button>
  </div>
 }
-export function ShopifyImport({slug,onDone,onImported}:{slug:string;onDone:()=>void;onImported?:(theme:any,source:string)=>void}){
+export function ShopifyImport({slug:slugRaw,onDone,onImported}:{slug:string;onDone:()=>void;onImported?:(theme:any,source:string)=>void}){
+ const slug=typeof slugRaw==='string'?slugRaw.trim():'';
  const [busy,setBusy]=useState(false);const [report,setReport]=useState<any>(null);const [err,setErr]=useState('');
  return <div style={{border:'1px solid #eceaf4',borderRadius:14,padding:16,marginBottom:20}}>
   <h3 style={{marginTop:0}}>Import a Shopify theme</h3>
@@ -143,24 +144,28 @@ export function ShopifyImport({slug,onDone,onImported}:{slug:string;onDone:()=>v
   Liquid, theme CSS/JS, header/footer and other templates do not. The report lists what was skipped.</p>
   {err&&<div className="error" role="alert">{err}</div>}
   {report&&<div className="success" role="status" style={{overflowWrap:'anywhere'}}>Draft ready
-   {report.themeName?`: “${report.themeName}”`:''}
-   {(report.mapped?.length??0)>0?` · ${report.mapped.length} sections mapped`:''}
-   {(report.unmapped?.length??0)>0?` · not converted: ${report.unmapped.join(', ')}`:''}
-   {report.colorsApplied?' · colours applied':''}{report.fontApplied?' · font applied':''}. Preview it, then Make Live.
-   {report.report?.notes?.length>0&&<ul style={{margin:'8px 0 0',paddingLeft:18}}>
-    {report.report.notes.map((n:string,i:number)=><li key={i}>{n}</li>)}</ul>}</div>}
+   {typeof report.themeName==='string'&&report.themeName.trim()?`: “${report.themeName.trim()}”`:''}
+   {Array.isArray(report.mapped)&&report.mapped.length>0?` · ${report.mapped.length} section${report.mapped.length===1?'':'s'} mapped`:''}
+   {Array.isArray(report.unmapped)&&report.unmapped.filter((x:any)=>typeof x==='string'&&x.trim()).length>0?` · not converted: ${report.unmapped.filter((x:any)=>typeof x==='string'&&x.trim()).join(', ')}`:''}
+   {report.colorsApplied===true?' · colours applied':''}{report.fontApplied===true?' · font applied':''}. Preview it, then Make Live.
+   {Array.isArray(report.report?.notes)&&report.report.notes.filter((n:any)=>typeof n==='string'&&n.trim()).length>0&&<ul style={{margin:'8px 0 0',paddingLeft:18}}>
+    {report.report.notes.filter((n:any)=>typeof n==='string'&&n.trim()).map((n:string,i:number)=><li key={i}>{n}</li>)}</ul>}</div>}
   <input type="file" accept=".zip" disabled={busy} aria-label="Upload a Shopify theme zip" onChange={async e=>{
    const f=e.target.files?.[0];e.target.value='';if(!f)return;
    if(!/\.zip$/i.test(f.name)){setErr('Upload a .zip file.');return}
    if(f.size>25*1024*1024){setErr('Theme zip is too large (max 25 MB).');return}
    setBusy(true);setErr('');setReport(null);
    const fd=new FormData();fd.append('file',f);
-   try{const r=await fetch(`/api/dashboard/${slug}/theme-import`,{method:'POST',body:fd});
+   /* Corrupt report (mapped:"abcde", unmapped/notes as strings,
+      themeName/error objects, colorsApplied:"false") crashed the
+      panel or invented "5 sections mapped · colours applied"
+      (next52 probe). Only a real ok object theme counts. */
+   try{const r=await fetch(`/api/dashboard/${encodeURIComponent(slug)}/theme-import`,{method:'POST',body:fd});
     const d=await r.json().catch(()=>({}));
-    if(r.ok&&d.storviaTheme){setReport(d);if(onImported)onImported(d.storviaTheme,'Shopify theme .zip');else onDone();}
-    else setErr(d.error||'Import failed');
+    if(r.ok&&d?.ok!==false&&d.storviaTheme&&typeof d.storviaTheme==='object'&&!Array.isArray(d.storviaTheme)){setReport(d);if(onImported)onImported(d.storviaTheme,'Shopify theme .zip');else onDone();}
+    else setErr(typeof d?.error==='string'&&d.error?d.error:'Import failed — your live theme is unchanged.');
    }catch{setErr('Network error — import failed.');}
-   setBusy(false);
+   finally{setBusy(false);}
   }}/>
   {busy&&<p className="muted" role="status">Converting theme…</p>}
  </div>

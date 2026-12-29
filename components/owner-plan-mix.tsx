@@ -1,16 +1,34 @@
 import styles from './owner-plan-mix.module.css';
 
-export type PlanMixItem = {name: string; price: number; stores: number; active: boolean};
+export type PlanMixItem = {name: string; price: number | null; stores: number; active: boolean};
 
 const COLORS = ['#7dd3fc', '#a78bfa', '#f9a8d4', '#6ee7b7', '#fcd34d', '#93c5fd', '#fca5a5'];
 
 /** Light white-glass plan distribution for Owner → Plans: animated share bar,
  *  per-plan store share + MRR contribution, most-popular badge. Server-safe. */
-export function OwnerPlanMix({plans, formatMoney, orphanStores = 0}: {plans: PlanMixItem[]; formatMoney: (n: number) => string; orphanStores?: number}) {
+export function OwnerPlanMix({plans: plansRaw, formatMoney, orphanStores: orphanRaw = 0}: {plans: PlanMixItem[]; formatMoney: (n: number) => string; orphanStores?: number}) {
+  /* Unknown price (null/Infinity) arrived as 0 and read "Free plan"
+     for Pro (next50 residual, next51 probe); corrupt rows/counts
+     printed raw. Normalise: text name (first per name), whole
+     stores, finite price or null = unknown, real active flag. */
+  const txt=(v:any,fb='')=>typeof v==='string'?v
+    :typeof v==='number'&&Number.isFinite(v)?String(v):fb;
+  const count=(v:any)=>typeof v!=='boolean'&&v!=null&&v!==''&&Number.isFinite(Number(v))
+    ?Math.max(0,Math.round(Number(v))):0;
+  const seen=new Set<string>();
+  const plans=(Array.isArray(plansRaw)?plansRaw:[])
+    .filter((p:any)=>p&&typeof p==='object'&&txt(p.name).trim()
+      &&!seen.has(txt(p.name).trim().toLowerCase())
+      &&!!seen.add(txt(p.name).trim().toLowerCase()))
+    .map((p:any)=>({name:txt(p.name).trim(),
+      price:typeof p.price!=='boolean'&&p.price!=null&&p.price!==''&&Number.isFinite(Number(p.price))&&Number(p.price)>=0?Number(p.price):null,
+      stores:count(p.stores),
+      active:p.active===true||p.active===1||(typeof p.active==='string'&&['true','1'].includes(p.active.trim().toLowerCase()))}));
+  const orphanStores=count(orphanRaw);
   const totalStores = plans.reduce((s, p) => s + p.stores, 0);
   // Deactivating a plan only hides it from the homepage; stores already on it
   // still pay, so MRR counts every plan (matching the KPI cards on the page).
-  const mrr = plans.reduce((s, p) => s + p.price * p.stores, 0);
+  const mrr = plans.reduce((s, p) => s + (p.price ?? 0) * p.stores, 0);
   const top = plans.reduce<PlanMixItem | null>((best, p) => (p.stores > 0 && (!best || p.stores > best.stores) ? p : best), null);
   const pct = (n: number) => (totalStores ? Math.round((n / totalStores) * 100) : 0);
 
@@ -42,8 +60,8 @@ export function OwnerPlanMix({plans, formatMoney, orphanStores = 0}: {plans: Pla
                 <span className={styles.name}>{p.name}</span>
                 <div className={styles.meta}>
                   {p.stores} store{p.stores === 1 ? '' : 's'} · {pct(p.stores)}% of stores<br />
-                  {p.price === 0 ? 'Free plan' : `${formatMoney(p.price * p.stores)}/mo contribution`}
-                  {!p.active && (p.stores > 0 && p.price > 0 ? ' · inactive — still billed' : ' · inactive')}
+                  {p.price == null ? 'Price unknown' : p.price === 0 ? 'Free plan' : `${formatMoney(p.price * p.stores)}/mo contribution`}
+                  {!p.active && (p.stores > 0 && (p.price ?? 0) > 0 ? ' · inactive — still billed' : ' · inactive')}
                 </div>
               </div>
             ))}

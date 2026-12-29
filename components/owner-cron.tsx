@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useConfirm} from './modal-drawer';
 import {humanError} from '@/lib/human-status';
 
@@ -18,30 +18,39 @@ export function OwnerCronSection({initial}:{initial:any[]}){
  const confirmDialog=useConfirm();
  const [jobs,setJobs]=useState(initial);const [result,setResult]=useState<{id:string;text:string;err?:boolean}|null>(null);const [pwErr,setPwErr]=useState('');
  const [busy,setBusy]=useState('');const [password,setPassword]=useState('');
+ // First-tap lock incl. confirm: a double-tap queued a second confirm
+ // and the job (real emails) ran twice.
+ const acting=useRef(false);const pwRef=useRef('');pwRef.current=password;
  // Local-clock times only after mount: server and phone clocks differ,
  // rendering them during SSR causes a hydration mismatch.
  const [mounted,setMounted]=useState(false);useEffect(()=>setMounted(true),[]);
  async function run(j:any){
-  if(busy)return;
+  if(acting.current)return;
   if(!password){setPwErr('Type your owner password first, then tap Run now.');return;}
+  acting.current=true;
+  try{
   const ok=await confirmDialog({title:`Run “${j.label}” now?`,
    description:'It runs straight away, exactly like its scheduled run — it can send real emails and change live data. This cannot be undone.',
    confirmLabel:'Run now',cancelLabel:'Not now'});
   if(!ok)return;
+  const sentPw=password;
   setBusy(j.id);setResult(null);setPwErr('');
-  try{const r=await fetch('/api/owner/cron',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({job:j.id,password})});
+  try{const r=await fetch('/api/owner/cron',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({job:j.id,password:sentPw})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){if(Array.isArray(d.jobs))setJobs(d.jobs);setResult({id:j.id,text:`“${j.label}” finished.`});setPassword('');}
+   if(r.ok&&d?.ok!==false){if(Array.isArray(d.jobs))setJobs(d.jobs);setResult({id:j.id,text:`“${j.label}” finished.`});
+    // Only the sent password clears; a newer one typed during the run stays.
+    if(pwRef.current===sentPw)setPassword('');}
    else setResult({id:j.id,err:true,text:humanError({status:r.status,server:d.error,action:`Running “${j.label}”`,permissionFrom:'the owner password',dataSafe:'Check “Last run” in this row before running it again.'})});
   }catch{setResult({id:j.id,err:true,text:`Connection problem — “${j.label}” may already have run. Check “Last run” in this row before running it again, or emails could go twice.`});}
-  setBusy('');}
+  setBusy('');
+  }finally{acting.current=false}}
  return <div style={{display:'grid',gap:10}}>
   <div className="card" style={{display:'grid',gap:8}}>
    <label htmlFor="cron-pw"><b>Owner password</b> <span className="muted">(needed to run a job by hand)</span></label>
    <input id="cron-pw" className="input" type="password" autoComplete="current-password"
     placeholder="Your password" value={password} aria-invalid={!!pwErr||undefined}
     aria-describedby={pwErr?'cron-pw-err':undefined}
-    onChange={e=>{setPassword(e.target.value);setPwErr('');}} style={{maxWidth:360,minHeight:48}}/>
+    onChange={e=>{setPassword(e.target.value);setPwErr('');setResult(null);}} style={{maxWidth:360,minHeight:48}}/>
    {pwErr&&<p id="cron-pw-err" role="alert" style={{margin:0,color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{pwErr}</p>}
    {!password&&<p className="muted" style={{margin:0,fontSize:13}}>Run now stays off until the password is typed.</p>}
   </div>

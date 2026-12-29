@@ -25,11 +25,11 @@ export function NewsletterSection({storeSlug,title,text,settings,accent}:{
     e.preventDefault();if(busy)return;
     setBusy(true);setErr('');setMsg('');
     try{
-      const r=await fetch(`/api/s/${storeSlug}/${unsub?'unsubscribe':'subscribe'}`,{
+      const r=await fetch(`/api/s/${storeSlug}/subscribe`,{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({email:email.trim(),website:trap})});
       const d=await r.json().catch(()=>({}));
-      if(r.ok){setMsg(unsub?'Unsubscribe ho gaya — ab offers wali email nahi aayegi. Order wali email phir bhi aayegi.':d.alreadySubscribed?'Aap pehle se subscribed hain — dobara kuch nahi karna.':(s.successText||'Email check karein — confirm karne ka link bheja hai. Spam folder bhi dekh lein.'));setEmail('');}
+      if(r.ok){setMsg(unsub?'Unsubscribe ho gaya — ab offers wali email nahi aayegi. Order wali email phir bhi aayegi.':d.alreadySubscribed?'Aap pehle se subscribed hain — dobara kuch nahi karna.':(s.successText||'Agar ye email pehle se subscribed nahi hai to confirm karne ka link aayega — inbox aur spam folder dekh lein.'));setEmail('');}
       else setErr(/invalid email/i.test(d.error||'')?'Email theek likhein — jaisay name@gmail.com':unsub?'Unsubscribe nahi hua. Email mein diye gaye unsubscribe link se koshish karein.':'Abhi subscribe nahi hua. Thodi dair baad dobara koshish karein.');
     }catch{setErr('Internet masla hai — kuch save nahi hua. Email yahin hai, dobara koshish karein.');}
     setBusy(false);
@@ -38,7 +38,7 @@ export function NewsletterSection({storeSlug,title,text,settings,accent}:{
     <h2 style={{marginTop:0}}>{!title||title==='Newsletter'?'Khabrein email par paayein':title}</h2>
     {text&&<p className={style==='gradient'?undefined:'muted'} style={style==='gradient'?{opacity:.85}:undefined}>{text}</p>}
     <form onSubmit={submit} style={{maxWidth:520,margin:'0 auto'}}>
-      <div className="row" style={{justifyContent:'center'}}>
+      {!unsub&&<div className="row" style={{justifyContent:'center'}}>
         <input className="input" style={{flex:1,minWidth:'min(220px,100%)',minHeight:52,fontSize:16}} type="email" required inputMode="email"
           autoComplete="email" aria-label="Aap ka email"
           placeholder={!s.placeholder||s.placeholder==='Your email'?'Aap ka email':s.placeholder} value={email}
@@ -49,9 +49,10 @@ export function NewsletterSection({storeSlug,title,text,settings,accent}:{
           style={{position:'absolute',left:-9999,width:1,height:1,opacity:0}}/>
         <button className="btn" disabled={busy}
           style={{minHeight:52,...(accent&&style!=='gradient'?{background:accent}:{})}}>
-          {busy?'Bhej rahay hain…':unsub?'Unsubscribe karein':(!s.buttonText||s.buttonText==='Subscribe'?'Subscribe karein':s.buttonText)}
+          {busy?'Bhej rahay hain…':(!s.buttonText||s.buttonText==='Subscribe'?'Subscribe karein':s.buttonText)}
         </button>
-      </div>
+      </div>}
+      {unsub&&<p role="status" style={{margin:'0 0 10px'}}>Unsubscribe sirf email ke neeche diye gaye link se hota hai — kisi bhi offer email mein wo link dabayein. Yahan email likhne se unsubscribe nahi hoga (taake koi aur aapko unsubscribe na kar sake). Order wali emails phir bhi aayengi.</p>}
       {msg&&<div className="success" role="status">{msg}</div>}
       {err&&<div className="error" role="alert">{err}</div>}
     </form>

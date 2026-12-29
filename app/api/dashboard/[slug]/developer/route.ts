@@ -1,6 +1,7 @@
 // Settings → Developer: API keys + outbound webhooks. Owner/admin only.
 // Plaintext key/secret are returned exactly once, at creation.
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {isOwnerAdmin,assertStoreWritable,requireWritableStore} from '@/lib/tenant';
@@ -28,7 +29,7 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 const S=z.discriminatedUnion('kind',[
  z.object({kind:z.literal('key'),name:z.string().trim().min(1).max(80),scopes:z.array(z.string()).max(10),
-  expiresInDays:z.coerce.number().int().min(0).max(3650).optional().default(0)}),
+  expiresInDays:strictNumber(z.number().int().min(0).max(3650).optional().default(0))}),
  z.object({kind:z.literal('webhook'),url:z.string().trim().max(500),events:z.array(z.string()).min(1).max(20)}),
  z.object({kind:z.literal('test'),id:z.string().max(100)}),
  z.object({kind:z.literal('toggle'),id:z.string().max(100),active:z.boolean()}),

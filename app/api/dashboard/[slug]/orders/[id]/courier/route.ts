@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
@@ -54,7 +55,7 @@ const Post = z.object({
   courier: z.enum(COURIERS.map(x => x.key) as [string, ...string[]]).default('other'),
   trackingNumber: z.string().max(80).default(''),
   trackingUrl: z.string().max(500).default(''),
-  fee: z.coerce.number().min(0).max(1000000).default(0),
+  fee: strictNumber(z.number().min(0).max(1000000).default(0)),
   note: z.string().max(300).default(''),
   markShipped: z.boolean().default(true),
   notifyCustomer: z.boolean().default(true),
@@ -134,7 +135,7 @@ const Patch = z.object({
   bookingId: z.string().min(1),
   status: z.enum(COURIER_STATUSES),
   trackingNumber: z.string().max(80).optional(),
-  fee: z.coerce.number().min(0).max(1000000).optional(),
+  fee: strictNumber(z.number().min(0).max(1000000).optional()),
 });
 
 async function PATCHHandler(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {

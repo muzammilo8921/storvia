@@ -43,7 +43,14 @@ export async function getPlatformSettings(strict = false): Promise<PlatformSetti
   try {
     const rows = await prisma.platformSetting.findMany({where: {key: {in: SETTING_KEYS as string[]}}});
     const merged: Record<string, string> = {...DEFAULT_PLATFORM_SETTINGS};
-    for (const r of rows) if (validateSetting(r.key, r.value).ok) merged[r.key] = r.value;
+    for (const r of rows) {
+      if (validateSetting(r.key, r.value).ok) merged[r.key] = r.value;
+      // Present-but-invalid on/off value fell back to the permissive
+      // default (signupOpen=on / maintenance=off), re-opening a gate
+      // the owner had closed. Fail closed until re-saved.
+      else if (r.key === 'signupOpen') merged[r.key] = 'off';
+      else if (r.key === 'maintenance') merged[r.key] = 'on';
+    }
     return merged as PlatformSettings;
   } catch (e) {
     if (strict) throw e;

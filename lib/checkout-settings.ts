@@ -2,7 +2,7 @@
 // Store.settings.checkout (JSON blob, no schema change). Defaults exactly
 // reproduce the previous hardcoded checkout, so existing stores are unchanged
 // until the merchant edits /dashboard/<slug>/settings/checkout.
-import {parseJSON} from './utils';
+
 
 export type CheckoutSettings={
  checkoutNotice:string;        // banner shown above the checkout form
@@ -30,40 +30,79 @@ export const defaultCheckoutSettings:CheckoutSettings={
  showCartNote:true,tipEnabled:false,tipLabel:'Add a tip',tipPresets:[5,10,15],allowCustomTip:true,
  giftMessageEnabled:false,giftWrapEnabled:false,giftWrapFee:0,
 };
+import {parseStrictNumber,badNumericValue,isOnValue,isOffValue} from './validation';
 const str=(v:any,max:number,fb='')=>typeof v==='string'?v.slice(0,max):fb;
-const bool=(v:any,fb:boolean)=>typeof v==='boolean'?v:fb;
-const int=(v:any,fb:number,min:number,max:number)=>{const n=Math.floor(Number(v));return Number.isFinite(n)?Math.min(max,Math.max(min,n)):fb};
+// Wrong-type stored fields (next45 fixed the corrupt CONTAINER): a
+// present "false"/0 is OFF and "true"/1 is ON; any other present value
+// takes the restrictive side, never the permissive default —
+// allowDiscountCodes:"false" re-allowed codes, termsRequired:"true"
+// dropped the terms gate, maxQuantityPerItem:"x" lifted the cap to 99.
+const bool=(v:any,fb:boolean,corrupt=fb)=>typeof v==='boolean'?v
+ :v===undefined||v===null||v===''?fb
+ :isOnValue(v)?true
+ :isOffValue(v)?false:corrupt;
+// Strict (next51): maxItemsPerOrder:[] read 0=UNLIMITED and
+// maxQuantityPerItem:[99] lifted the cap past the corrupt guard.
+const int=(v:any,fb:number,min:number,max:number,corrupt=fb)=>{
+ if(v===undefined||v===null||v==='')return fb;
+ const p=parseStrictNumber(v);if(p===null)return corrupt;
+ return Math.min(max,Math.max(min,Math.floor(p)))};
 
 export function normalizeCheckoutSettings(raw:unknown):CheckoutSettings{
  const o=(raw&&typeof raw==='object'&&!Array.isArray(raw))?raw as Record<string,any>:{};
  const d=defaultCheckoutSettings;
  const s:CheckoutSettings={
   checkoutNotice:str(o.checkoutNotice,300),thankYouMessage:str(o.thankYouMessage,500,d.thankYouMessage)||d.thankYouMessage,
-  requirePhone:bool(o.requirePhone,d.requirePhone),
-  companyField:['hidden','optional','required'].includes(o.companyField)?o.companyField:'hidden',
-  showOrderNote:bool(o.showOrderNote,true),orderNoteRequired:bool(o.orderNoteRequired,false),
+  requirePhone:bool(o.requirePhone,d.requirePhone,true),
+  // Present-but-invalid companyField dropped a required field to hidden.
+  companyField:['hidden','optional','required'].includes(o.companyField)?o.companyField
+    :(o.companyField===undefined?'hidden':'required'),
+  showOrderNote:bool(o.showOrderNote,true,false),orderNoteRequired:bool(o.orderNoteRequired,false,true),
   orderNoteLabel:str(o.orderNoteLabel,80,d.orderNoteLabel)||d.orderNoteLabel,
-  allowDiscountCodes:bool(o.allowDiscountCodes,true),allowGiftCards:bool(o.allowGiftCards,true),
-  termsRequired:bool(o.termsRequired,false),termsText:str(o.termsText,300,d.termsText),
+  allowDiscountCodes:bool(o.allowDiscountCodes,true,false),allowGiftCards:bool(o.allowGiftCards,true,false),
+  termsRequired:bool(o.termsRequired,false,true),termsText:str(o.termsText,300,d.termsText),
   marketingOptInEnabled:bool(o.marketingOptInEnabled,false),
   marketingOptInLabel:str(o.marketingOptInLabel,120,d.marketingOptInLabel),
   marketingOptInDefaultChecked:bool(o.marketingOptInDefaultChecked,false),
-  maxQuantityPerItem:int(o.maxQuantityPerItem,99,1,99),maxItemsPerOrder:int(o.maxItemsPerOrder,0,0,10000),
-  showCartNote:bool(o.showCartNote,true),
+  maxQuantityPerItem:int(o.maxQuantityPerItem,99,1,99,1),maxItemsPerOrder:int(o.maxItemsPerOrder,0,0,10000,1),
+  showCartNote:bool(o.showCartNote,true,false),
   tipEnabled:bool(o.tipEnabled,false),tipLabel:str(o.tipLabel,60,d.tipLabel)||d.tipLabel,
-  tipPresets:(()=>{const a=Array.isArray(o.tipPresets)?[...new Set(o.tipPresets.map((n:any)=>Math.floor(Number(n))).filter((n:number)=>n>=1&&n<=100))].sort((a:number,b:number)=>a-b).slice(0,5):[];return a.length?a:[...d.tipPresets]})(),
+  tipPresets:(()=>{const a=Array.isArray(o.tipPresets)?[...new Set(o.tipPresets.map((n:any)=>parseStrictNumber(n)).filter((n:any)=>n!==null).map((n:any)=>Math.floor(n as number)).filter((n:number)=>n>=1&&n<=100))].sort((a:number,b:number)=>a-b).slice(0,5):[];return a.length?a:[...d.tipPresets]})(),
   allowCustomTip:bool(o.allowCustomTip,true),
   giftMessageEnabled:bool(o.giftMessageEnabled,false),giftWrapEnabled:bool(o.giftWrapEnabled,false),
-  giftWrapFee:Math.min(100000,Math.max(0,Math.round((Number(o.giftWrapFee)||0)*100)/100)),
+  giftWrapFee:Math.min(100000,Math.max(0,Math.round((parseStrictNumber(o.giftWrapFee)||0)*100)/100)),
  };
+ // giftWrapFee:[] was free wrap (array passed the boolean/NaN guard).
+ if(badNumericValue(o.giftWrapFee))s.giftWrapEnabled=false;
  if(!s.showOrderNote)s.orderNoteRequired=false;
  if(!s.marketingOptInEnabled)s.marketingOptInDefaultChecked=false;
  return s;
 }
+/** Corrupt-but-present checkout config (next45): defaults re-allowed
+ *  discount codes/gift cards, dropped required terms/phone and lifted
+ *  quantity caps the seller had set — assertStoreSellable only proves
+ *  the TOP blob parses, a corrupt `checkout` sub-object sailed through.
+ *  Absent keeps defaults; present non-object fails closed. */
+export const corruptCheckoutSettings:CheckoutSettings={
+ ...defaultCheckoutSettings,requirePhone:true,
+ orderNoteRequired:false,allowDiscountCodes:false,allowGiftCards:false,
+ termsRequired:true,marketingOptInEnabled:false,marketingOptInDefaultChecked:false,
+ maxQuantityPerItem:1,maxItemsPerOrder:1,tipEnabled:false,allowCustomTip:false,
+ giftMessageEnabled:false,giftWrapEnabled:false,showCartNote:false,
+};
+const isObj=(v:unknown)=>!!v&&typeof v==='object'&&!Array.isArray(v);
 /** From a Store.settings JSON string (or already-parsed object). */
 export function parseCheckoutSettings(settings:unknown):CheckoutSettings{
- const o=typeof settings==='string'?parseJSON<any>(settings,{}):settings;
- return normalizeCheckoutSettings((o as any)?.checkout);
+ let o:unknown=settings;
+ if(typeof settings==='string'){
+  if(!settings.trim())return normalizeCheckoutSettings(undefined);
+  try{o=JSON.parse(settings)}catch{o=null}
+  if(!isObj(o))return{...corruptCheckoutSettings};
+ }
+ if(o!=null&&!isObj(o))return{...corruptCheckoutSettings};
+ const sub=(o as any)?.checkout;
+ if(sub!==undefined&&!isObj(sub))return{...corruptCheckoutSettings};
+ return normalizeCheckoutSettings(sub);
 }
 export function validateCheckoutSettings(s:CheckoutSettings):string|null{
  if(s.termsRequired&&!s.termsText.trim())return 'Add the terms text customers must accept, or turn the terms checkbox off.';

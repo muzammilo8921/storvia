@@ -2,7 +2,7 @@
 // Saved segments + CSV import UI (FEATURE-PARITY §06 B2/B8/B11, A15).
 // Rule builder with live preview count (evaluated client-side with the same
 // engine the server uses), templates, duplicate/delete, segment CSV export.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import { useConfirm } from './modal-drawer';
@@ -27,7 +27,7 @@ async function crm(slug: string, body: any) {
     });
   } catch { throw new Error(NETWORK_ERROR('Segment change')); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(humanError({ status: r.status, server: d.error,
+  if (!r.ok || d?.ok === false) throw new Error(humanError({ status: r.status, server: d.error,
     action: 'Segment change', dataSafe: 'Your saved segments are unchanged.' }));
   return d;
 }
@@ -45,6 +45,9 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
   const [match, setMatch] = useState<'all' | 'any'>('all');
   const [rules, setRules] = useState<SegmentRule[]>([{ field: 'orders', op: '>=', value: '2' }]);
   const [busy, setBusy] = useState(false);
+  // First-tap lock incl. confirms (busy state was stale same-tick).
+  const acting = useRef(false);
+  const formRef = useRef(''); formRef.current = JSON.stringify({ editingId, name, match, rules });
   const [err, setErr] = useState(''); const [errZone, setErrZone] = useState<'list'|'builder'>('builder');
   const [snap, setSnap] = useState('');
   const builderDirty = open && JSON.stringify({ editingId, name, match, rules }) !== snap;
@@ -65,36 +68,55 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
   }, [rows, match, JSON.stringify(rules)]);
 
   async function startNew(template?: (typeof SEGMENT_TEMPLATES)[number]) {
-    if (!(await discardOk())) return;
+    if (acting.current) return; acting.current = true;
+    try { if (!(await discardOk())) return;
     const next = { editingId: null, name: template?.name || '',
       match: template?.def.match || 'all' as const,
       rules: (template ? template.def.rules.map((r) => ({ ...r })) : [{ field: 'orders', op: '>=', value: '2' }]) as SegmentRule[] };
     setEditingId(next.editingId); setName(next.name); setMatch(next.match);
     setRules(next.rules); setSnap(JSON.stringify(next)); setErr(''); setOpen(true);
+    } finally { acting.current = false; }
   }
   async function startEdit(s: SavedSegment) {
-    if (!(await discardOk())) return;
+    if (acting.current) return; acting.current = true;
+    try { if (!(await discardOk())) return;
     const next = { editingId: s.id, name: s.name, match: s.def.match,
       rules: s.def.rules.map((r) => ({ ...r })) };
     setEditingId(next.editingId); setName(next.name); setMatch(next.match);
     setRules(next.rules); setSnap(JSON.stringify(next)); setErr(''); setOpen(true);
+    } finally { acting.current = false; }
   }
-  async function closeBuilder() { if (await discardOk()) setOpen(false); }
+  async function closeBuilder() {
+    if (acting.current) return; acting.current = true;
+    try { if (await discardOk()) setOpen(false); } finally { acting.current = false; }
+  }
   async function save() {
-    if (busy) return; setBusy(true); setErr(''); setErrZone('builder');
+    if (acting.current) return; acting.current = true;
+    setBusy(true); setErr(''); setErrZone('builder');
+    const sent = formRef.current; const sentId = editingId;
     try {
       const d = await crm(slug, { action: editingId ? 'segment-update' : 'segment-create', id: editingId, name, def });
-      toast.success(editingId ? 'Segment updated.' : 'Segment saved.');
-      setOpen(false);
+      if (formRef.current !== sent) {
+        // Typing during the save stays open and dirty, not eaten.
+        setSnap(sent);
+        if (!sentId && d.data?.id) setEditingId(d.data.id);
+        toast.success('Segment saved — your newer edits are not saved yet.');
+      } else {
+        toast.success(editingId ? 'Segment updated.' : 'Segment saved.');
+        setOpen(false);
+      }
       if (d.data?.id) onSelect(d.data.id);
       router.refresh();
-    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); acting.current = false; }
   }
   async function act(action: string, s: SavedSegment) {
-    if (busy) return;
+    if (acting.current) return; acting.current = true;
+    const atTap = formRef.current;
+    try {
     if (action === 'segment-delete') {
       const ok = await confirmDialog({ title: `Delete segment “${s.name}”?`,
-        description: 'Customers are not deleted — only this saved filter.',
+        description: 'Customers are not deleted — only this saved filter.' +
+          (editingId === s.id && builderDirty ? ' Your unsaved builder edits will be discarded.' : ''),
         confirmLabel: 'Delete segment', cancelLabel: 'Keep', danger: true });
       if (!ok) return;
     }
@@ -102,11 +124,16 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
     try {
       await crm(slug, { action, id: s.id });
       if (action === 'segment-delete' && activeId === s.id) onSelect(null);
-      // Deleting the segment open in the builder left it editing a ghost.
-      if (action === 'segment-delete' && editingId === s.id) { setOpen(false); setEditingId(null); }
+      // Deleting the segment open in the builder left it editing a ghost;
+      // typing during the delete is kept as a new unsaved segment instead.
+      if (action === 'segment-delete' && editingId === s.id) {
+        if (formRef.current !== atTap) { setEditingId(null); setSnap(''); }
+        else { setOpen(false); setEditingId(null); }
+      }
       toast.success(action === 'segment-delete' ? 'Segment deleted.' : 'Segment duplicated.');
       router.refresh();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    } finally { acting.current = false; }
   }
 
   const setRule = (i: number, patch: Partial<SegmentRule>) =>
@@ -154,7 +181,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
             <div><label htmlFor="seg-name">Segment name</label>
               <input id="seg-name" className="input" value={name} maxLength={80} placeholder="e.g. Lahore repeat buyers"
                 aria-invalid={builderDirty && !name.trim()} aria-describedby={builderDirty && !name.trim() ? 'seg-name-err' : undefined}
-                onChange={(e) => setName(e.target.value)} />
+                onChange={(e) => { setName(e.target.value); if (errZone === 'builder') setErr(''); }} />
               {builderDirty && !name.trim() &&
                 <p id="seg-name-err" role="alert" style={{ color: '#b91c1c', fontWeight: 700, margin: '6px 0 0', fontSize: 13 }}>Give the segment a name first.</p>}</div>
             <div><label htmlFor="seg-match">Match</label>

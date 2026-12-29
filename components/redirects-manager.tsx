@@ -31,10 +31,13 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
  // Typed-but-unsaved form must never be silently overwritten by Edit /
  // Cancel / a 404 row's Redirect button.
  async function guardForm(next:()=>void){
+  if(confirmRef.current)return;confirmRef.current=true;
+  try{
   if(formDirty&&!await confirm({title:'Discard the redirect you are typing?',danger:true,
    description:'The old/new address in the form above has not been saved yet.',
    confirmLabel:'Discard it',cancelLabel:'Keep typing'}))return;
   next();
+  }finally{confirmRef.current=false}
  }
  const norm=(s:string)=>s.trim().toLowerCase().replace(/\/$/,'');
  const formProblem=(()=>{
@@ -49,30 +52,45 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
  const total=redirectTotal??rows.length;
  const shown=rows.slice((page-1)*per,page*per);
  const fileRef=useRef<HTMLInputElement>(null);
+ const busyRef=useRef(false);const confirmRef=useRef(false);const refreshSeq=useRef(0);
+ const formRef=useRef({fromPath,toPath,statusCode,editing});
+ formRef.current={fromPath,toPath,statusCode,editing};
  async function refresh(){
+  const seq=++refreshSeq.current;
   try{const r=await fetch(`/api/dashboard/${slug}/redirects`);
    const d=await r.json().catch(()=>({}));
-   if(r.ok)setRows(d.data.redirects);
-   else setResult({zone:'form',err:true,text:humanError({status:r.status,server:d.error,action:'Refresh',dataSafe:'Your saved redirects are unchanged.'})});
-  }catch{setResult({zone:'form',err:true,text:NETWORK_ERROR('Refresh')})}
+   if(seq!==refreshSeq.current)return; // a newer refresh already landed
+   if(r.ok&&d.ok!==false&&Array.isArray(d.data?.redirects))setRows(d.data.redirects);
+   else setResult({zone:'form',err:true,text:humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Refresh',dataSafe:'Your saved redirects are unchanged.'})});
+  }catch{if(seq===refreshSeq.current)setResult({zone:'form',err:true,text:NETWORK_ERROR('Refresh')})}
   router.refresh();
  }
  async function save(){
-  if(busy)return;
+  if(busyRef.current)return;busyRef.current=true;
+  const sent={fromPath,toPath,statusCode,editing};
   setBusy(true);setResult(null);
   try{
-   const r=await fetch(editing?`/api/dashboard/${slug}/redirects/${editing}`:`/api/dashboard/${slug}/redirects`,
-    {method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({fromPath,toPath,statusCode})});
+   const r=await fetch(sent.editing?`/api/dashboard/${slug}/redirects/${sent.editing}`:`/api/dashboard/${slug}/redirects`,
+    {method:sent.editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({fromPath:sent.fromPath,toPath:sent.toPath,statusCode:sent.statusCode})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setResult({zone:'form',text:editing?'Redirect updated.':'Redirect added — the old address now forwards.'});
-    setFromPath('');setToPath('');setEditing(null);setStatusCode(301);refresh()}
-   else setResult({zone:'form',err:true,text:humanError({status:r.status,server:d.error,action:'Redirect save',dataSafe:'Your saved redirects are unchanged.'})});
+   if(r.ok&&d.ok!==false){
+    // Typing the next redirect during the save was cleared on success.
+    if(JSON.stringify(formRef.current)!==JSON.stringify(sent))
+     setResult({zone:'form',text:(sent.editing?'Redirect updated.':'Redirect added.')+' Your newer typing is not saved yet.'});
+    else{setResult({zone:'form',text:sent.editing?'Redirect updated.':'Redirect added — the old address now forwards.'});
+     setFromPath('');setToPath('');setEditing(null);setStatusCode(301);}
+    refresh()}
+   else setResult({zone:'form',err:true,text:humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Redirect save',dataSafe:'Your saved redirects are unchanged.'})});
   }catch{setResult({zone:'form',err:true,text:NETWORK_ERROR('Redirect save')})}
-  finally{setBusy(false)}
+  finally{busyRef.current=false;setBusy(false)}
  }
  async function del(row:Redirect){
-  if(busyId)return;
+  if(busyId||confirmRef.current)return;confirmRef.current=true;
+  try{await delInner(row);}finally{confirmRef.current=false}
+ }
+ async function delInner(row:Redirect){
+  const formAtStart=JSON.stringify(formRef.current);
   // Deleting the redirect open in the form used to leave the form editing
   // a deleted id — Save then PATCHed a ghost. Note it, close on success.
   const openHere=editing===row.id;
@@ -80,27 +98,32 @@ export function RedirectsManager({slug,initial,notFound,canEdit,redirectTotal,no
   setBusyId(row.id);setResult(null);
   try{const r=await fetch(`/api/dashboard/${slug}/redirects/${row.id}`,{method:'DELETE'});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){if(openHere){setEditing(null);setFromPath('');setToPath('');setStatusCode(301)}
+   if(r.ok&&d.ok!==false){if(openHere&&JSON.stringify(formRef.current)===formAtStart){setEditing(null);setFromPath('');setToPath('');setStatusCode(301)}
     setResult({zone:'list',text:`Deleted redirect ${row.fromPath}.`});refresh()}
-   else setResult({zone:row.id,err:true,text:humanError({status:r.status,server:d.error,action:'Delete redirect',dataSafe:'The redirect is still saved.'})});
+   else setResult({zone:row.id,err:true,text:humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Delete redirect',dataSafe:'The redirect is still saved.'})});
   }catch{setResult({zone:row.id,err:true,text:NETWORK_ERROR('Delete redirect')})}
   finally{setBusyId('')}
  }
  async function importCsv(file:File){
-  if(busy)return;
+  if(busyRef.current||confirmRef.current)return;confirmRef.current=true;
+  try{
   if(!await confirm({title:`Import redirects from "${file.name}"?`,
    description:'Rows are saved straight away. A row whose old address already exists updates that redirect to the new address in the file.',
    confirmLabel:'Import redirects',cancelLabel:'Cancel'}))return;
+  }finally{confirmRef.current=false}
+  if(busyRef.current)return;busyRef.current=true;
   setBusy(true);setResult(null);setImportErrors([]);
   try{
    const csv=await file.text();
    const r=await fetch(`/api/dashboard/${slug}/redirects`,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({csv})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setResult({zone:'form',text:d.saved?`Imported ${d.saved} redirect${d.saved===1?'':'s'} - they are live now.`:'Nothing was imported - check the skipped rows below.'});setImportErrors(d.errors||[]);refresh()}
-   else setResult({zone:'form',err:true,text:humanError({status:r.status,server:d.error,action:'Import',dataSafe:'Your saved redirects are unchanged.'})});
+   if(r.ok&&d.ok!==false){const n=typeof d.saved==='number'&&Number.isFinite(d.saved)?d.saved:0;
+    setResult({zone:'form',text:n?`Imported ${n} redirect${n===1?'':'s'} - they are live now.`:'Nothing was imported - check the skipped rows below.'});
+    setImportErrors(Array.isArray(d.errors)?d.errors.filter((e:any)=>typeof e==='string'):[]);refresh()}
+   else setResult({zone:'form',err:true,text:humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Import',dataSafe:'Your saved redirects are unchanged.'})});
   }catch{setResult({zone:'form',err:true,text:NETWORK_ERROR('Import')})}
-  finally{setBusy(false)}
+  finally{busyRef.current=false;setBusy(false)}
  }
  const zoneResult=(zone:string)=>result?.zone===zone
   ?<div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:10}}>{result.text}</div>:null;

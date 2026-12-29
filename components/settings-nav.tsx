@@ -6,7 +6,7 @@
 // settings-shell.css lays the links out exactly as before.
 import {useRef,useState} from 'react';
 import Link from 'next/link';
-import {usePathname,useRouter} from 'next/navigation';
+import {usePathname} from 'next/navigation';
 import {matchesSettingsQuery} from '@/lib/settings-search';
 
 type Item={path:string;label:string;keywords:string};
@@ -30,7 +30,7 @@ const GROUPS:{title:string;items:Item[]}[]=[
   {path:'settings/notifications',label:'Notifications',keywords:'email alerts order confirmation sms whatsapp message'},
  ]},
  {title:'System',items:[
-  {path:'settings/integrations',label:'Integrations',keywords:'integration integrations connect connected status email sender smtp otp pixel meta facebook tiktok google analytics gtm mail'},
+  {path:'settings/integrations',label:'Integrations',keywords:'integration integrations connect connected status email sender smtp otp code pixel meta facebook tiktok google analytics gtm mail'},
   {path:'settings/developer',label:'Developer',keywords:'api key webhook developer'},
   {path:'settings/redirects',label:'Redirects',keywords:'redirect url slug 301 old link'},
   {path:'settings/activity',label:'Activity',keywords:'audit log history staff actions security'},
@@ -41,8 +41,9 @@ const GROUPS:{title:string;items:Item[]}[]=[
  ]},
 ];
 export function SettingsNav({slug,dots={}}:{slug:string;dots?:Record<string,TabDot>}){
-  const pathname=usePathname()||'';const router=useRouter();
+  const pathname=usePathname()||'';
   const [q,setQ]=useState('');const searchRef=useRef<HTMLInputElement>(null);
+  const navRef=useRef<HTMLElement>(null);const toggleRef=useRef<HTMLButtonElement>(null);
   const [open,setOpen]=useState(false); // mobile/tablet: tabs collapsed so page content is first, not a 16-tab wall
   const base=`/dashboard/${slug}`;
   const query=q.trim().toLowerCase();
@@ -67,18 +68,29 @@ export function SettingsNav({slug,dots={}}:{slug:string;dots?:Record<string,TabD
      }
     `}</style>
     <h2>Settings</h2>
-    <button type="button" className="set-toggle" aria-expanded={expanded}
-      onClick={()=>setOpen(v=>!v)}>{expanded?'Hide settings tabs':'All settings tabs'} {expanded?'▴':'▾'}
+    {/* Hide must also clear a search: expanded=open||query, so the
+        old toggle flipped `open` while the query kept it expanded —
+        "Hide" visibly did nothing. */}
+    <button ref={toggleRef} type="button" className="set-toggle" aria-expanded={expanded}
+      onClick={()=>{if(expanded){setOpen(false);setQ('');}else setOpen(true);}}>{expanded?'Hide settings tabs':'All settings tabs'} {expanded?'▴':'▾'}
       {!expanded&&Object.values(dots).some(d=>d.tone!=='ok')&&<span aria-label="Some settings need attention"
        style={{width:9,height:9,borderRadius:99,flex:'none',marginLeft:8,background:'#f59e0b'}}/>}</button>
     <input ref={searchRef} className="input set-search" type="search" aria-label="Search settings tabs" placeholder="Search settings — e.g. delivery, bank, phone…"
       value={q} onChange={e=>setQ(e.target.value)}
-      onKeyDown={e=>{if(e.key==='Escape')setQ('');
+      onKeyDown={e=>{
+        if(e.key==='Escape'){setQ('');
+          // Clearing collapses the mobile nav and hides this input,
+          // dropping focus to the page body.
+          if(window.matchMedia('(max-width:1180px)').matches)
+            requestAnimationFrame(()=>toggleRef.current?.focus());}
         if(e.key==='Enter'&&first){e.preventDefault();
-          router.push(`${base}/${first.path}`)}}}/>
+          // Click the real tab link so the unsaved-changes guard runs;
+          // router.push jumped straight past it and discarded edits.
+          navRef.current?.querySelector<HTMLAnchorElement>(
+            `a[href="${base}/${first.path}"]`)?.click();}}}/>
     {query&&first&&<p className="muted" role="status" style={{fontSize:12.5,margin:'2px 6px 8px'}}>
       “{q.trim()}” → <b>{first.label}</b> tab{groups.reduce((n,g)=>n+g.items.length,0)>1?` (${groups.reduce((n,g)=>n+g.items.length,0)} matches below)`:''}. Press Enter to open.</p>}
-    <nav className="set-nav" aria-label="Settings">
+    <nav ref={navRef} className="set-nav" aria-label="Settings">
       {groups.map(g=><div key={g.title} className="set-groupwrap">
         <div className="set-group">{g.title}</div>
         {g.items.map(i=>{

@@ -71,7 +71,14 @@ export function onboardingSlug(name:string,requested?:string){
  else if(RESERVED_SLUGS.has(base)||base.length<3||/^\d+$/.test(base))base=`${base}-store`;
  // One length everywhere (create/check-slug/rename): cap at the rename
  // limit so the wizard never promises an address rename would refuse.
- return base.slice(0,40).replace(/-+$/,'')||'my-store';
+ let out=base.slice(0,40).replace(/-+$/,'')||'my-store';
+ // Post-truncation recheck (batch65 punctuation/derive): slicing a
+ // derived name at 40 could land on numbers-only ('123…a' -> '123…')
+ // or a reserved word, which create then 409'd for a name-derived
+ // slug the seller never typed. Derive a valid suffix instead.
+ if(RESERVED_SLUGS.has(out)||isImpersonatingSlug(out)||/^\d+$/.test(out)||out.length<3)
+  out=`${out.slice(0,34).replace(/-+$/,'')}-store`;
+ return out;
 }
 
 /** Full store theme JSON object for the chosen preset (distinct per preset). */

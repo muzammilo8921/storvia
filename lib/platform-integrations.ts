@@ -7,6 +7,7 @@ import {encryptCredentials,decryptCredentials} from './payment-connections';
 import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
 import {isPrivateIp} from './private-ip';
+import {mutatePlatformSetting} from './platform-setting-cas';
 
 const KEY='integrations:platform';
 export interface PlatformIntegrations{
@@ -34,16 +35,19 @@ const bounded=(v:unknown,max:number)=>String(v||'').trim().slice(0,max);
  *  an empty store id — uploads then had no trackable object URL. */
 const blobTokenShapeOk=(t:string)=>/^vercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9_-]+$/.test(t);
 
+function parseSaved(raw:string|null|undefined):PlatformIntegrations{
+ if(!raw)return{...EMPTY};
+ // Saved-but-undecryptable (key rotation/corrupt) is not "nothing
+ // saved": EMPTY fell through to ENV tokens (resurrecting rotated-
+ // away credentials) and save/clear then wiped the saved groups.
+ const c=decryptCredentials(raw);
+ if(!c)throw new Error('Saved integration config could not be decrypted. Re-save it in Owner Settings.');
+ return{...EMPTY,...Object.fromEntries(Object.keys(EMPTY).map(k=>[k,String((c as any)[k]||'')]))} as PlatformIntegrations;
+}
 async function saved(strict=false):Promise<PlatformIntegrations>{
  try{
   const row=await prisma.platformSetting.findUnique({where:{key:KEY}});
-  if(!row?.value)return{...EMPTY};
-  // Saved-but-undecryptable (key rotation/corrupt) is not "nothing
-  // saved": EMPTY fell through to ENV tokens (resurrecting rotated-
-  // away credentials) and save/clear then wiped the saved groups.
-  const c=decryptCredentials(row.value);
-  if(!c)throw new Error('Saved integration config could not be decrypted. Re-save it in Owner Settings.');
-  return{...EMPTY,...Object.fromEntries(Object.keys(EMPTY).map(k=>[k,String((c as any)[k]||'')]))} as PlatformIntegrations;
+  return parseSaved(row?.value);
  }catch(e){if(strict)throw e;return{...EMPTY}}
 }
 /** Effective config: panel-saved first, env fallback. Server-only. */
@@ -89,11 +93,15 @@ export async function platformIntegrationsStatus(){
    source:s.siteUrl||s.platformDomain?'saved':'env'},
  };
 }
-/** Save one group. Blank secret keeps the saved secret. Owner reauth in API. */
+/** Save one group. Blank secret keeps the saved secret. Owner reauth in API.
+ *  CAS mutation (dec29-next54): read-modify-write upsert lost concurrent
+ *  group actions — clear-blob vs save-site resurrected the cleared Blob
+ *  token (blank-keep prev) or dropped the site save, order depending.
+ *  Strict prev parse inside the CAS: catch-to-EMPTY made saving one
+ *  group wipe the other groups' saved secrets. */
 export async function savePlatformIntegration(group:string,input:any){
- // Strict prev read: catch-to-EMPTY made saving one group wipe the
- // other groups' saved secrets (blank-keep had nothing to keep).
- const prev=await saved(true);const next={...prev};
+ await mutatePlatformSetting(KEY,raw=>{
+ const prev=parseSaved(raw);const next={...prev};
  if(group==='vercel'){
   next.vercelToken=bounded(input?.token,500)||prev.vercelToken;
   next.vercelProjectId=bounded(input?.projectId,100);
@@ -118,21 +126,21 @@ export async function savePlatformIntegration(group:string,input:any){
   next.siteUrl=siteUrl;next.platformDomain=platformDomain;next.cnameTarget=cnameTarget;
   next.subdomainsLive=input?.subdomainsLive?'1':'';
  }else throw new Error('Unknown integration.');
- await prisma.platformSetting.upsert({where:{key:KEY},
-  create:{key:KEY,value:encryptCredentials({...next})},
-  update:{value:encryptCredentials({...next})}});
+ return encryptCredentials({...next});
+ });
  return platformIntegrationsStatus();
 }
 export async function clearPlatformIntegration(group:string){
- // Strict prev read: clearing one group on a failed read wiped all.
- const prev=await saved(true);const next={...prev};
- if(group==='vercel'){next.vercelToken='';next.vercelProjectId='';next.vercelTeamId='';}
- else if(group==='blob')next.blobToken='';
- else if(group==='site'){next.siteUrl='';next.platformDomain='';next.cnameTarget='';next.subdomainsLive='';}
- else throw new Error('Unknown integration.');
- await prisma.platformSetting.upsert({where:{key:KEY},
-  create:{key:KEY,value:encryptCredentials({...next})},
-  update:{value:encryptCredentials({...next})}});
+ // CAS mutation as above; strict prev parse: clearing one group on a
+ // failed/corrupt read wiped all groups.
+ await mutatePlatformSetting(KEY,raw=>{
+  const next={...parseSaved(raw)};
+  if(group==='vercel'){next.vercelToken='';next.vercelProjectId='';next.vercelTeamId='';}
+  else if(group==='blob')next.blobToken='';
+  else if(group==='site'){next.siteUrl='';next.platformDomain='';next.cnameTarget='';next.subdomainsLive='';}
+  else throw new Error('Unknown integration.');
+  return encryptCredentials({...next});
+ });
  return platformIntegrationsStatus();
 }
 export async function testPlatformIntegration(group:string){

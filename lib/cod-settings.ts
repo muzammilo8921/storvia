@@ -3,10 +3,18 @@
 // codMinOrder / codMaxOrder: discounted-subtotal bounds for COD (0 = no bound).
 // codInstructions: shown at checkout, on confirmation and in the order email.
 export type CodSettings={codFee:number;codMinOrder:number;codMaxOrder:number;codInstructions:string};
-const num=(v:unknown,max:number)=>{const n=Number(v);return Number.isFinite(n)?Math.min(max,Math.max(0,n)):0};
+import {parseStrictNumber,badNumericValue} from './validation';
+// Strict (next51): codFee:[] read free COD, codMaxOrder:[] unbounded —
+// arrays passed the boolean/NaN guard (Number([])=0 is finite).
+const num=(v:unknown,max:number)=>{const n=parseStrictNumber(v);return n!==null?Math.min(max,Math.max(0,n)):0};
 export function normalizeCodSettings(o:Record<string,any>|null|undefined):CodSettings{
  const s=o&&typeof o==='object'?o:{};
- return{codFee:Math.round(num(s.codFee,1_000_000)*100)/100,codMinOrder:num(s.codMinOrder,100_000_000),
+ // Present-but-non-numeric fee/bounds read as 0 = free COD, no min, no
+ // max. Block COD (unreachable minimum) until the seller re-saves.
+ const bad=badNumericValue;
+ const corrupt=bad(s.codFee)||bad(s.codMinOrder)||bad(s.codMaxOrder);
+ return{codFee:Math.round(num(s.codFee,1_000_000)*100)/100,
+  codMinOrder:corrupt?100_000_000:num(s.codMinOrder,100_000_000),
   codMaxOrder:num(s.codMaxOrder,100_000_000),
   codInstructions:typeof s.codInstructions==='string'?s.codInstructions.slice(0,1000):''};
 }

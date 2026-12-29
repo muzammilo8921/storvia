@@ -42,13 +42,15 @@ export function safeLink(url: string): string {
   return isPublicHttpUrl(u,{httpsOnly:true}) ? u.slice(0, 500) : '';
 }
 export function normalizeMeta(input: Partial<AnnouncementMeta> | any): AnnouncementMeta {
-  const iso = (v: any) => { const d = v ? new Date(v) : null; return d && !isNaN(d.getTime()) ? d.toISOString() : ''; };
+  // String dates only: new Date(true|[]) is the epoch, which made a
+  // scheduled announcement live instantly (and pinned:"false" pin).
+  const iso = (v: any) => { const d = typeof v === 'string' && v ? new Date(v) : null; return d && !isNaN(d.getTime()) ? d.toISOString() : ''; };
   return {
     level: LEVELS.includes(input?.level) ? input.level : 'info',
     audience: AUDIENCES.includes(input?.audience) ? input.audience : 'all',
     linkUrl: safeLink(input?.linkUrl || ''),
     linkLabel: String(input?.linkLabel || '').trim().slice(0, 60),
-    pinned: !!input?.pinned,
+    pinned: input?.pinned === true || input?.pinned === 'true' || input?.pinned === 1,
     startsAt: iso(input?.startsAt),
     expiresAt: iso(input?.expiresAt),
   };
@@ -58,11 +60,32 @@ export function serializeBody(body: string, meta: AnnouncementMeta): string {
 }
 export function parseAnnouncement(row: { id: string; title: string; body: string; active: boolean; createdAt: Date | string }): AnnouncementView {
   let meta = { ...defaultMeta }; let body = row.body || '';
+  let corruptMeta = false;
   if (body.startsWith(MARKER)) {
     const end = body.indexOf(']]');
     if (end > 0) {
-      try { meta = normalizeMeta(JSON.parse(body.slice(MARKER.length, end))); } catch { /* keep defaults */ }
+      // Corrupt meta must not read as defaults (next45): audience
+      // 'all' leaked owner/seller-only announcements to everyone and
+      // empty expiry resurrected expired ones. Fail closed: owner
+      // audience + already expired, so isLive() is false for every
+      // viewer; the owner list still shows the row for repair.
+      // Legacy rows with NO marker keep the safe defaults above.
+      try {
+        const parsed = JSON.parse(body.slice(MARKER.length, end));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('meta');
+        meta = normalizeMeta(parsed);
+        // Present-but-invalid audience/schedule fields are the same
+        // leak in miniature: normalizeMeta widened unknown audience
+        // to 'all' and dropped unparseable expiry to '' (never).
+        if (parsed.audience !== undefined && !AUDIENCES.includes(parsed.audience)) corruptMeta = true;
+        if (parsed.expiresAt && (typeof parsed.expiresAt !== 'string' || isNaN(new Date(parsed.expiresAt).getTime()))) corruptMeta = true;
+        if (parsed.startsAt && (typeof parsed.startsAt !== 'string' || isNaN(new Date(parsed.startsAt).getTime()))) corruptMeta = true;
+      } catch { corruptMeta = true; }
+      if (corruptMeta) meta = { ...defaultMeta, audience: 'owner', expiresAt: new Date(0).toISOString() };
       body = body.slice(end + 2).replace(/^\n/, '');
+    } else {
+      // Marker with no terminator: meta is unreadable, same fail-closed.
+      meta = { ...defaultMeta, audience: 'owner', expiresAt: new Date(0).toISOString() };
     }
   }
   return {

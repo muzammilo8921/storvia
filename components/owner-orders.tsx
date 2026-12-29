@@ -10,6 +10,7 @@ const DOT:Record<string,string>={pending:'#f59e0b',confirmed:'#6d28d9',shipped:'
 export function OwnerOrderStatus({id,status,number}:{id:string;status:string;number?:string}){
  const router=useRouter();const confirm=useConfirm();
  const [busy,setBusy]=useState(false);
+ const busyRef=useRef(false); // state-only busy let a same-tick double change send two PATCHes
  const [val,setVal]=useState(status);
  // Last server-confirmed status: a failed change reverts here, not to the
  // (possibly stale) prop captured before an earlier successful change.
@@ -29,7 +30,8 @@ export function OwnerOrderStatus({id,status,number}:{id:string;status:string;num
    <CustomSelect className={styles.select} aria-label="Order status" disabled={busy} value={val}
     onChange={async e=>{
      const next=e.target.value;
-     if(busy||next===confirmed)return;
+     if(busyRef.current||next===confirmed)return;
+     busyRef.current=true;
      // Show the picked value + lock the select while the glass confirm is
      // open; declining restores `confirmed` (a different value, so React
      // re-renders and the controlled select visibly resets).
@@ -38,17 +40,19 @@ export function OwnerOrderStatus({id,status,number}:{id:string;status:string;num
       const ok=await confirm({title:`Cancel order${number?` ${number}`:''}?`,danger:true,
        description:'The customer will see this order as cancelled. You can change the status back afterwards.',
        confirmLabel:'Cancel order',cancelLabel:'Keep order'});
-      if(!ok){setVal(confirmed);setBusy(false);return}
+      if(!ok){setVal(confirmed);setBusy(false);busyRef.current=false;return}
      }
      try{
       const r=await fetch('/api/owner/orders',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,status:next})});
       const d=await r.json().catch(()=>({}));
-      if(!r.ok)throw new Error(humanError({status:r.status,action:'Status change',permissionFrom:'an owner account',dataSafe:'The order status was not changed.'}));
-      setConfirmed(next);flash('ok',`Saved · ${plain(next)}`);router.refresh();
+      if(!r.ok||d?.ok===false)throw new Error(humanError({status:r.status,server:d?.error,action:'Status change',permissionFrom:'an owner account',dataSafe:'The order status was not changed.'}));
+      // The select itself now reads the new status — a "Saved ·
+      // Confirmed" hint under it said the same fact twice.
+      setConfirmed(next);setNote(null);router.refresh();
      }catch(err){
       setVal(confirmed);
       flash('err',err instanceof Error&&err.message.includes("didn't go through")?err.message:NETWORK_ERROR('Status change'));
-     }finally{setBusy(false)}
+     }finally{setBusy(false);busyRef.current=false}
     }}>{ORDER_STATUSES.map(s=><option key={s} value={s}>{plain(s)}</option>)}
     {/* Current state outside the pickable list (e.g. refunded) must
         still show — else the select silently reads Pending. */}

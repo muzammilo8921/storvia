@@ -9,6 +9,7 @@
 // Option axes/swatches/media live in lib/product-options.ts; the API derives
 // Variant.optionValues from the title + Product.options on save.
 import { isPurchasable } from './product-options';
+import { parseStrictNumber, isOffValue, isOnValue } from './validation';
 
 export type VariantInput = {
   title: string; price: number; stock: number; sku: string; barcode: string; weightKg: number;
@@ -76,14 +77,20 @@ export function parseVariants(
     const key = title.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
+    // Strict numerics (next51): price "0x10"=16, stock "5abc"=5,
+    // weight "1e2"=100 manufactured values the seller never typed.
+    const priceN = b === undefined || b === '' ? null : parseStrictNumber(b);
+    const stockN = c === undefined || c === '' ? null : parseStrictNumber(c);
+    const weightN = parseStrictNumber(e);
+    const compareN = f ? parseStrictNumber(f) : null;
     out.push({
       title,
-      price: b === undefined || b === '' ? clampPrice(fallbackPrice, 0) : clampPrice(Number(b), fallbackPrice),
-      stock: c === undefined || c === '' ? clampStock(fallbackStock) : clampStock(parseInt(c, 10)),
+      price: priceN === null ? clampPrice(fallbackPrice, 0) : clampPrice(priceN, fallbackPrice),
+      stock: c === undefined || c === '' ? clampStock(fallbackStock) : clampStock(stockN ?? NaN),
       sku: (d || '').slice(0, 100),
       barcode: normalizeBarcode(i || ''),
-      weightKg: Number.isFinite(Number(e)) ? Math.min(1000, Math.max(0, Number(e) || 0)) : 0,
-      compareAt: f && Number.isFinite(Number(f)) && Number(f) > 0 ? clampPrice(Number(f), 0) : null,
+      weightKg: weightN !== null ? Math.min(1000, Math.max(0, weightN)) : 0,
+      compareAt: compareN !== null && compareN > 0 ? clampPrice(compareN, 0) : null,
       image: (g || '').slice(0, 1000),
       trackStock: !flags.has('notrack'),
       backorder: flags.has('backorder-notify') ? 'allow_notify' : flags.has('backorder') ? 'allow' : 'deny',
@@ -98,21 +105,25 @@ export function parseVariants(
 
 /** Serialize variants back into the dashboard textarea format. A lone
  *  "Default" variant serializes to '' so simple products stay simple. */
+const isOffFlag = isOffValue; // " FALSE "/"off" inactive variant stays inactive
 export function variantFlags(v: VariantLike): string {
   const flags: string[] = [];
-  if (v.trackStock === false) flags.push('notrack');
+  // Wrong-type off flags ("false"/0 from imports/DTOs) were dropped
+  // here, so a dashboard save resurrected inactive variants and
+  // re-enabled shipping/tracking the seller had turned off.
+  if (isOffFlag(v.trackStock)) flags.push('notrack');
   if (v.backorder === 'allow') flags.push('backorder');
   if (v.backorder === 'allow_notify') flags.push('backorder-notify');
-  if (v.isDefault) flags.push('default');
-  if (v.active === false) flags.push('inactive');
-  if (v.requiresShipping === false) flags.push('noship');
+  if (isOnValue(v.isDefault)) flags.push('default');
+  if (isOffFlag(v.active)) flags.push('inactive');
+  if (isOffFlag(v.requiresShipping)) flags.push('noship');
   return flags.join(',');
 }
 export function formatVariants(variants: VariantLike[] | undefined | null): string {
   if (!variants?.length) return '';
   if (variants.length === 1 && variants[0].title === 'Default' && !variants[0].barcode
     && !variantFlags(variants[0]) && !variants[0].weightKg && !variants[0].image) return '';
-  const shown = variants.filter((v) => !(v.title === 'Default' && v.active === false));
+  const shown = variants.filter((v) => !(v.title === 'Default' && isOffFlag(v.active)));
   return [...shown].sort((a, b) => (a.position || 0) - (b.position || 0)).map((v) => {
     const base = `${v.title} | ${v.price} | ${v.stock} | ${v.sku || ''}`;
     const extra = [v.weightKg || '', v.compareAt || '', v.image || '', variantFlags(v), v.barcode || ''];
@@ -123,9 +134,9 @@ export function formatVariants(variants: VariantLike[] | undefined | null): stri
 
 /** True when the product has real, customer-facing choices. */
 export const hasRealVariants = (variants: VariantLike[] | undefined | null): boolean =>
-  !!variants && variants.filter((v) => v.active !== false).length > 1;
+  !!variants && variants.filter((v) => !isOffFlag(v.active)).length > 1;
 export const activeVariants = <T extends VariantLike>(variants: T[] | undefined | null): T[] =>
-  (variants || []).filter((v) => v.active !== false)
+  (variants || []).filter((v) => !isOffFlag(v.active))
     .sort((a, b) => (a.position || 0) - (b.position || 0));
 
 export function variantPriceRange(
@@ -139,7 +150,7 @@ export function variantPriceRange(
 }
 
 export const totalVariantStock = (variants: VariantLike[] | undefined | null): number =>
-  (variants || []).filter((v) => v.active !== false && v.trackStock !== false)
+  (variants || []).filter((v) => !isOffFlag(v.active) && !isOffFlag(v.trackStock))
     .reduce((sum, v) => sum + Math.max(0, v.stock || 0), 0);
 
 /** First in-stock variant, else the first variant (so the picker still

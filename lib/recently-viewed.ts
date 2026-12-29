@@ -56,7 +56,7 @@ export function pushRecent(list: RecentEntry[], product: any, now = Date.now()):
   const bc=product.kind==='bundle'&&product.bundleAvailable!==undefined
     ?(product.bundleAvailable===null?99:Number(product.bundleAvailable)||0):undefined;
   const buyable=vs.filter((v:any)=>virtual||(bc!==undefined?bc>0:v.trackStock===false
-    ||String(v.backorder||'').startsWith('allow')||v.stock>0));
+    ||(v.backorder==='allow'||v.backorder==='allow_notify')||v.stock>0));
   const snap=buyable.length?Math.min(...buyable.map((v:any)=>v.price))
     :vs.length?Math.min(...vs.map((v:any)=>v.price)):Number(product.price)||0;
   const entry: RecentEntry = {

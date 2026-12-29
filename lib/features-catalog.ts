@@ -465,5 +465,5 @@ export const OWNER_FEATURE_TOTAL = FEATURES.filter(f => f.audience === 'owner').
  *  from the owner portal they open the stores list (pick a store first). */
 export function featureHref(f: Feature, slug?: string): string {
   if (f.audience === 'owner') return f.route;
-  return slug ? `/dashboard/${slug}/${f.route}` : '/owner/stores';
+  return slug ? `/dashboard/${encodeURIComponent(slug)}/${f.route}` : '/owner/stores';
 }

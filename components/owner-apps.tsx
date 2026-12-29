@@ -1,7 +1,7 @@
 'use client';
 import CustomSelect from './custom-select';
 import {humanError} from '@/lib/human-status';
-import {useState} from 'react';import {useRouter} from 'next/navigation';
+import {useRef,useState} from 'react';import {useRouter} from 'next/navigation';
 import {AppIcon} from './app-icon';
 import {useConfirm} from './modal-drawer';
 import {useUnsavedGuard} from './use-unsaved-guard';import {SaveStatus} from './save-status';
@@ -9,19 +9,29 @@ import styles from './owner-apps.module.css';
 type App={key:string;name:string;desc:string;icon:string;category:string;enabled:boolean;featured:boolean;installs:number;adoption:number};
 type Store={id:string;name:string;slug:string;plan:string;status:string;ownerEmail:string;apps:string[]};
 async function post(body:any){const r=await fetch('/api/owner/apps',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(humanError({status:r.status,server:d.error,action:'App update',dataSafe:'Nothing was changed.'}));return d}
+ const d=await r.json().catch(()=>({}));if(!r.ok||d?.ok===false)throw new Error(humanError({status:r.status,server:d.error,action:'App update',dataSafe:'Nothing was changed.'}));return d}
 export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
  const router=useRouter();const confirmDialog=useConfirm();const [busy,setBusy]=useState('');const [q,setQ]=useState('');
+ // First-tap lock incl. confirms (busy state was stale same-tick).
+ const acting=useRef(false);
  const [result,setResult]=useState<{zone:string;msg:string;err?:boolean}|null>(null);
  const [edit,setEdit]=useState<Record<string,{name:string;desc:string;category:string}>>({});
  const [cq,setCq]=useState('');const [cf,setCf]=useState<'all'|'enabled'|'disabled'|'featured'>('all');const [sort,setSort]=useState<'installs'|'name'|'adoption'>('installs');
  // One result, where tapped: the old top banner + toast said the same
  // words twice, far from the card/table row that was tapped.
- async function run(id:string,body:any,ok:string,zone=id){setBusy(id);setResult(null);
-  try{const d=await post(body);const done=d.removedFrom?`${ok} Removed from ${d.removedFrom} store(s).`:d.changed!==undefined?`${ok} ${d.changed} store(s) changed.`:ok;
-   setResult({zone,msg:done});router.refresh()}
-  catch(e:any){setResult({zone,msg:e?.message||'That did not work. Please try again.',err:true})}finally{setBusy('')}}
+ async function run(id:string,body:any,ok:string,zone=id,held=false){
+  if(!held){if(acting.current)return false;acting.current=true;}
+  setBusy(id);setResult(null);
+  try{const d=await post(body);const done=typeof d.removedFrom==='number'?`${ok} Removed from ${d.removedFrom} store(s).`:typeof d.changed==='number'?`${ok} ${d.changed} store(s) changed.`:ok;
+   setResult({zone,msg:done});router.refresh();return true}
+  catch(e:any){setResult({zone,msg:e?.message||'That did not work. Please try again.',err:true});return false}
+  finally{setBusy('');if(!held)acting.current=false}}
+ const confirmRun=async(opts:any,id:string,body:any,ok:string,zone=id)=>{
+  if(acting.current)return;acting.current=true;
+  try{if(await confirmDialog(opts))await run(id,body,ok,zone,true);}
+  finally{acting.current=false}};
  const editDirty=catalog.some(a=>{const e=edit[a.key];return e&&(e.name!==a.name||e.desc!==a.desc||e.category!==a.category)});
+ const editRef=useRef(edit);editRef.current=edit;
  useUnsavedGuard(editDirty,'app catalog edits');
  const shownCatalog=catalog.filter(a=>(cf==='all'||(cf==='featured'?a.featured:cf==='enabled'?a.enabled:!a.enabled))
   &&(!cq||`${a.name} ${a.key} ${a.category} ${a.desc}`.toLowerCase().includes(cq.toLowerCase())))
@@ -31,10 +41,10 @@ export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
   <h2 style={{marginTop:28}}>App catalog</h2>
   <p className="muted">Disabling an app uninstalls it from every store and blocks re-install until you enable it again. Renames show in store dashboards instantly, and featured apps appear first in every store's app list.</p>
   <div className={styles.toolbar}>
-   <input className={`input ${styles.search}`} placeholder="Search apps, category…" aria-label="Search app catalog" value={cq} onChange={e=>setCq(e.target.value)}/>
+   <input className={`input ${styles.search}`} placeholder="Search apps, category…" aria-label="Search app catalog" value={cq} onChange={e=>{setCq(e.target.value);setResult(null);}}/>
    <div className={styles.chips} role="group" aria-label="Filter apps">
     {(['all','enabled','disabled','featured'] as const).map(f=><button key={f} type="button" aria-pressed={cf===f}
-     className={`${styles.chip} ${cf===f?styles.chipOn:''}`} onClick={()=>setCf(f)}>{f[0].toUpperCase()+f.slice(1)}</button>)}
+     className={`${styles.chip} ${cf===f?styles.chipOn:''}`} onClick={()=>{setCf(f);setResult(null);}}>{f[0].toUpperCase()+f.slice(1)}</button>)}
    </div>
    <CustomSelect className={styles.sort} aria-label="Sort apps" value={sort} onChange={e=>setSort(e.target.value as typeof sort)}>
     <option value="installs">Most installs</option><option value="adoption">Highest adoption</option><option value="name">Name A–Z</option>
@@ -54,25 +64,24 @@ export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
     {result&&result.zone===a.key&&<div className={result.err?'error':'success'} role={result.err?'alert':'status'} style={{marginTop:12}}>{result.msg}</div>}
     <div className="row" style={{marginTop:14,flexWrap:'wrap',gap:8}}>
      <button className={a.enabled?'btn danger small':'btn small'} disabled={!!busy}
-      onClick={async()=>{if(busy)return;
-       if(a.enabled&&!await confirmDialog({title:`Disable ${a.name} everywhere?`,danger:true,confirmLabel:'Disable everywhere',cancelLabel:'Keep enabled',
-        description:`It will be uninstalled from ${a.installs} store(s) and blocked from re-install until you enable it again.`}))return;
-       run(a.key,{action:'toggle',key:a.key,enabled:!a.enabled},a.enabled?`${a.name} disabled.`:`${a.name} enabled.`)}}>
+      onClick={()=>a.enabled
+       ?confirmRun({title:`Disable ${a.name} everywhere?`,danger:true,confirmLabel:'Disable everywhere',cancelLabel:'Keep enabled',
+        description:`It will be uninstalled from ${a.installs} store(s) and blocked from re-install until you enable it again.`},
+        a.key,{action:'toggle',key:a.key,enabled:false},`${a.name} disabled.`)
+       :run(a.key,{action:'toggle',key:a.key,enabled:true},`${a.name} enabled.`)}>
       {busy===a.key?'Working…':a.enabled?'Disable everywhere':'Enable'}</button>
      <button className="btn secondary small" disabled={!!busy}
       onClick={()=>run(a.key+'f',{action:'meta',key:a.key,featured:!a.featured},a.featured?'Unfeatured.':'Featured.',a.key)}>
       {a.featured?'Unfeature':'Feature'}</button>
      <button className="btn secondary small" disabled={!!busy||!a.enabled}
-      onClick={async()=>{if(busy)return;
-       if(!await confirmDialog({title:`Install ${a.name} on all stores?`,confirmLabel:'Install on all',cancelLabel:'Cancel',
-        description:`${a.name} will be installed on all ${stores.length} store(s) right away. Stores that already have it are unchanged.`}))return;
-       run(a.key+'b',{action:'bulk',key:a.key,install:true},`${a.name} installed.`,a.key)}}>
+      onClick={()=>confirmRun({title:`Install ${a.name} on all stores?`,confirmLabel:'Install on all',cancelLabel:'Cancel',
+        description:`${a.name} will be installed on all ${stores.length} store(s) right away. Stores that already have it are unchanged.`},
+        a.key+'b',{action:'bulk',key:a.key,install:true},`${a.name} installed.`,a.key)}>
       Install on all</button>
      <button className="btn secondary small" disabled={!!busy}
-      onClick={async()=>{if(busy)return;
-       if(!await confirmDialog({title:`Remove ${a.name} from all stores?`,danger:true,confirmLabel:'Remove from all',cancelLabel:'Keep installed',
-        description:`${a.name} will be uninstalled from the ${a.installs} store(s) that have it. The app stays enabled, so stores can install it again.`}))return;
-       run(a.key+'u',{action:'bulk',key:a.key,install:false},`${a.name} removed.`,a.key)}}>
+      onClick={()=>confirmRun({title:`Remove ${a.name} from all stores?`,danger:true,confirmLabel:'Remove from all',cancelLabel:'Keep installed',
+        description:`${a.name} will be uninstalled from the ${a.installs} store(s) that have it. The app stays enabled, so stores can install it again.`},
+        a.key+'u',{action:'bulk',key:a.key,install:false},`${a.name} removed.`,a.key)}>
       Remove from all</button>
     </div>
     <details style={{marginTop:12}}><summary className={styles.editSummary}>Edit name / description</summary>
@@ -89,14 +98,17 @@ export function OwnerAppsPanel({catalog,stores}:{catalog:App[];stores:Store[]}){
       <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'center'}}>
       <button className="btn small" style={{minHeight:44}}
        disabled={!!busy||!e.name.trim()||!e.category.trim()||(e.name===a.name&&e.desc===a.desc&&e.category===a.category)}
-       onClick={()=>run(a.key+'m',{action:'meta',key:a.key,...e},`${a.name} updated.`,a.key)}>{busy===a.key+'m'?'Saving…':'Save changes'}</button>
+       onClick={async()=>{const sent=JSON.stringify(e);
+        if(await run(a.key+'m',{action:'meta',key:a.key,...e},`${a.name} updated.`,a.key)
+         &&JSON.stringify(editRef.current[a.key]||e)!==sent)
+         setResult({zone:a.key,msg:`${a.name} updated — your newer edits are not saved yet.`});}}>{busy===a.key+'m'?'Saving…':'Save changes'}</button>
       {(e.name!==a.name||e.desc!==a.desc||e.category!==a.category)&&<SaveStatus dirty/>}</div>
      </div></details>
    </div>})}
   </div>}
   <h2 style={{marginTop:32}}>Apps per store</h2>
   <div className="row" style={{gap:10,flexWrap:'wrap',alignItems:'center'}}>
-   <input className="input" type="search" aria-label="Search stores by name, store link or owner email" placeholder="Search store, link or owner email…" value={q} onChange={e=>setQ(e.target.value)} style={{maxWidth:420,flex:'1 1 240px'}}/>
+   <input className="input" type="search" aria-label="Search stores by name, store link or owner email" placeholder="Search store, link or owner email…" value={q} onChange={e=>{setQ(e.target.value);setResult(null);}} style={{maxWidth:420,flex:'1 1 240px'}}/>
    <span className="muted" role="status">{shown.length} of {stores.length} stores</span></div>
   {/* Per-store results render in that store's row (below), not a banner
       above a long table far from the On/Off tapped. */}

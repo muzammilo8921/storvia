@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {adjustStock,InvError} from '@/lib/inventory-service';
@@ -8,8 +9,8 @@ export const dynamic='force-dynamic';
 const db=prisma as any;
 const Body=z.object({action:z.enum(['ship','receive','cancel']),
  items:z.array(z.object({itemId:z.string().min(1).max(100),
-  qty:z.coerce.number().int().min(0).max(1_000_000).optional(),
-  rejectedQty:z.coerce.number().int().min(0).max(1_000_000).optional()})).max(100).optional()});
+  qty:strictNumber(z.number().int().min(0).max(1_000_000).optional()),
+  rejectedQty:strictNumber(z.number().int().min(0).max(1_000_000).optional())})).max(100).optional()});
 // ship: draft -> in_transit (origin stock out, incoming at destination)
 // receive: accept qty per line (default all remaining); rejectedQty goes to
 //   unavailable (damaged) at destination; partial receipt stays open.

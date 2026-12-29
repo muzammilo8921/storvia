@@ -127,13 +127,13 @@ const MOCKS:Record<string,Mock>={
 /** Decorative sample storefront. aria-hidden: the card/modal labels carry
     the accessible name; nothing inside is interactive or a live store. */
 function ThemeMock({themeKey,full}:{themeKey:string;full?:boolean}){
- const m=MOCKS[themeKey];
+ const m=MOCKS[themeKey.trim().toLowerCase()];
  if(!m)return null;
- return <div className={`sv-mock m-${themeKey}${full?' full':' thumb'}`} aria-hidden="true">
+ return <div className={`sv-mock m-${themeKey.trim().toLowerCase()}${full?' full':' thumb'}`} aria-hidden="true">
   <div className="m-announce">{m.banner}</div>
   <div className="m-head">
    <span className="m-logo">{m.store}</span>
-   {themeKey==='market'&&<span className="m-search">Search products…</span>}
+   {themeKey.trim().toLowerCase()==='market'&&<span className="m-search">Search products…</span>}
    <span className="m-nav">{m.nav.map(n=><span key={n}>{n}</span>)}</span>
    <span className="m-icons"><i>⌕</i><i>♡</i><i>🛒</i></span>
   </div>
@@ -169,9 +169,47 @@ function ThemeMock({themeKey,full}:{themeKey:string;full?:boolean}){
  </div>;
 }
 
-export function ThemeStore({themes,categories,user:initialUser}:
+export function ThemeStore({themes:themesRaw,categories:categoriesRaw,user:initialUser}:
  {themes:StoreTheme[];categories:readonly string[];user:boolean}){
- const user=useSignedIn(initialUser);
+ const user=useSignedIn(initialUser===true);
+ /* Corrupt catalogue rows crashed the homepage store (null theme,
+    object name/accent) and a duplicate key rendered two cards for
+    one theme; duplicate/blank categories rendered duplicate filter
+    pills. Text-only, first per key/category wins (next53 probe). */
+ const txt=(v:any,fb='')=>typeof v==='string'?v
+  :typeof v==='number'&&Number.isFinite(v)?String(v):fb;
+ /* Memoised: themes/open were new objects every render, so the
+    modal effect re-ran on a Desktop/Mobile tap and stole focus to
+    the close button (next55 probe). Category case must match the
+    pill ("home"/"FASHION" counted 0 under Home/Fashion, and a
+    lowercase "all" pill sat beside All filtering to nothing). */
+ const {themes,categories}=useMemo(()=>{
+  const seenCat=new Set<string>(['all']);
+  const cats=['All',...(Array.isArray(categoriesRaw)?categoriesRaw:[])
+   .map((c:any)=>txt(c).trim())
+   .filter(c=>c&&!seenCat.has(c.toLowerCase())
+    &&!!seenCat.add(c.toLowerCase()))];
+  const canon=(c:string)=>cats.find(x=>x.toLowerCase()===c.toLowerCase())||c;
+  const seenKey=new Set<string>();
+  const list=(Array.isArray(themesRaw)?themesRaw:[])
+   .filter((t:any)=>t&&typeof t==='object'&&txt(t.key).trim()
+    &&!seenKey.has(txt(t.key).trim().toLowerCase())
+    &&!!seenKey.add(txt(t.key).trim().toLowerCase()))
+   .map((t:any)=>{const key=txt(t.key).trim();return{key,
+    name:txt(t.name).trim()||key,desc:txt(t.desc),
+    category:canon(txt(t.category).trim()),style:txt(t.style).trim(),
+    /* Blank/foreign img rendered a broken-image icon (next55). */
+    img:/^(\/(?![/\\])|https:\/\/)/.test(txt(t.img).trim())?txt(t.img).trim():'',
+    accent:/^#[0-9a-fA-F]{3,8}$/.test(txt(t.accent).trim())
+     ?txt(t.accent).trim():'#6d28d9'};});
+  return{themes:list,categories:cats};
+ },[themesRaw,categoriesRaw]);
+ /* Two themes sharing a name gave identical Preview/Use labels —
+    a screen-reader user could not tell which Studio (next55). */
+ const nameCount=new Map<string,number>();
+ themes.forEach(t=>nameCount.set(t.name.toLowerCase(),(nameCount.get(t.name.toLowerCase())||0)+1));
+ const label=(t:StoreTheme)=>nameCount.get(t.name.toLowerCase())!>1
+  ?`${t.name} (${t.category||t.key})`:t.name;
  const [cat,setCat]=useState('All');
  const [openKey,setOpenKey]=useState<string|null>(null);
  const [device,setDevice]=useState<'desktop'|'mobile'>('desktop');
@@ -182,7 +220,11 @@ export function ThemeStore({themes,categories,user:initialUser}:
  const pushedRef=useRef(false);
  const visible=useMemo(()=>themes.filter(t=>cat==='All'||t.category===cat),[themes,cat]);
  const open=themes.find(t=>t.key===openKey)||null;
- const useHref=(t:StoreTheme)=>user?'/dashboard':`/signup?theme=${encodeURIComponent(t.key)}`;
+ /* Signed-in "Use X" went to /dashboard and silently dropped the
+    chosen theme. Onboarding carries ?theme= (new store preselected;
+    existing-store note + Themes link there) — choice survives. */
+ const useHref=(t:StoreTheme)=>user?`/onboarding?theme=${encodeURIComponent(t.key)}`
+  :`/signup?theme=${encodeURIComponent(t.key)}`;
 
  /* dec27-next17: opening pushes one history entry so the phone back
     button/gesture closes the preview instead of leaving Storvia.
@@ -195,7 +237,9 @@ export function ThemeStore({themes,categories,user:initialUser}:
   if(!open)return;
   const list=visible.length?visible:themes;
   const i=list.findIndex(t=>t.key===open.key);
-  const next=list[(i+dir+list.length)%list.length]||themes[0];
+  /* Open theme filtered out (i=-1): Prev landed mid-list. */
+  const next=i<0?(dir===1?list[0]:list[list.length-1])
+   :list[(i+dir+list.length)%list.length]||themes[0];
   if(next)setOpenKey(next.key);
  },[open,visible,themes]);
 
@@ -266,16 +310,19 @@ export function ThemeStore({themes,categories,user:initialUser}:
   <p className="sv-tstore-count" role="status">
    {cat==='All'?`All ${themes.length} themes · included in every plan`:`${visible.length} of ${themes.length} themes`}</p>
 
+  {themes.length===0&&<p role="status">No themes to show right now.</p>}
+  {themes.length>0&&visible.length===0&&<p role="status">No themes in this category yet.</p>}
   <div className="sv-tstore-grid">
    {themes.map(t=>{
     const show=cat==='All'||t.category===cat;
     return <article key={t.key} className="sv-tcard" hidden={!show}>
      <div className="sv-tcard-shot">
       {browserBar}
-      {MOCKS[t.key]?<ThemeMock themeKey={t.key}/>
-       :<img src={t.img} alt="" width={1200} height={800} loading="lazy" decoding="async"/>}
+      {MOCKS[t.key.toLowerCase()]?<ThemeMock themeKey={t.key}/>
+       :t.img?<img src={t.img} alt="" width={1200} height={800} loading="lazy" decoding="async"/>
+       :<div aria-hidden="true" style={{minHeight:180,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:800,background:'#f1f5f9'}}>{t.name}</div>}
       <button type="button" className="sv-tcard-open"
-       aria-label={`Preview the ${t.name} theme (sample preview)`}
+       aria-label={`Preview the ${label(t)} theme (sample preview)`}
        onClick={e=>openPreview(t,e.currentTarget)}>
        <span className="sv-tcard-hover" aria-hidden="true">Preview</span>
       </button>
@@ -287,7 +334,7 @@ export function ThemeStore({themes,categories,user:initialUser}:
       </div>
       <p className="sv-tcard-desc">{t.desc}</p>
       <div className="sv-tcard-actions">
-       <Link className="sv-btn" href={useHref(t)}>{user?`Use ${t.name}`:`Start with ${t.name}`}</Link>
+       <Link className="sv-btn" href={useHref(t)}>{user?`Use ${label(t)}`:`Start with ${label(t)}`}</Link>
       </div>
      </div>
     </article>;})}
@@ -301,7 +348,7 @@ export function ThemeStore({themes,categories,user:initialUser}:
     <div className="sv-tmodal-head">
      <div>
       <h3 id="sv-tmodal-title">{open.name}</h3>
-      <p>{open.style} · {open.category}</p>
+      <p>{[open.style,open.category].filter(Boolean).join(' · ')}</p>
       <p id="sv-tmodal-sample" className="sv-tmodal-sample">
        Sample preview — not a live store.</p>
      </div>
@@ -323,15 +370,16 @@ export function ThemeStore({themes,categories,user:initialUser}:
       {browserBar}
       <div className="sv-tmodal-scroll" ref={scrollRef} tabIndex={0}
        aria-label={`${open.name} sample preview, scrollable. Not a live store.`}>
-       {MOCKS[open.key]?<ThemeMock key={open.key+device} themeKey={open.key} full/>
-        :<img src={open.img} alt="" width={1200} height={800} decoding="async"/>}
+       {MOCKS[open.key.toLowerCase()]?<ThemeMock key={open.key+device} themeKey={open.key} full/>
+        :open.img?<img src={open.img} alt="" width={1200} height={800} decoding="async"/>
+        :<div aria-hidden="true" style={{minHeight:240,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:800,background:'#f1f5f9'}}>{open.name}</div>}
       </div>
      </div>
     </div>
     <div className="sv-tmodal-foot">
      <button type="button" className="sv-btn ghost" onClick={()=>step(-1)}
       aria-label="Previous theme">← Prev</button>
-     <Link className="sv-btn" href={useHref(open)}>{user?`Use ${open.name}`:`Start with ${open.name}`}</Link>
+     <Link className="sv-btn" href={useHref(open)}>{user?`Use ${label(open)}`:`Start with ${label(open)}`}</Link>
      <button type="button" className="sv-btn ghost" onClick={()=>step(1)}
       aria-label="Next theme">Next →</button>
     </div>

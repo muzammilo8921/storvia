@@ -4,7 +4,7 @@ import {PhoneInput} from './country-select';
 // Agent 64 — merchant settings for the WhatsApp Chat app, shown on the
 // dashboard Apps page while installed. Saves via
 // POST /api/dashboard/[slug]/whatsapp (merges into Store.settings).
-import {useState} from 'react';import {useRouter} from 'next/navigation';
+import {useRef,useState} from 'react';import {useRouter} from 'next/navigation';
 import {normalizeWhatsAppNumber,whatsappChatLink,whatsappNumberWarning,type WhatsAppConfig} from '@/lib/whatsapp';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {SaveStatus} from './save-status';
@@ -23,7 +23,9 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  const [hideOnCheckout,setHideOnCheckout]=useState(initial.hideOnCheckout);
  const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [warn,setWarn]=useState('');
  const [snap,setSnap]=useState(()=>JSON.stringify(initial));
+ const busyRef=useRef(false);
  const current={number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout};
+ const currentRef=useRef(current);currentRef.current=current;
  const delayBad=delayText.trim()===''||!Number.isFinite(Number(delayText))
    ||Number(delayText)<0||Number(delayText)>30;
  // A typed-but-invalid delay (90) left delaySeconds untouched, so dirty
@@ -37,16 +39,20 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
  const delayErr=delayBad?'Delay must be 0–30 seconds.':'';
  const testLink=whatsappChatLink(number,message.replaceAll('{store}',storeName).replaceAll('{page}',''));
  async function save(){
-  setBusy(true);setMsg('');setErr('');
+  if(busyRef.current)return;busyRef.current=true;
+  const sent=current;setBusy(true);setMsg('');setErr('');
   try{
    const r=await fetch(`/api/dashboard/${slug}/whatsapp`,{method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({number,label,greeting,message,agentName,position,showLabel,delaySeconds,hideOnCheckout})});
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(sent)});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setSnap(JSON.stringify(current));setWarn(d.warning||'');setMsg(number.trim()?'Live on your store.':'Button off.');router.refresh()}
-   else setErr(humanError({status:r.status,server:d.error,action:'WhatsApp save',dataSafe:'Your saved WhatsApp button is unchanged.'}));
+   if(r.ok&&d.ok!==false){setSnap(JSON.stringify(sent));
+    setWarn(typeof d.warning==='string'?d.warning:'');
+    setMsg(JSON.stringify(currentRef.current)!==JSON.stringify(sent)
+     ?'Saved — your newer edits are not saved yet.'
+     :sent.number.trim()?'Live on your store.':'Button off.');router.refresh()}
+   else setErr(humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'WhatsApp save',dataSafe:'Your saved WhatsApp button is unchanged.'}));
   }catch{setErr(NETWORK_ERROR('WhatsApp save'))}
-  finally{setBusy(false);}
+  finally{busyRef.current=false;setBusy(false);}
  }
  // Compact by default (jan: card too long): collapsed summary, then only
  // number + save; every other control lives under "More options".
@@ -69,10 +75,10 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
     <div><label>Agent name</label>
      <input className="input" maxLength={60} value={agentName} onChange={e=>{setAgentName(e.target.value);setMsg('');setErr('');}} placeholder="Support"/></div>
     <div><label>Position</label>
-     <CustomSelect className="input" value={position} onChange={e=>setPosition(e.target.value as 'right'|'left')}>
+     <CustomSelect className="input" value={position} onChange={e=>{setPosition(e.target.value as 'right'|'left');setMsg('');setErr('');}}>
       <option value="right">Bottom right</option><option value="left">Bottom left</option></CustomSelect></div>
     <div><label>Show label text</label>
-     <CustomSelect className="input" value={showLabel?'yes':'no'} onChange={e=>setShowLabel(e.target.value==='yes')}>
+     <CustomSelect className="input" value={showLabel?'yes':'no'} onChange={e=>{setShowLabel(e.target.value==='yes');setMsg('');setErr('');}}>
       <option value="yes">Icon + text</option><option value="no">Icon only</option></CustomSelect></div>
     <div><label>Delay (seconds)</label>
      <input className="input" type="number" inputMode="numeric" min={0} max={30} value={delayText} style={{minHeight:48}}
@@ -82,7 +88,7 @@ export function WhatsAppSettings({slug,initial,storeName}:{slug:string;initial:W
       onBlur={()=>{if(!delayErr)setDelayText(String(delaySeconds))}}/>
      {delayErr&&<p role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:600,fontSize:13.5}}>{delayErr}</p>}</div>
     <div><label>Hide at checkout</label>
-     <CustomSelect className="input" value={hideOnCheckout?'yes':'no'} onChange={e=>setHideOnCheckout(e.target.value==='yes')}>
+     <CustomSelect className="input" value={hideOnCheckout?'yes':'no'} onChange={e=>{setHideOnCheckout(e.target.value==='yes');setMsg('');setErr('');}}>
       <option value="yes">Yes</option><option value="no">No</option></CustomSelect></div>
    </div>
    <label>Greeting</label>

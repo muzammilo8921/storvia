@@ -26,8 +26,10 @@ export function resolvePaymentMethod(
         : { error: 'Payment method not available.' };
     return { method: available[0] as PaymentMethod };
   }
-  const cod = !!settings.codEnabled;
-  const bank = !!settings.bankTransferEnabled;
+  // True-ish only: codEnabled:"false" must not enable COD (truthy string).
+  const on=(v:unknown)=>v===true||v==='true'||v===1;
+  const cod = on(settings.codEnabled);
+  const bank = on(settings.bankTransferEnabled);
   if (!cod && !bank) return { error: 'Checkout is closed right now.' };
   if (requested === 'cod')
     return cod ? { method: 'cod' } : { error: 'Cash on Delivery is not available at this store.' };

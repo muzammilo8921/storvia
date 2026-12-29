@@ -102,7 +102,8 @@ async function ownerPost(payload: any) {
   try { r = await fetch('/api/owner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); }
   catch { throw new Error(NETWORK_ERROR('That change')); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(humanError({ status: r.status, server: d.error, action: 'That change',
+  if (!r.ok || d.ok === false) throw new Error(humanError({ status: r.status,
+    server: typeof d.error === 'string' ? d.error : undefined, action: 'That change',
     permissionFrom: 'an owner account', dataSafe: 'Nothing was changed.' }));
   return d;
 }
@@ -133,12 +134,17 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
   // Result renders where the tap was: form results above Publish, table
   // actions above the list — not a banner+toast saying the same thing at
   // the form top, off-screen from both.
-  const run = async (fn: () => Promise<any>, ok: string, where: 'form'|'list' = 'form', id = '') => {
+  const busyRef = useRef(false); const confirmRef = useRef(false);
+  const vRef = useRef(v); vRef.current = v;
+  const run = async (fn: () => Promise<any>, ok: string | (() => string), where: 'form'|'list' = 'form', id = '') => {
+    if (busyRef.current) return; busyRef.current = true;
     setBusy(true); setMsg(''); setErr(''); setSlot(where); setRowId(id);
-    try { const d = await fn(); const text = d?.sent !== undefined ? `Emailed to ${d.sent} users.` : ok;
+    try { const d = await fn();
+      const text = typeof d?.sent === 'number' && Number.isFinite(d.sent)
+        ? `Emailed to ${d.sent} users.` : typeof ok === 'function' ? ok() : ok;
       setMsg(text); router.refresh(); }
     catch (e: any) { setErr(e.message || 'That change didn\'t go through. Nothing was changed.'); }
-    finally { setBusy(false); }
+    finally { busyRef.current = false; setBusy(false); }
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,24 +168,36 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
       const first = fe.title ? 'ann-title' : fe.linkUrl ? 'ann-link'
         : fe.linkLabel ? 'ann-link-label' : 'ann-until';
       document.getElementById(first)?.focus(); return; }
+    const sent = v;
     run(async () => {
-      await ownerPost({ action: v.id ? 'announcement.update' : 'announcement.create', id: v.id,
-        name: v.title.trim(), body: v.body, level: v.level, audience: v.audience,
-        linkUrl: v.linkUrl, linkLabel: v.linkLabel, pinned: v.pinned,
-        startsAt: v.startsAt, expiresAt: v.expiresAt });
-      editSnap.current = empty; setV(empty);
-    }, v.id ? 'Announcement updated.' : (v.startsAt && new Date(v.startsAt) > new Date()
-      ? `Scheduled — sellers see it from ${fmt(v.startsAt)}.`
-      : v.audience === 'owner' ? 'Saved as owner-only preview — sellers do not see it.' : 'Announcement published — sellers see it now.'));
+      await ownerPost({ action: sent.id ? 'announcement.update' : 'announcement.create', id: sent.id,
+        name: sent.title.trim(), body: sent.body, level: sent.level, audience: sent.audience,
+        linkUrl: sent.linkUrl, linkLabel: sent.linkLabel, pinned: sent.pinned,
+        startsAt: sent.startsAt, expiresAt: sent.expiresAt });
+      // Typing the next announcement during publish was cleared.
+      if (JSON.stringify(vRef.current) === JSON.stringify(sent)) {
+        editSnap.current = empty; setV(empty); }
+    }, () => {
+      const base = sent.id ? 'Announcement updated.' : (sent.startsAt && new Date(sent.startsAt) > new Date()
+        ? `Scheduled — sellers see it from ${fmt(sent.startsAt)}.`
+        : sent.audience === 'owner' ? 'Saved as owner-only preview — sellers do not see it.' : 'Announcement published — sellers see it now.');
+      return JSON.stringify(vRef.current) === JSON.stringify(empty)
+        ? base : base + ' Your newer typing is not saved yet.';
+    });
   };
   const editSnap = useRef<Draft>(empty);
   const dirty = JSON.stringify(v) !== JSON.stringify(empty) &&
     !(v.id && JSON.stringify(v) === JSON.stringify(editSnap.current));
   useUnsavedGuard(dirty, 'announcement changes');
-  const discardOk = async () => !dirty || confirmDialog({
+  const discardOk = async () => {
+    if (!dirty) return true;
+    if (confirmRef.current) return false; confirmRef.current = true;
+    try { return await confirmDialog({
     title: 'Discard unsaved announcement changes?', danger: true,
     description: 'What you typed in the form above has not been saved.',
-    confirmLabel: 'Discard', cancelLabel: 'Keep editing' });
+    confirmLabel: 'Discard', cancelLabel: 'Keep editing' }); }
+    finally { confirmRef.current = false; }
+  };
   const edit = async (a: AnnouncementView) => {
     if (!(await discardOk())) return;
     const next = { id: a.id, title: a.title, body: a.body, level: a.level,
@@ -295,18 +313,26 @@ export function AnnouncementManager({ items }: { items: AnnouncementView[] }) {
             onClick={() => run(() => ownerPost({ action: 'announcement.toggle', id: a.id }), 'Updated.', 'list', a.id)}>{a.active ? 'Hide' : 'Show'}</button>
           <button className="btn secondary small" disabled={busy} style={{ minHeight: 44 }}
             onClick={async () => {
-              const pw = await promptDialog({
+              if (confirmRef.current || busyRef.current) return; confirmRef.current = true;
+              let pw: string | null;
+              try { pw = await promptDialog({
                 title: 'Email this announcement to all active users?',
                 description: `“${a.title}” will be sent to every active user, whatever audience is set above.${statusOf(a) !== 'live' ? ` It is ${STATUS_WORD[statusOf(a)].toLowerCase()} in the panel right now — email still goes out.` : ''} This cannot be unsent. Enter your owner password to confirm.`,
                 placeholder: 'Owner password', inputType: 'password',
-                confirmLabel: 'Email all users', cancelLabel: 'Not yet' });
+                confirmLabel: 'Email all users', cancelLabel: 'Not yet' }); }
+              finally { confirmRef.current = false; }
               if (!pw) return; // cancelling is silent — nothing failed
               run(() => ownerPost({ action: 'announcement.email', id: a.id, password: pw }), 'Emailed.', 'list', a.id); }}>Email all users</button>
           <button className="btn danger small" disabled={busy} style={{ minHeight: 44 }}
-            onClick={async () => { if (await confirmDialog({
+            onClick={async () => {
+              if (confirmRef.current || busyRef.current) return; confirmRef.current = true;
+              let confirmed = false;
+              try { confirmed = await confirmDialog({
                 title: 'Delete this announcement?', danger: true,
                 description: `“${a.title}” will be removed for everyone. This cannot be undone — Hide keeps it for later.${v.id === a.id ? ' It is open in the editor above — the form closes and unsaved edits are discarded.' : ''}`,
-                confirmLabel: 'Delete', cancelLabel: 'Keep it' }))
+                confirmLabel: 'Delete', cancelLabel: 'Keep it' }); }
+              finally { confirmRef.current = false; }
+              if (confirmed)
               // Deleting the row open in the editor left a stale form whose
               // Save PATCHed a deleted id and only then errored.
               run(async () => { await ownerPost({ action: 'announcement.delete', id: a.id });

@@ -14,6 +14,7 @@
  * Controlled use is also possible: pass open + onOpenChange and hideTrigger.
  */
 import {useLocale} from './language-toggle';
+import {currencyExponent} from '@/lib/markets'; // dec29-next55 JPY/KWD exponent
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {Drawer,useConfirm} from './modal-drawer';
@@ -105,7 +106,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
           if(!l.available){notes.push(l.reason==='members_only'?'Members-only item cart se hata diya — member account se sign in karke khareedein.':`"${old.title||'Ek item'}" cart se hata diya (${l.reason==='out_of_stock'?'stock khatam ho gaya':'ab available nahi hai'}).`);return;}
           if(l.price!==old.price)notes.push(`"${l.title}" ki qeemat badal kar ${fmtRef.current(l.price)} ho gayi hai — kul rakam check kar lein.`);
           if(l.quantity<old.quantity)notes.push(`"${l.title}" ki quantity available stock ke mutabiq ${l.quantity} kar di hai.`);
-          next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,poolUse:cleanPoolUse(l.poolUse),preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined});});
+          next.push({productId:l.productId,variantId:l.variantId||undefined,sellingPlanId:l.sellingPlanId||undefined,planLabel:l.planLabel||undefined,kind:l.kind,memberOnly:!!l.memberOnly,title:l.title,variant:l.variant,price:l.price,image:l.image,quantity:l.quantity,weightKg:l.weightKg||0,requiresShipping:l.requiresShipping!==false,maxQuantity:l.maxQuantity,poolUse:cleanPoolUse(l.poolUse),preorderBalance:l.preorderBalance>0?l.preorderBalance:undefined,preorderReleaseAt:l.preorderReleaseAt||undefined});});
         if(JSON.stringify(next)!==JSON.stringify(cur)){setItems(next);setCart(slug,next);}
         if(notes.length)setNotice(notes.join(' '));
       }).catch(()=>{});
@@ -114,7 +115,7 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
 
   const count=useMemo(()=>items.reduce((a,i)=>a+i.quantity,0),[items]);
   const total=useMemo(()=>items.reduce((a,i)=>a+i.price*i.quantity,0),[items]);
-  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(displayCurrency||'').trim())?`Rs ${Math.round(conv(n)).toLocaleString()}`:`${displayCurrency} ${conv(n).toLocaleString(undefined,{maximumFractionDigits:2})}`;
+  const fmt=(n:number)=>/^(rs|pkr)$/i.test(String(displayCurrency||'').trim())?`Rs ${Math.round(conv(n)).toLocaleString()}`:`${displayCurrency} ${conv(n).toLocaleString(undefined,{maximumFractionDigits:currencyExponent(displayCurrency)})}`;
   const fmtRef=useRef(fmt);fmtRef.current=fmt;
 
   function update(next:CartItem[]){setItems(next);setCart(slug,next);}
@@ -187,8 +188,8 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
         <div className={styles.totalRow}><span>{t('subtotal')}</span><b key={total} className={styles.total}>{fmt(total)}</b></div>
         {items.some(i=>i.preorderBalance)&&<p className={styles.note} role="status">Is kul mein pre-order ki aaj wali rakam shamil hai — baaki {fmt(items.reduce((a,i)=>a+(i.preorderBalance||0)*i.quantity,0))} release par alag dene honge.</p>}
         {items.some(i=>i.requiresShipping!==false)
-          ?<p className={styles.note}>Delivery charges checkout par add honge — kul rakam wahan saaf dikhegi.</p>
-          :<p className={styles.note}>Delivery charges nahi hain — checkout par yehi kul rakam hogi.</p>}
+          ?<p className={styles.note}>Delivery charges hon to checkout par add honge (pickup / muft par nahi) — tax / COD fee samait kul rakam wahan saaf dikhegi.</p>
+          :<p className={styles.note}>Delivery charges nahi lagenge — checkout par tax / COD fee ho to wo add hoga, kul rakam wahan saaf dikhegi.</p>}
         {minOrderAmount>0&&total<minOrderAmount&&<p className={styles.note} role="alert" style={{color:'#b91c1c',fontWeight:700}}>Is store par kam se kam {fmt(minOrderAmount)} ka order hota hai — abhi {fmt(total)} hai, {fmt(minOrderAmount-total)} ki aur cheezein add karein, phir checkout hoga. (Discount se pehle wali rakam ginni jati hai.)</p>}
         <Link className={styles.checkout} href={minOrderAmount>0&&total<minOrderAmount?`/s/${slug}/shop`:`/s/${slug}/checkout`} onClick={()=>setOpen(false)}>{minOrderAmount>0&&total<minOrderAmount?`Aur cheezein add karein — ${fmt(minOrderAmount-total)} baaki hai`:`${t('checkout')} · ${fmt(total)}`}</Link>
         {/* Trust pills at the pay decision (r4-095, compact reuse of r3-095).
@@ -246,8 +247,8 @@ export function CartDrawer({slug,currency='Rs',freeOver,accent,codEnabled,bankTr
             </li>))}
         </ul>)}
       {count>0&&showCartNote&&(
-        <label className={styles.noteField}>Order note (optional — zaroori nahi) — delivery ke liye kuch kehna hai?
-          <textarea rows={2} maxLength={500} placeholder="Masalan: sham ko deliver karein, gate par call kar lein"
+        <label className={styles.noteField}>Order note (optional — zaroori nahi) — {items.some(i=>i.requiresShipping!==false)?'delivery ke liye':'store ke liye'} kuch kehna hai?
+          <textarea rows={2} maxLength={500} placeholder={items.some(i=>i.requiresShipping!==false)?'Masalan: sham ko deliver karein, gate par call kar lein':'Masalan: download isi email par bhejein'}
             value={cartNote} onChange={e=>{setCartNoteState(e.target.value);setCartNote(slug,e.target.value)}}/>
         </label>)}
     </Drawer>

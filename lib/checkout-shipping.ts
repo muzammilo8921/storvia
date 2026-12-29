@@ -22,7 +22,9 @@ export function shippingOptionsFor(args: {
   const home = !configured || market.isDefault;
   if (home) {
     const hasZones = normalizeZones(settings?.shippingZones).some(z => z.active);
-    if (!configured || hasZones || (settings?.pickupLocations?.length ?? 0) > 0) {
+    const zonesCorrupt = settings?.shippingZones !== undefined && !Array.isArray(settings?.shippingZones);
+    if (!configured || hasZones || zonesCorrupt
+      || (Array.isArray(settings?.pickupLocations) && settings.pickupLocations.length > 0)) {
       return quoteOptions(settings, {
         ...opts,
         freeOverOverride: configured && market.freeShippingOverMinor != null

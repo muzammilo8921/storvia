@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
@@ -9,7 +10,7 @@ import {jsonRoute} from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 const Body = z.object({
   kind: z.enum(['refund', 'return']),
-  amount: z.coerce.number(),
+  amount: strictNumber(z.number()),
   reason: z.string().min(1).max(300),
   restock: z.boolean().optional().default(false),
   idempotencyKey: z.string().max(120).optional(),

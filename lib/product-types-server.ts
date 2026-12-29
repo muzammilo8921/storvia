@@ -52,16 +52,32 @@ export async function bundleComponents(storeId: string, bundleProductId: string)
   const out: any[] = [];
   for (const it of items) {
     const prod = await prisma.product.findFirst({where: {id: it.componentProductId, storeId}, include: {variants: true}});
-    if (!prod) continue;
-    const variant = it.componentVariantId
+    const variant = prod && it.componentVariantId
       ? prod.variants.find((v: any) => v.id === it.componentVariantId)
-      : (prod.variants.length === 1 ? prod.variants[0] : null);
+      : prod && prod.variants.length === 1 ? prod.variants[0] : null;
+    // A deleted / draft / archived component, a deleted or inactive
+    // chosen variant, or a corrupt qty must not silently drop out of
+    // the bundle: the bundle kept selling (and decrementing only the
+    // remaining components) after the seller withdrew that item.
+    // Keep the row as tracked stock 0 so availability reads 0 and every
+    // sell-side stock check blocks; restock paths skip `unavailable`
+    // (nothing was taken for it at sale time).
+    const unavailable = !prod || prod.status !== 'active'
+      || (!!it.componentVariantId && (!variant || (variant as any).active === false))
+      || !(Number(it.qty) > 0);
+    if (unavailable) {
+      out.push({...it, title: prod?.title || 'Unavailable item', variantTitle: '',
+        variantId: '', stock: 0, trackStock: true, backorder: 'deny',
+        price: prod?.price || 0, kind: normalizeKind((prod as any)?.kind),
+        memberOnly: !!(prod as any)?.memberOnly, unavailable: true});
+      continue;
+    }
     out.push({...it, title: prod.title, variantTitle: variant && prod.variants.length > 1 ? variant.title : '',
       variantId: variant?.id || '', stock: variant ? variant.stock : prod.stock,
       trackStock: variant ? (variant as any).trackStock !== false : true,
       backorder: variant ? String((variant as any).backorder || 'deny') : 'deny',
       price: variant ? variant.price : prod.price, kind: normalizeKind((prod as any).kind),
-      memberOnly: !!(prod as any).memberOnly});
+      memberOnly: !!(prod as any).memberOnly, unavailable: false});
   }
   return out;
 }
@@ -83,17 +99,22 @@ export async function attachBundleAvailability(storeId: string, rows: any[]) {
     const compIds: string[] = Array.from(new Set<string>(items.map((i: any) => String(i.componentProductId))));
     const prods = compIds.length ? await prisma.product.findMany({
       where: {id: {in: compIds}, storeId},
-      select: {id: true, stock: true, variants: {select: {id: true, stock: true, trackStock: true, backorder: true}}}}) : [];
+      select: {id: true, stock: true, status: true, variants: {select: {id: true, stock: true, trackStock: true, backorder: true, active: true}}}}) : [];
     const byId = new Map(prods.map(p => [p.id, p]));
     for (const b of bundles) {
-      const comps = items.filter((i: any) => i.bundleProductId === b.id).flatMap((i: any) => {
-        const prod: any = byId.get(i.componentProductId); if (!prod) return [];
-        const variant = i.componentVariantId
+      const comps = items.filter((i: any) => i.bundleProductId === b.id).map((i: any) => {
+        const prod: any = byId.get(i.componentProductId);
+        const variant = prod && i.componentVariantId
           ? prod.variants.find((v: any) => v.id === i.componentVariantId)
-          : (prod.variants.length === 1 ? prod.variants[0] : null);
-        return [{qty: i.qty, stock: variant ? variant.stock : prod.stock,
+          : prod && prod.variants.length === 1 ? prod.variants[0] : null;
+        // Same unavailable rule as bundleComponents: a missing/withdrawn
+        // component makes the bundle unavailable, never invisible.
+        if (!prod || prod.status !== 'active' || !(Number(i.qty) > 0)
+          || (i.componentVariantId && (!variant || variant.active === false)))
+          return {qty: Math.max(1, Number(i.qty) || 1), stock: 0, trackStock: true, backorder: 'deny'};
+        return {qty: i.qty, stock: variant ? variant.stock : prod.stock,
           trackStock: variant ? variant.trackStock !== false : true,
-          backorder: variant ? String(variant.backorder || 'deny') : 'deny'}];
+          backorder: variant ? String(variant.backorder || 'deny') : 'deny'};
       });
       b.bundleAvailable = bundleAvailability(comps);
     }
@@ -390,10 +411,10 @@ export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: st
           }
         };
         if (kind === 'bundle') {
-          for (const c of comps) if (c.trackStock && !String(c.backorder).startsWith('allow'))
+          for (const c of comps) if (c.trackStock && !(c.backorder==='allow'||c.backorder==='allow_notify'))
             await dec(c.componentProductId, c.variantId, c.qty * sub.quantity, c.title);
         } else if (kind === 'physical' && !isPreorder(prod) && (!variant || (variant as any).trackStock !== false)
-            && !(variant && String((variant as any).backorder || '').startsWith('allow'))) {
+            && !(variant && ((variant as any).backorder==='allow'||(variant as any).backorder==='allow_notify'))) {
           await dec(prod.id, variant?.id || '', sub.quantity, prod.title);
         }
         const total = round2(sub.unitPrice * sub.quantity);

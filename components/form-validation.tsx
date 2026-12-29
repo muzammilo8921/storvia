@@ -81,8 +81,12 @@ export function useValidatedForm<T extends ZodTypeAny>(
   }, [updateErrors]);
 
   const focusField = useCallback((field: string) => {
-    if (typeof document !== 'undefined')
-      document.querySelector<HTMLElement>(`[name="${field}"]`)?.focus();
+    if (typeof document === 'undefined') return;
+    // Field names come from server error keys too — never splice one
+    // raw into a selector (a quote in the key threw / matched wrongly).
+    const esc = typeof CSS !== 'undefined' && CSS.escape
+      ? CSS.escape(field) : field.replace(/["\\]/g, '\\$&');
+    document.querySelector<HTMLElement>(`[name="${esc}"]`)?.focus();
   }, []);
 
   const setField = useCallback((field: string, value: any) => {
@@ -147,8 +151,21 @@ export function useValidatedForm<T extends ZodTypeAny>(
 
   /** Map an API error body {error, fieldErrors} back onto the fields. */
   const applyServerErrors = useCallback((d: any) => {
-    const fe = (d?.fieldErrors && typeof d.fieldErrors === 'object')
-      ? d.fieldErrors as FieldErrors : null;
+    // dec29-next53: corrupt/legacy error bodies (fieldErrors values as
+    // objects/arrays, error as an object) crashed the whole form on
+    // render. Only plain string messages reach the fields/banner.
+    const rawFe = (d?.fieldErrors && typeof d.fieldErrors === 'object'
+      && !Array.isArray(d.fieldErrors)) ? d.fieldErrors : null;
+    const fe: FieldErrors | null = rawFe
+      ? Object.fromEntries(Object.entries(rawFe)
+          .filter(([, v]) => typeof v === 'string' && v)
+          .map(([k, v]) => [k, v as string]))
+      : null;
+    if (fe && !Object.keys(fe).length) {
+      setFormError(typeof d?.error === 'string' && d.error
+        ? d.error : 'Something went wrong. Try again.');
+      return;
+    }
     if (fe) {
       for (const k of Object.keys(fe))
         if (k !== '_form') serverFieldsRef.current.add(k);
@@ -162,7 +179,7 @@ export function useValidatedForm<T extends ZodTypeAny>(
       setFormError(fe._form || '');
       return;
     }
-    setFormError(d?.error || 'Something went wrong. Try again.');
+    setFormError(typeof d?.error === 'string' && d.error ? d.error : 'Something went wrong. Try again.');
   }, [setTouched, focusField, updateErrors]);
 
   const onSubmit = useCallback(
@@ -175,6 +192,11 @@ export function useValidatedForm<T extends ZodTypeAny>(
         submittingRef.current = true;
         setSubmitting(true);
         try { await handler(data); }
+        catch {
+          // A throwing handler used to vanish silently — no Saved, no
+          // error, seller taps again. Say it near the form instead.
+          setFormError('Something went wrong. Try again.');
+        }
         finally { submittingRef.current = false; setSubmitting(false); }
       }, [validateAll]);
 

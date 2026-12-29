@@ -44,19 +44,24 @@ export function normalizeWhatsAppNumber(raw:unknown):string{
  if(/^(\d)\1+$/.test(sub)||/^(\d{2,4})\1+$/.test(sub))return '';
  return d;
 }
+import {isOffValue,parseStrictNumber} from './validation';
 export function whatsappConfig(settings:any):WhatsAppConfig{
  const s=(settings&&typeof settings==='object')?settings:{};
- const delay=Number(s.whatsappDelaySeconds);
+ const delay=parseStrictNumber(s.whatsappDelaySeconds);
  return{
-  number:s.whatsappOff?'':normalizeWhatsAppNumber(s.whatsapp)||normalizeWhatsAppNumber(s.phone),
+  // whatsappOff present-but-corrupt ("off"/"yes"/{}) read as not-off
+  // and the phone fallback resurrected the button. Only explicit
+  // false-ish means on; absent keeps the legacy number-driven state.
+  number:!(s.whatsappOff===undefined||s.whatsappOff===false||s.whatsappOff==='false'
+    ||s.whatsappOff===0||s.whatsappOff==='0')?'':normalizeWhatsAppNumber(s.whatsapp)||normalizeWhatsAppNumber(s.phone),
   label:str(s.whatsappLabel,40).trim()||defaultWhatsApp.label,
   greeting:str(s.whatsappGreeting,300).trim()||defaultWhatsApp.greeting,
   message:str(s.whatsappMessage,500).trim()||defaultWhatsApp.message,
   agentName:str(s.whatsappAgentName,60).trim()||defaultWhatsApp.agentName,
   position:s.whatsappPosition==='left'?'left':'right',
-  showLabel:s.whatsappShowLabel!==false,
-  delaySeconds:Number.isFinite(delay)?Math.min(30,Math.max(0,Math.round(delay))):0,
-  hideOnCheckout:s.whatsappHideOnCheckout!==false,
+  showLabel:!isOffValue(s.whatsappShowLabel),
+  delaySeconds:delay!==null?Math.min(30,Math.max(0,Math.round(delay))):0,
+  hideOnCheckout:!isOffValue(s.whatsappHideOnCheckout),
  };
 }
 /** Fill {store} / {page} placeholders in the prefilled message. */
@@ -109,7 +114,7 @@ export function whatsappTruth(settings:any,installed:boolean):WhatsAppTruth{
   line:saved?`Number +${saved} saved, but WhatsApp Chat app is off — no button on your store.`
    :'WhatsApp Chat app is off — no button on your store.',
   next:'Next: install WhatsApp Chat in Apps.'};
- if(s.whatsappOff)return{installed,number:'',live:false,
+ if(cfg.number===''&&s.whatsappOff!==undefined&&!isOffValue(s.whatsappOff))return{installed,number:'',live:false,
   label:'Off',tone:'off',line:'App on, button off (number cleared).',
   next:'Next: add a number in Apps to turn it on.'};
  if(!cfg.number)return{installed,number:'',live:false,

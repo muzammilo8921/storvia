@@ -35,7 +35,8 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
   const [priority, setPriority] = useState(''); const [category, setCategory] = useState('');
   const [page, setPage] = useState(1); const [pages, setPages] = useState(1); const [total, setTotal] = useState(0);
   // Any filter change restarts paging, else a stale page can hide all matches.
-  const filter = (set: (v: string) => void) => (v: string) => { set(v); setPage(1); };
+  const filter = (set: (v: string) => void) => (v: string) => { set(v); setPage(1);
+    if (errZone === 'list' || errZone === 'load') setErr(''); };
   const [sel, setSel] = useState<Ticket | null>(null);
   const [msgs, setMsgs] = useState<any[]>([]);
   const [reply, setReply] = useState(''); const [internal, setInternal] = useState(false);
@@ -57,6 +58,13 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     (!!sel && (assigned !== (sel.assignedTo || '') || ownerNote !== (sel.internalNote || ''))),
     'support message');
   const loadSeq = useRef(0);
+  // Same-tick double-tap: `busy` is state, so two taps both saw
+  // busy=false and sent the reply / created the ticket twice.
+  const actLock = useRef(false);
+  const confirmLock = useRef(false);
+  const openSeq = useRef(0);
+  const replyRef = useRef(''); const internalRef = useRef(false);
+  replyRef.current = reply; internalRef.current = internal;
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
@@ -69,7 +77,9 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     if (!r) { setErrZone('load'); setErr(NETWORK_ERROR('Loading tickets')); return; }
     if (!r.ok) { setErrZone('load'); setErr(humanError({status: r.status, server: j.error, action: 'Loading tickets',
       dataSafe: 'Your tickets are unchanged.'})); return; }
-    setRows(j.tickets || []); if (j.stats) setStats(j.stats); setErr('');
+    if (!Array.isArray(j.tickets)) { setErrZone('load');
+      setErr('Loading tickets could not be confirmed — try again.'); return; }
+    setRows(j.tickets); if (j.stats) setStats(j.stats); setErr('');
     if (typeof j.pages === 'number') setPages(j.pages);
     if (typeof j.total === 'number') setTotal(j.total);
     // Page emptied out (tickets resolved/closed elsewhere): fall back to last real page.
@@ -81,6 +91,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
   // restoring the draft that was only just cleared (stale closure).
   const ownerDirty = !!sel && (assigned !== (sel.assignedTo || '') || ownerNote !== (sel.internalNote || ''));
   const open = async (t: Ticket, fresh = false) => {
+    const seq = ++openSeq.current;
     // Reply drafts are kept per ticket, but a typed assignment/owner note
     // was silently reset on switching tickets — ask before discarding.
     if (sel && t.id !== sel.id && ownerDirty && !(await confirmDialog({
@@ -89,7 +100,8 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
       confirmLabel: 'Discard', cancelLabel: 'Keep editing', danger: true }))) return;
     const r = await fetch(`/api/support/${t.id}`).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
-    if (!r || !r.ok) { const m = !r ? NETWORK_ERROR('Opening the ticket')
+    if (seq !== openSeq.current) return; // a newer ticket tap already won
+    if (!r || !r.ok || j.ok === false || !j.ticket) { const m = !r ? NETWORK_ERROR('Opening the ticket')
       : humanError({status: r.status, server: j.error, action: 'Opening the ticket', dataSafe: 'The ticket is unchanged.'});
       setErrZone('list'); setErr(m); return; }
     const draft = fresh ? undefined : drafts[t.id];
@@ -99,28 +111,36 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
   // Error shows once, in the card that was tapped — it used to be a
   // top banner AND a toast with the same words, far from the reply box.
   const act = async (fn: () => Promise<Response>, zone = 'ticket') => {
+    if (actLock.current) return null;
+    actLock.current = true;
     setBusy(true); setErr(''); setErrZone(zone);
     try {
       const r = await fn(); const j = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(humanError({status: r.status, server: j.error, action: 'That change',
+      if (!r.ok || j.ok === false) { setErr(humanError({status: r.status, server: j.error, action: 'That change',
         dataSafe: 'Nothing was sent or changed.'})); return null; }
       return j;
     } catch {
       setErr(NETWORK_ERROR('That change')); return null;
-    } finally { setBusy(false); }
+    } finally { actLock.current = false; setBusy(false); }
   };
   const zoneErr = (zone: string) => err && errZone === zone &&
     <p role="alert" style={{color: '#b91c1c', fontWeight: 650, margin: '10px 0 0'}}>{err}</p>;
   const sendReply = async () => {
     if (!sel || !reply.trim()) return;
-    const j = await act(() => fetch(`/api/support/${sel.id}`, {
+    const sentId = sel.id, sentReply = reply, sentInternal = internal;
+    const j = await act(() => fetch(`/api/support/${sentId}`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({body: reply, internal}),
+      body: JSON.stringify({body: sentReply, internal: sentInternal}),
     }));
     if (j) {
-      toast.success(internal ? 'Internal note saved — the customer never sees it.' : 'Reply sent.');
-      setDrafts(d => { const n = {...d}; delete n[sel.id]; return n; });
-      setReply(''); setInternal(false); await open(j.ticket, true); await load();
+      toast.success(sentInternal ? 'Internal note saved — the customer never sees it.' : 'Reply sent.');
+      // A next reply typed during the send was cleared as if sent.
+      const newer = replyRef.current !== sentReply || internalRef.current !== sentInternal;
+      if (!newer) {
+        setDrafts(d => { const n = {...d}; delete n[sentId]; return n; });
+        setReply(''); setInternal(false); await open(j.ticket, true);
+      } else if (j.ticket) { setSel(j.ticket); }
+      await load();
     }
   };
   const patch = async (data: Record<string, unknown>, successMsg?: string, zone = 'ticket') => {
@@ -131,19 +151,25 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     if (j) { if (successMsg) toast.success(successMsg); setSel(j.ticket); await load(); }
   };
   const closeTicket = async () => {
-    if (!sel) return;
+    if (!sel || confirmLock.current) return;
+    confirmLock.current = true;
     const ok = await confirmDialog({
       title: 'Close this ticket?',
       description: 'Support will see it as resolved. You can reopen it here any time if the issue comes back.',
       confirmLabel: 'Close ticket',
-    });
+    }).finally(() => { confirmLock.current = false; });
     if (ok) await patch({status: 'closed'}, 'Ticket closed. You can reopen it any time.');
   };
   const create = async () => {
+    const sent = form;
     const j = await act(() => fetch('/api/support', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(form),
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(sent),
     }), 'create');
-    if (j) { toast.success('Ticket sent — Storvia support will reply right here.'); setForm({...form, subject: '', body: ''}); await load(); await open(j.ticket); }
+    if (j) { toast.success('Ticket sent — Storvia support will reply right here.');
+      // Next ticket typed during the send was cleared as if sent.
+      setForm(cur => cur.subject === sent.subject && cur.body === sent.body
+        ? {...cur, subject: '', body: ''} : cur);
+      await load(); if (j.ticket) await open(j.ticket); }
   };
 
   return <div>
@@ -260,10 +286,16 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
             <div style={{display: 'flex', gap: 10, flexWrap: 'wrap'}}>
               <label>Status <CustomSelect aria-label="Ticket status" className="input" value={sel.status} onChange={async e => {
                 const next = e.target.value;
-                if ((next === 'closed' || next === 'resolved') && sel.status !== next && !(await confirmDialog({
+                if ((next === 'closed' || next === 'resolved') && sel.status !== next) {
+                  if (confirmLock.current) return;
+                  confirmLock.current = true;
+                  const ok = await confirmDialog({
                   title: `Mark this ticket ${plain(next).toLowerCase()}?`,
                   description: 'The customer can still reply, which reopens it.',
-                  confirmLabel: `Mark ${plain(next).toLowerCase()}`, cancelLabel: 'Keep as is'}))) return;
+                  confirmLabel: `Mark ${plain(next).toLowerCase()}`, cancelLabel: 'Keep as is'})
+                    .finally(() => { confirmLock.current = false; });
+                  if (!ok) return;
+                }
                 patch({status: next}, `Ticket marked ${plain(next).toLowerCase()}.`, 'owner'); }}>
                 {STATUSES.map(s => <option key={s} value={s}>{plain(s)}</option>)}</CustomSelect></label>
               <label>Priority <CustomSelect aria-label="Ticket priority" className="input" value={sel.priority} onChange={e => patch({priority: e.target.value}, `Priority set to ${plain(e.target.value).toLowerCase()}.`, 'owner')}>

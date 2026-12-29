@@ -1,5 +1,5 @@
 'use client';
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {humanError} from '@/lib/human-status';
 import {useRouter} from 'next/navigation';
 import {useConfirm,usePrompt} from './modal-drawer';
@@ -29,11 +29,18 @@ export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=fa
  const promptDialog=usePrompt();
  const [busy,setBusy]=useState<Action|null>(null);
  const [curStatus,setCurStatus]=useState(status);
+ const [curRole,setCurRole]=useState(role);
+ useEffect(()=>{setCurStatus(status)},[status]);
+ useEffect(()=>{setCurRole(role)},[role]);
+ const acting=useRef(false); // lock from first tap: busy state alone let a same-tick double-tap send twice
  const [gone,setGone]=useState(false);
  const [result,setResult]=useState<{text:string;error?:boolean}|null>(null);
 
  async function run(action:Action,opts?:{title:string;description?:string;confirmLabel:string;danger?:boolean}){
-  if(busy)return;
+  if(acting.current)return;acting.current=true;
+  try{await runInner(action,opts);}finally{acting.current=false;}
+ }
+ async function runInner(action:Action,opts?:{title:string;description?:string;confirmLabel:string;danger?:boolean}){
   const needsPw0=['user.delete','user.suspend','user.makeOwner','user.removeOwner'].includes(action);
   if(opts&&!needsPw0&&!(await confirm(opts)))return; // pw actions confirm in the prompt
   setBusy(action);setResult(null);
@@ -46,10 +53,14 @@ export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=fa
    const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({action,id:userId,password})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok){setResult({error:true,text:humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'})});return;}
+   if(!r.ok||d?.ok===false){setResult({error:true,text:humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'})});return;}
    if(action!=='user.delete')setResult({text:`${email} ${DONE[action]}.`});
    if(action==='user.suspend')setCurStatus('suspended');
    if(action==='user.activate')setCurStatus('active');
+   // Flip Make/Remove owner at once, like suspend does — the stale button
+   // invited a second tap while the result already said it was done.
+   if(action==='user.makeOwner')setCurRole('OWNER');
+   if(action==='user.removeOwner')setCurRole('USER');
    if(action==='user.delete')setGone(true);
    router.refresh();
   }catch{
@@ -84,7 +95,7 @@ export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=fa
      title:`Suspend ${email}?`,
      description:'They will be logged out and cannot sign in until reactivated.',
      confirmLabel:'Suspend',danger:true})}
-  {role==='OWNER'
+  {curRole==='OWNER'
    ?!isSelf&&btn('user.removeOwner','Remove owner','btn secondary small',{
      title:`Remove owner access from ${email}?`,
      description:'They keep their account and stores, but lose access to the owner panel.',

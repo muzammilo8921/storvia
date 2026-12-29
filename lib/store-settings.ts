@@ -10,6 +10,7 @@ import {normalizeTaxSettings,validateTaxSettings,type TaxRegionRate} from './tax
 import {normalizeReturnSettings,type ReturnSettings} from './returns';
 import {normalizeWhatsAppNumber} from './whatsapp';
 import {isPublicHttpUrl} from './url-guard';
+import {parseStrictNumber,isOnValue} from './validation';
 
 // Same catalogue as the signup category dropdown (+ legacy values).
 export const STORE_CATEGORIES=[...STORE_CATEGORY_KEYS,...LEGACY_STORE_CATEGORIES] as unknown as readonly [string,...string[]];
@@ -41,9 +42,16 @@ export const defaultStoreSettings:StoreSettings={
  seoTitle:'',seoDescription:'',ogImage:'',googleVerification:'',bingVerification:'',instagramUrl:'',facebookUrl:'',tiktokUrl:'',
  returns:normalizeReturnSettings(undefined),
 };
-const num=(v:any,fallback:number,min:number,max:number)=>{if(v===''||v===null||v===undefined||typeof v==='boolean')return fallback;const n=Number(v);return Number.isFinite(n)?Math.min(max,Math.max(min,n)):fallback};
+// Strict (next51): Number([])=0 made shippingFee:[] free shipping and
+// minOrderAmount:[] lifted the minimum past its corrupt guard.
+const num=(v:any,fallback:number,min:number,max:number,corrupt=fallback)=>{if(v===''||v===null||v===undefined)return fallback;const n=parseStrictNumber(v);return n!==null?Math.min(max,Math.max(min,n)):corrupt};
 const str=(v:any,max:number)=>typeof v==='string'?v.slice(0,max):'';
-const bool=(v:any,fallback:boolean)=>typeof v==='boolean'?v:fallback;
+// Wrong-type booleans: "false"/0 is OFF, "true"/1 is ON, absent uses the
+// fallback, any other present value fails closed (false) — codEnabled /
+// storeOpen defaults are true, so "false" must never read as on/open.
+const bool=(v:any,fallback:boolean)=>typeof v==='boolean'?v
+ :v===undefined||v===null||v===''?fallback
+ :isOnValue(v); // " TRUE " on; " FALSE "/"off"/unknown off (fail closed)
 
 /** Normalize any stored/partial blob into a complete, safe StoreSettings. */
 export function normalizeStoreSettings(raw:unknown):StoreSettings{
@@ -56,8 +64,8 @@ export function normalizeStoreSettings(raw:unknown):StoreSettings{
   currency:isValidCurrency(o.currency)?o.currency:'Rs',
   shippingFee:num(o.shippingFee,250,0,1_000_000),
   // 0 = free-shipping threshold OFF (previously 0 meant every order shipped free)
-  freeShippingOver:num(o.freeShippingOver,5000,0,100_000_000),
-  ...normalizeTaxSettings(o),minOrderAmount:num(o.minOrderAmount,0,0,100_000_000),
+  freeShippingOver:num(o.freeShippingOver,5000,0,100_000_000,0), // corrupt = threshold OFF, never the 5000 default
+  ...normalizeTaxSettings(o),minOrderAmount:num(o.minOrderAmount,0,0,100_000_000,100_000_000), // corrupt = unreachable minimum, never lifted
   deliveryEstimate:str(o.deliveryEstimate,120),returnPolicy:str(o.returnPolicy,5000),
   lowStockThreshold:Math.floor(num(o.lowStockThreshold,5,0,100000)),
   codEnabled:bool(o.codEnabled,true),bankTransferEnabled:bool(o.bankTransferEnabled,false),
@@ -101,7 +109,14 @@ export const isSecretSettingsKey=(k:string)=>
  // batch64: pwd/cookie/auth shapes (pwdHash, sessionCookie value key
  // 'cookie', authKey/authHash) rode past; cookieConsent + author*
  // deliberately survive (auth needs a boundary/capital/digit after).
- ||/oauth|cookie(?!Consent)/i.test(k)||/[Pp]wd(?![a-z])|PWD|[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/.test(k);
+ ||/oauth|cookie(?!Consent)/i.test(k)||/[Pp]wd(?![a-z])|PWD|[Aa]uth(?=[A-Z0-9_-]|$)|AUTH/.test(k)
+ // batch65 shapes: cert/certificate, signature, bare hash, auth/pwd
+ // compounds the boundary rules missed (clientCert, webhookSignature,
+ // pwdValue, authValue, hashValue, userHash) were writable via the
+ // general form and rode into owner+admin payloads. 'author*' and
+ // 'certain*' deliberately survive (boundary/capital required).
+ ||/certificate|signature/i.test(k)
+ ||/(^|[^a-z])(cert|sig|hash|auth|pwd)([^a-z]|$)|Cert(?![a-z])|Sig(?![a-z])|Hash(?![a-z])|Auth(?![a-z])|Pwd(?![a-z])/.test(k);
 /** Recursive: nested unknown objects (messaging:{...}, imported blobs)
  *  carried secret-shaped keys past the shallow top-level redact into
  *  owner+admin form payloads. Arrays/objects are copied, never mutated.
@@ -111,16 +126,32 @@ export const isSecretSettingsKey=(k:string)=>
  *  dropped (null), never walked. __proto__/constructor/prototype keys
  *  are dropped too so a scrubbed patch can never pollute the merge. */
 const MAX_SETTINGS_DEPTH=12;
-function walkSettings(v:any,depth:number):any{
- if(Array.isArray(v))return depth>=MAX_SETTINGS_DEPTH?null:v.map(x=>walkSettings(x,depth+1));
+/** Privilege/identity forge keys (batch65): unknown keys merge into
+ *  the settings blob and normalize spreads them back out, so
+ *  {isAdmin:true,role:'OWNER',plan:'pro',status:'active'} — top-level
+ *  or nested under any unknown object — persisted as seller-written
+ *  privilege state waiting for a reader that trusts the blob. Real
+ *  role/plan/status live on User/Store columns, never in settings.
+ *  Dropped at any depth on both redact (read) and scrub (write). */
+export const isForgeSettingsKey=(k:string)=>
+ /^(isAdmin|isOwner|isStaff|isPlatformOwner|role|roles|plan|planId|planStatus|status|ownerId|userId|permissions|emailVerifiedAt|suspended|trialStartedAt|currentPeriodEndsAt)$/.test(k);
+function walkSettings(v:any,depth:number,forgeOnly=false):any{
+ const cap=forgeOnly?64:MAX_SETTINGS_DEPTH; // write-merge must not truncate stored legit nesting
+ if(Array.isArray(v))return depth>=cap?null:v.map(x=>walkSettings(x,depth+1,forgeOnly));
  if(v&&typeof v==='object'){
-  if(depth>=MAX_SETTINGS_DEPTH)return null;
+  if(depth>=cap)return null;
   const o:Record<string,any>={};
   for(const[k,val]of Object.entries(v))
-   if(!isSecretSettingsKey(k)&&k!=='__proto__'&&k!=='constructor'&&k!=='prototype')
-    o[k]=walkSettings(val,depth+1);
+   if((forgeOnly||!isSecretSettingsKey(k))&&!isForgeSettingsKey(k)&&k!=='__proto__'&&k!=='constructor'&&k!=='prototype')
+    o[k]=walkSettings(val,depth+1,forgeOnly);
   return o;}
  return v;}
+/** Forge-only strip for the WRITE merge: stored secret keys
+ *  (domainToken, encrypted pixel token) must survive a general save,
+ *  but legacy/imported forge keys already in the blob must not be
+ *  re-persisted by it. */
+export function stripForgeSettingsKeys<T>(v:T):T{
+ return walkSettings(v,0,true) as T;}
 export function redactStoreSettings<T extends Record<string,any>>(s:T):T{
  return walkSettings(s,0);}
 /** Drop secret-shaped keys at any depth from an incoming general-settings

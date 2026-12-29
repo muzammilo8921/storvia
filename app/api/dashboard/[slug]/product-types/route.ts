@@ -10,6 +10,7 @@ import {sameOriginOk} from '@/lib/auth-guard';
 import {PRODUCT_KINDS, INTERVALS, clampPercent, isHttpsUrl, normalizeKind} from '@/lib/product-types';
 import {bundleStock, runProductTypeSweeps} from '@/lib/product-types-server';
 import {jsonRoute} from '@/lib/api-error';
+import {parseStrictDate,parseStrictNumber} from '@/lib/validation';
 
 const db = prisma as any;
 const err = (m: string, s = 400) => NextResponse.json({error: m}, {status: s});
@@ -68,10 +69,23 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
         if (kind === 'membership' && d.membershipPlanId &&
             !await db.membershipPlan.findFirst({where: {id: String(d.membershipPlanId), storeId: sid}}))
           return err('Membership plan not found');
-        const releaseAt = d.preorderReleaseAt ? new Date(d.preorderReleaseAt) : null;
-        if (releaseAt && isNaN(releaseAt.getTime())) return err('Bad release date');
+        // new Date(true|[]) is the epoch: a corrupt release date
+        // released the preorder instantly instead of rejecting.
+        const releaseAt = d.preorderReleaseAt ? parseStrictDate(d.preorderReleaseAt) : null;
+        if (d.preorderReleaseAt && !releaseAt) return err('Bad release date');
+        // Corrupt present values were coerced into money doors:
+        // preorderDepositPercent:"x"/true persisted 0%/1% charged now
+        // (read path fails closed, this writer manufactured it),
+        // memberOnly:"false" persisted members-only ON.
+        if (d.memberOnly!==undefined&&![true,false,'true','false',1,0,'1','0'].includes(d.memberOnly))
+          return err('Members-only must be on or off');
+        if (d.digitalDelivery!==undefined&&!['immediate','on_payment'].includes(d.digitalDelivery))
+          return err('Bad digital delivery setting');
+        if (d.preorderDepositPercent!==''&&d.preorderDepositPercent!=null
+            &&parseStrictNumber(d.preorderDepositPercent)==null)
+          return err('Preorder deposit must be a percent (0-100)');
         const updated = await prisma.product.update({where: {id: prod.id}, data: {
-          kind, memberOnly: !!d.memberOnly,
+          kind, memberOnly: d.memberOnly===true||d.memberOnly==='true'||d.memberOnly===1||d.memberOnly==='1',
           membershipPlanId: kind === 'membership' ? String(d.membershipPlanId || '') : '',
           digitalDelivery: d.digitalDelivery === 'immediate' ? 'immediate' : 'on_payment',
           preorderReleaseAt: releaseAt,
@@ -86,6 +100,12 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
         const prod = await product(d.productId); if (!prod) return err('Product not found', 404);
         if (!String(d.name || '').trim()) return err('File name required');
         if (!isHttpsUrl(d.url)) return err('Delivery link must be an https URL');
+        // "x" -> Math.max(1,NaN)=NaN persisted/errored; a limit the
+        // seller typed must never silently become unlimited/NaN.
+        for (const k of ['downloadLimit','expiryDays'])
+          if (d[k]!==undefined&&d[k]!==''&&d[k]!==null
+              &&(parseStrictNumber(d[k])==null||parseStrictNumber(d[k])!<0))
+            return err('Download limit / expiry must be numbers (0 or more)');
         const asset = await db.digitalAsset.create({data: {storeId: sid, productId: prod.id,
           variantId: String(d.variantId || ''), name: String(d.name).trim().slice(0, 200),
           url: String(d.url).trim().slice(0, 2000),
@@ -103,6 +123,8 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
         if (!bundle || !comp) return err('Product not found', 404);
         if (bundle.id === comp.id) return err('A bundle cannot contain itself');
         if (normalizeKind((comp as any).kind) === 'bundle') return err('Nested bundles are not supported');
+        if (d.qty!==undefined&&d.qty!==''&&d.qty!==null&&parseStrictNumber(d.qty)==null)
+          return err('Bundle quantity must be a number');
         const item = await db.bundleItem.upsert({
           where: {bundleProductId_componentProductId_componentVariantId: {
             bundleProductId: bundle.id, componentProductId: comp.id,
@@ -120,6 +142,10 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
       case 'add-plan': {
         const prod = await product(d.productId); if (!prod) return err('Product not found', 404);
         if (!(INTERVALS as readonly string[]).includes(String(d.interval))) return err('Bad interval');
+        for (const k of ['intervalCount','trialDays','minCycles','maxCycles'])
+          if (d[k]!==undefined&&d[k]!==''&&d[k]!==null
+              &&(parseStrictNumber(d[k])==null||parseStrictNumber(d[k])!<0))
+            return err('Plan numbers must be 0 or more');
         const plan = await db.sellingPlan.create({data: {storeId: sid, productId: prod.id,
           variantId: String(d.variantId || ''), name: String(d.name || '').trim().slice(0, 120),
           interval: String(d.interval), intervalCount: Math.min(24, Math.max(1, Math.floor(Number(d.intervalCount) || 1))),
@@ -136,6 +162,13 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
       case 'add-membership-plan': {
         if (!String(d.name || '').trim()) return err('Plan name required');
         if (!(INTERVALS as readonly string[]).includes(String(d.interval || 'month'))) return err('Bad interval');
+        // price:"x"/true persisted a free/Rs1 membership plan granting
+        // member discounts; corrupt intervalCount renewed monthly.
+        if (parseStrictNumber(d.price)==null||parseStrictNumber(d.price)!<0)
+          return err('Membership price must be a number (0 or more)');
+        if (d.intervalCount!==undefined&&d.intervalCount!==''&&d.intervalCount!==null
+            &&(parseStrictNumber(d.intervalCount)==null||parseStrictNumber(d.intervalCount)!<1))
+          return err('Interval count must be 1 or more');
         const plan = await db.membershipPlan.create({data: {storeId: sid,
           name: String(d.name).trim().slice(0, 120),
           description: String(d.description || '').trim().slice(0, 500),

@@ -200,8 +200,19 @@ export async function deliverOutboxRow(id:string):Promise<
   return{outcome:dead?'dead':'retry',error:'SUPPRESSION_CHECK_FAILED'};
  }
  let headers:Record<string,string>|undefined;
- try{const h=JSON.parse(row.headers||'{}');
-  if(h&&typeof h==='object')headers=cleanHeaders(h);}catch{}
+ // Corrupt/non-object headers must not read as {}: marketing rows carry
+ // List-Unsubscribe there, and sending without it breaks the one-click
+ // opt-out the recipient was promised. Dead-letter honestly, no send.
+ if(String(row.headers||'').trim()&&String(row.headers).trim()!=='{}'){
+  let h:any;try{h=JSON.parse(row.headers)}catch{h=null}
+  if(!h||typeof h!=='object'||Array.isArray(h)){
+   await outbox().updateMany({where:{id,status:'sending'},data:{
+    status:'dead',lockedAt:null,lastError:'HEADERS_CORRUPT: stored mail headers could not be read; not sent',
+    html:'',text:'',headers:'{}',updatedAt:new Date()}}).catch((e:any)=>console.error('[Storvia mail] outbox finalize failed:',id,e?.code||'',e instanceof Error?e.message:e));
+   return{outcome:'dead',error:'HEADERS_CORRUPT'};
+  }
+  headers=cleanHeaders(h);
+ }
  try{
   const r:any=await sendMailImmediate(row.toEmail,row.subject,row.html,
    row.text||undefined,{storeId:row.storeId||undefined,headers});

@@ -5,6 +5,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Icon} from '@/components/ui';
 import {LogoutButton} from '@/components/forms';
 import {PanelMobileNav,type PanelNavItem} from '@/components/panel-mobile-nav';
+import {matchesSettingsQuery} from '@/lib/settings-search';
 
 type Item={href:string;label:string;icon:string;badge?:number;badgeLabel?:string;alert?:boolean;exact?:boolean};
 type Group={title:string;items:Item[]};
@@ -18,6 +19,29 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
  const wantFocus=useRef(false);
  const [scrolled,setScrolled]=useState(false);
  const asideRef=useRef<HTMLElement|null>(null);
+ // dec29-next53: Roman/job words + token match (was English substring
+ // only: "paisa" found nothing); corrupt counts never render as badges.
+ const KEYWORDS:Record<string,string>={
+  '/owner':'home dashboard overview',
+  '/owner/analytics':'report bikri sales graph',
+  '/owner/revenue':'paisa kamai revenue hisab',
+  '/owner/users':'log users seller grahak account',
+  '/owner/stores':'dukaan stores shops',
+  '/owner/orders':'order parcel halat',
+  '/owner/products':'saman products cheezein',
+  '/owner/plans':'plan price rate mahina package',
+  '/owner/billing':'paisa billing payment card invoice plan',
+  '/owner/apps':'apps catalogue tools',
+  '/owner/themes':'themes design rang',
+  '/owner/announcements':'announcement elaan khabar banner',
+  '/owner/blog':'blog mazmoon likhna',
+  '/owner/subscribers':'newsletter email list log',
+  '/owner/campaigns':'campaign email bhejna marketing',
+  '/owner/support':'support madad ticket masla help',
+  '/owner/activity':'activity log kis ne kya kiya',
+  '/owner/settings':'settings otp code password email stripe',
+ };
+ const cleanCount=(n?:number)=>typeof n==='number'&&Number.isFinite(n)&&n>0?Math.floor(n):0;
  const fmt=(n:number)=>n>=1000?`${(n/1000).toFixed(n>=10000?0:1).replace(/\.0$/,'')}k`:String(n);
  useEffect(()=>{try{setCollapsed(localStorage.getItem('storvia-owner-sidebar')==='collapsed')}catch{}},[]);
  const toggle=()=>{setQuery('');setCollapsed(c=>{try{localStorage.setItem('storvia-owner-sidebar',c?'open':'collapsed')}catch{};return !c})};
@@ -71,7 +95,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
  ];
  const q=query.trim().toLowerCase();
  const groups=q?allGroups.map(g=>({...g,items:g.items.filter(i=>
-   i.label.toLowerCase().includes(q)||g.title.toLowerCase().includes(q))})).filter(g=>g.items.length):allGroups;
+   matchesSettingsQuery(g.title+' '+i.label+' '+(KEYWORDS[i.href]||''),q))})).filter(g=>g.items.length):allGroups;
  const firstMatch=q?groups[0]?.items[0]:undefined;
  const matchCount=q?groups.reduce((n,g)=>n+g.items.length,0):0;
  const isActive=(i:Item)=>i.exact?pathname===i.href:pathname===i.href||pathname.startsWith(i.href+'/');
@@ -202,7 +226,11 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
   {!collapsed&&<input ref={searchRef} className="osb-search" type="search" value={query} placeholder="Find a page…  ( / )"
     aria-label="Filter owner pages" aria-describedby={q?'osb-search-hint':undefined}
     onChange={e=>setQuery(e.target.value)}
-    onKeyDown={e=>{if(e.key==='Enter'&&firstMatch){e.preventDefault();router.push(firstMatch.href)}}}/>}
+    onKeyDown={e=>{if(e.key==='Enter'&&firstMatch){e.preventDefault();
+     // Click the real nav link so the unsaved-changes guard runs;
+     // router.push jumped straight past it and discarded edits.
+     const link=asideRef.current?.querySelector<HTMLAnchorElement>(`a[href="${firstMatch.href}"]`);
+     if(link)link.click();else router.push(firstMatch.href);}}}/>}
   {!collapsed&&q&&<p className="osb-search-hint" id="osb-search-hint" role="status">
    {firstMatch?<><kbd>Enter</kbd> opens <b>{firstMatch.label}</b> · {matchCount} match{matchCount===1?'':'es'}</>
     :<>No matches — <kbd>Esc</kbd> clears</>}</p>}
@@ -214,10 +242,10 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
     return <Link key={i.href} href={i.href} style={{animationDelay:`${(gi*7+ii)*35}ms`}}
       className={[active?'osb-active':'',firstMatch?.href===i.href?'osb-first':''].filter(Boolean).join(' ')||undefined}
       aria-current={active?'page':undefined}
-      aria-label={typeof i.badge==='number'&&(!i.alert||i.badge>0)?`${i.label}, ${i.badge} ${i.badgeLabel||'total'}`:i.label}
+      aria-label={cleanCount(i.badge)&&(!i.alert||cleanCount(i.badge)>0)?`${i.label}, ${cleanCount(i.badge)} ${i.badgeLabel||'total'}`:i.label}
       title={collapsed?i.label:undefined}>
      <Icon name={i.icon} size={18}/><span className="osb-label">{i.label}</span>
-     {typeof i.badge==='number'&&(!i.alert||i.badge>0)&&<span className={`osb-count${i.alert?' osb-count-alert':''}`} aria-hidden="true">{fmt(i.badge)}</span>}
+     {cleanCount(i.badge)>0&&<span className={`osb-count${i.alert?' osb-count-alert':''}`} aria-hidden="true">{fmt(cleanCount(i.badge))}</span>}
     </Link>})}
    </nav>
   </div>)}

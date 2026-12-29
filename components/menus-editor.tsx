@@ -1,6 +1,6 @@
 'use client';
 import CustomSelect from './custom-select';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {useConfirm} from './modal-drawer';
@@ -23,14 +23,55 @@ const TARGET_ROWS:Record<string,keyof Targets>={collection:'collections',product
 const nid=()=>Math.random().toString(36).slice(2,10);
 const blank=(label='New link'):Item=>({id:nid(),label,type:'custom',target:'',href:'/',newTab:false,badge:'',visible:true,children:[]});
 const slugify=(s:string)=>s.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'menu';
-const ensure=(items:any[]):Item[]=>items.map(i=>({...i,children:ensure(i.children||[])}));
-export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];targets:Targets}){
+/* Corrupt stored menus crashed this page ERROR 500 (next51 probe:
+   null menu/item, children "bad", object label, targets null;
+   visible "false" read visible, location " Header " unplaced).
+   Normalise field by field so the editor opens and can be fixed. */
+const txt=(v:any,fb='')=>typeof v==='string'?v
+ :typeof v==='number'&&Number.isFinite(v)?String(v):fb;
+const yes=(v:any,fb=false)=>v===true||v===1||(typeof v==='string'&&['true','1'].includes(v.trim().toLowerCase()))
+ ?true:v===false||v===0||(typeof v==='string'&&['false','0'].includes(v.trim().toLowerCase()))?false:fb;
+const ensure=(items:any,depth=0):Item[]=>{
+ if(!Array.isArray(items)||depth>2)return[];
+ const seen=new Set<string>();
+ return items.filter((i:any)=>i&&typeof i==='object'&&!Array.isArray(i))
+  .map((i:any)=>{let id=txt(i.id).trim()||nid();
+   if(seen.has(id))id=nid();seen.add(id);
+   const type=TYPES.some(([v])=>v===txt(i.type).trim().toLowerCase())
+    ?txt(i.type).trim().toLowerCase():'custom';
+   return{id,label:txt(i.label),type,target:txt(i.target),
+    href:txt(i.href,'/')||'/',newTab:yes(i.newTab),badge:txt(i.badge),
+    visible:yes(i.visible,true),children:ensure(i.children,depth+1)};});};
+const normMenus=(v:any):Menu[]=>{
+ if(!Array.isArray(v))return[];
+ const seen=new Set<string>();
+ return v.filter((m:any)=>m&&typeof m==='object'&&!Array.isArray(m))
+  .map((m:any)=>{let id=txt(m.id).trim()||nid();
+   if(seen.has(id))id=nid();seen.add(id);
+   const loc=txt(m.location).trim().toLowerCase();
+   return{id,handle:slugify(txt(m.handle)||txt(m.title)||'menu'),
+    title:txt(m.title),location:['header','footer','mobile'].includes(loc)?loc:'custom',
+    items:ensure(m.items)};});};
+const normTargets=(v:any):Targets=>{
+ const rows=(x:any):Row[]=>Array.isArray(x)
+  ?x.filter((r:any)=>r&&typeof r==='object'&&!Array.isArray(r)
+     &&(txt(r.id).trim()||txt(r.slug).trim()))
+    .map((r:any)=>({id:txt(r.id).trim()||undefined,slug:txt(r.slug).trim()||undefined,
+     title:txt(r.title).trim()||txt(r.slug).trim()||txt(r.id).trim()})):[];
+ const t=v&&typeof v==='object'?v:{};
+ return{collections:rows(t.collections),products:rows(t.products),
+  pages:rows(t.pages),posts:rows(t.posts),policies:rows(t.policies)};};
+export function MenusEditor({slug:slugRaw,initial,targets:targetsRaw}:{slug:string;initial:Menu[];targets:Targets}){
  const router=useRouter();const confirm=useConfirm();
- const start=initial.map(m=>({...m,items:ensure(m.items)}));
+ const slug=txt(slugRaw).trim();
+ const targets=normTargets(targetsRaw);
+ const start=normMenus(initial);
  const [menus,setMenus]=useState<Menu[]>(start);
  const [sel,setSel]=useState(start[0]?.id||'');
  const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
  const [saved,setSaved]=useState(()=>JSON.stringify(start));
+ const busyRef=useRef(false);const confirmRef=useRef(false);
+ const menusRef=useRef(menus);menusRef.current=menus;
  const dirty=JSON.stringify(menus)!==saved;
  useEffect(()=>{if(dirty)setMsg('');},[dirty]);
  // A save error stayed while the seller fixed the link it complained
@@ -71,27 +112,35 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
   copy.id=nid();copy.title=menu.title+' copy';copy.handle=uniqueHandle(menu.handle+'-copy');copy.location='custom';
   const reid=(i:Item)=>{i.id=nid();i.children.forEach(reid)};copy.items.forEach(reid);
   setMenus([...menus,copy]);setSel(copy.id);}
- async function removeMenu(){if(!menu||menus.length<2)return;
-  if(!await confirm({title:`Delete menu "${menu.title}"?`,danger:true,confirmLabel:'Delete menu',cancelLabel:'Keep it',
-   description:`Its items${menu.location!=='custom'?` and its ${menu.location} placement`:''} go with it once you save.`+(dirty?' You also have other unsaved menu changes — they stay unsaved until you Save.':'')}))return;
-  const rest=menus.filter(m=>m.id!==menu.id);setMenus(rest);setSel(rest[0].id);}
- async function save(){setMsg('');setErr('');setBusy(true);
+ async function removeMenu(){if(!menu||menus.length<2||confirmRef.current)return;
+  confirmRef.current=true;const target=menu;
   try{
-   const r=await fetch(`/api/dashboard/${slug}/menus`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({menus})});
+  if(!await confirm({title:`Delete menu "${target.title}"?`,danger:true,confirmLabel:'Delete menu',cancelLabel:'Keep it',
+   description:`Its items${target.location!=='custom'?` and its ${target.location} placement`:''} go with it once you save.`+(dirty?' You also have other unsaved menu changes — they stay unsaved until you Save.':'')}))return;
+  const rest=menusRef.current.filter(m=>m.id!==target.id);setMenus(rest);setSel(rest[0]?.id||'');
+  }finally{confirmRef.current=false}}
+ async function save(){if(busyRef.current)return;busyRef.current=true;
+  const sent=menus;setMsg('');setErr('');setBusy(true);
+  try{
+   const r=await fetch(`/api/dashboard/${encodeURIComponent(slug)}/menus`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({menus:sent})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){const norm=(d.data.menus as Menu[]).map(m=>({...m,items:ensure(m.items)}));
-    setMenus(norm);setSaved(JSON.stringify(norm));
-    const placed=[...new Set(norm.filter(m=>m.location!=='custom').map(m=>m.location))];setMsg(placed.length?`Now showing in: ${placed.map(l=>({header:'header',footer:'footer',mobile:'mobile menu'} as any)[l]||l).join(', ')}.`:'None is placed in header, footer or mobile menu yet, so customers do not see them.');
+   if(r.ok&&d.ok!==false&&Array.isArray(d.data?.menus)){const norm=normMenus(d.data.menus);
+    setSaved(JSON.stringify(norm));
+    // Typing during the save was overwritten by the server echo.
+    if(JSON.stringify(menusRef.current)!==JSON.stringify(sent))
+     setMsg('Saved — your newer edits are not saved yet.');
+    else{setMenus(norm);
+     const placed=[...new Set(norm.filter(m=>m.location!=='custom').map(m=>m.location))];setMsg(placed.length?`Now showing in: ${placed.map(l=>({header:'header',footer:'footer',mobile:'mobile menu'} as any)[l]||l).join(', ')}.`:'None is placed in header, footer or mobile menu yet, so customers do not see them.');}
     router.refresh();}
-   else setErr(humanError({status:r.status,server:d.error,action:'Menu save',dataSafe:'Your saved menus are unchanged — your edits are still here.'}));
+   else setErr(humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Menu save',dataSafe:'Your saved menus are unchanged — your edits are still here.'}));
   }catch{setErr(NETWORK_ERROR('Menu save')+' Your edits are still here.');}
-  finally{setBusy(false);}}
+  finally{busyRef.current=false;setBusy(false);}}
  const targetPicker=(it:Item,on:(p:Partial<Item>)=>void)=>{
   const key=TARGET_ROWS[it.type];
-  if(key)return <CustomSelect className="input" aria-label={`Pick a ${it.type}`} style={{flex:2,minHeight:44}} value={it.target} onChange={e=>on({target:e.target.value})}>
+  if(key)return <CustomSelect className="input" aria-label={`Pick a ${it.type} for ${it.label||'this link'}`} style={{flex:2,minHeight:44}} value={it.target} onChange={e=>on({target:e.target.value})}>
    <option value="">Pick a {it.type}…</option>
    {targets[key].map(r=><option key={r.id||r.slug} value={it.type==='policy'?r.slug:r.id}>{r.title}</option>)}</CustomSelect>;
-  if(it.type==='custom')return <input className="input" aria-label="Custom link address" style={{flex:2,minHeight:44}} placeholder="/shop or https://…" value={it.href} onChange={e=>on({href:e.target.value})}/>;
+  if(it.type==='custom')return <input className="input" aria-label={`Custom link address for ${it.label||'this link'}`} style={{flex:2,minHeight:44}} placeholder="/shop or https://…" value={it.href} onChange={e=>on({href:e.target.value})}/>;
   return <span className="muted" style={{flex:2,alignSelf:'center'}}>Links to {TYPES.find(t=>t[0]===it.type)?.[1]}</span>;};
  /* Recursive item editor: depth 0..2 (3 levels). `set` replaces this list. */
  const itemList=(items:Item[],set:(next:Item[])=>void,depth:number):React.ReactNode=>
@@ -101,29 +150,31 @@ export function MenusEditor({slug,initial,targets}:{slug:string;initial:Menu[];t
     return <div key={it.id}>
      <div style={{border:'1px solid #eceaf4',borderRadius:12,padding:10,marginBottom:8,opacity:it.visible?1:.55}}>
       <div className="row" style={{flexWrap:'wrap'}}>
-       <input className="input" aria-label="Link label" style={{flex:1,minWidth:130,minHeight:44}} placeholder="Label" value={it.label} onChange={e=>on({label:e.target.value})}/>
-       <CustomSelect className="input" aria-label="Link type" style={{flex:1,minWidth:150,minHeight:44}} value={it.type}
+       <input className="input" aria-label={`Link ${i+1} label${it.label?` (${it.label})`:depth?` sub-item level ${depth+1}`:''}`} style={{flex:1,minWidth:130,minHeight:44}} placeholder="Label" value={it.label} onChange={e=>on({label:e.target.value})}/>
+       <CustomSelect className="input" aria-label={`Link ${i+1} type${it.label?` (${it.label})`:depth?` sub-item level ${depth+1}`:''}`} style={{flex:1,minWidth:150,minHeight:44}} value={it.type}
         onChange={e=>on({type:e.target.value,target:'',label:it.label==='New link'?(TYPES.find(t=>t[0]===e.target.value)?.[1].split(' (')[0]||it.label):it.label})}>
         {TYPES.map(([v,l])=><option key={v} value={v}>{l}</option>)}</CustomSelect>
        {targetPicker(it,on)}
       </div>
       <div className="row" style={{marginTop:8,flexWrap:'wrap'}}>
-       <input className="input" aria-label="Badge text" style={{width:110,minHeight:44}} placeholder="Badge (Sale)" value={it.badge} onChange={e=>on({badge:e.target.value})}/>
+       <input className="input" aria-label={`Badge text for link ${i+1}${it.label?` (${it.label})`:depth?` sub-item level ${depth+1}`:''}`} style={{width:110,minHeight:44}} placeholder="Badge (Sale)" value={it.badge} onChange={e=>on({badge:e.target.value})}/>
        <label className="row" style={{gap:6,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" checked={it.visible} onChange={e=>on({visible:e.target.checked})} style={{width:20,height:20}}/>Visible</label>
        <label className="row" style={{gap:6,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" checked={it.newTab} onChange={e=>on({newTab:e.target.checked})} style={{width:20,height:20}}/>New tab</label>
        <span style={{flex:1}}/>
        <button type="button" className="btn secondary small" style={{minHeight:44,minWidth:44}} disabled={i===0} aria-label={`Move ${it.label} up`} onClick={()=>set(move(items,i,-1))}>↑</button>
        <button type="button" className="btn secondary small" style={{minHeight:44,minWidth:44}} disabled={i===items.length-1} aria-label={`Move ${it.label} down`} onClick={()=>set(move(items,i,1))}>↓</button>
        {depth<2&&<button type="button" className="btn secondary small" style={{minHeight:44,minWidth:44}}
+        aria-label={`Add sub-item under ${it.label||`link ${i+1}`}`}
         onClick={()=>on({children:[...it.children,blank()]})}>+ Sub-item</button>}
        <button type="button" className="btn danger small" style={{minHeight:44,minWidth:44}} aria-label={`Delete ${it.label}`}
-        onClick={async()=>{const typed=it.label.trim()&&it.label!=='New link';
+        onClick={async()=>{if(confirmRef.current)return;confirmRef.current=true;
+          try{const typed=it.label.trim()&&it.label!=='New link';
           // One tap on ✕ silently dropped a typed link (no undo here).
           if((it.children.length||typed)&&!await confirm({
            title:it.children.length?`Delete "${it.label}" and its sub-items?`:`Delete link "${it.label}"?`,
            danger:true,confirmLabel:'Delete',cancelLabel:'Keep it',
            description:it.children.length?'The whole dropdown goes once you save.':'It goes once you save menus.'}))return;
-         set(items.filter((_,j)=>j!==i));}}>✕</button>
+         set(items.filter((_,j)=>j!==i));}finally{confirmRef.current=false}}}>✕</button>
       </div>
      </div>
      {it.children.length>0&&itemList(it.children,next=>on({children:next}),depth+1)}

@@ -36,6 +36,7 @@ import {extractSectionCode,AI_SECTION_PROMPT,AI_THEME_PROMPT,
  exportThemeJson,validateThemeJson}
  from '@/lib/custom-theme';
 import {defaultTheme} from '@/lib/utils';
+import {normalizeHeaderFooter} from '@/lib/header-footer';
 import {ThemeColorsFonts} from '@/components/theme-colors-fonts';
 import {ShopifyImport} from '@/components/theme-editor';
 import {useConfirm} from '@/components/modal-drawer';
@@ -174,15 +175,19 @@ function ImageField({slug,label,hint,value,onChange,ariaLabel}:{slug:string;labe
     pick or Clear a different image — the finishing upload then
     overwrote that newer choice with no word. Keep the newer choice. */
  const valueRef=useRef(value);valueRef.current=value;
+ /* busy is state: a same-tick double change uploaded twice. */
+ const uploadingRef=useRef(false);
  const apiSlug=encodeURIComponent(slug);
  async function loadRecent(){setRecentErr(false);
   try{const r=await fetch(`/api/dashboard/${apiSlug}/upload`);
    const d=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(d.error||'load failed');
+   if(failed(r,d))throw new Error(errOf(d,'load failed'));
    /* uploads as a non-array (object) crashed on .filter. */
-   setRecent((Array.isArray(d.uploads)?d.uploads:[]).filter((u:any)=>u?.url&&u.status==='ready'));
+   const seenUrl=new Set<string>();
+   setRecent((Array.isArray(d.uploads)?d.uploads:[]).filter((u:any)=>typeof u?.url==='string'&&u.url&&u.status==='ready'
+    &&!seenUrl.has(u.url)&&!!seenUrl.add(u.url)));
   }catch{setRecent([]);setRecentErr(true);}}
- async function upload(file:File){setErr('');
+ async function upload(file:File){if(uploadingRef.current)return;setErr('');
   if(file.type==='image/svg+xml'||/\.svg$/i.test(file.name)){
    setErr('SVG uploads are not allowed (they can carry scripts) — use PNG, JPG, WebP, GIF or AVIF, or paste an https image URL.');return;}
   if(file.type&&!file.type.startsWith('image/')){
@@ -190,18 +195,18 @@ function ImageField({slug,label,hint,value,onChange,ariaLabel}:{slug:string;labe
   if(!file.size){setErr('That file is empty.');return;}
   if(file.size>MAX_PRODUCT_IMAGE_BYTES){
    setErr(`That image is ${(file.size/1024/1024).toFixed(1)} MB — maximum is ${MAX_PRODUCT_IMAGE_BYTES/1024/1024} MB. Compress it and try again.`);return;}
-  setBusy(true);const startValue=value;
+  uploadingRef.current=true;setBusy(true);const startValue=value;
   try{const fd=new FormData();fd.append('file',file);
    const r=await fetch(`/api/dashboard/${apiSlug}/upload`,{method:'POST',body:fd});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok||!d.url)throw new Error(d.error||'Upload failed.');
+   if(failed(r,d)||typeof d.url!=='string'||!d.url)throw new Error(errOf(d,'Upload failed.'));
    setRecent(null);if(open)loadRecent();
    if(valueRef.current!==startValue){
     setErr('Upload finished, but you changed this image while it uploaded — kept your change. Use “Pick from uploads” to use the uploaded one.');
     return;}
    onChange(d.url);
   }catch(e:any){setErr(e?.message||'Upload failed.');}
-  finally{setBusy(false);}}
+  finally{uploadingRef.current=false;setBusy(false);}}
  return <F label={label} hint={hint}>
   <input ref={urlRef} className={styles.input} placeholder="https://…" value={value||''}
    aria-label={ariaLabel||label} onChange={e=>onChange(e.target.value)}
@@ -266,21 +271,36 @@ export type ThemeLibrary={live:ServerTheme|null;drafts:ServerTheme[];
 /* Missing/bogus draft dates rendered "Invalid Date" in the library
    rows and every aria-label; same-minute same-name drafts had
    identical labels (minute precision, as themes-home). */
-const fmtWhen=(v:any)=>{const d=new Date(v||'');
- return isNaN(d.getTime())?'date unknown'
+/* updatedAt:true/1 rendered "Jan 1, 1970" in the editor library
+   (themes-home/owner already guard this — next48 probe). */
+const whenDate=(v:any)=>{if(v==null||v===''||typeof v==='boolean'||typeof v==='object')return null;
+ const d=new Date(v);return isNaN(d.getTime())||d.getUTCFullYear()<2000
+  ||d.getTime()>Date.now()+366*86400_000?null:d;}; /* future draft dates as fact (next49) */
+const fmtWhen=(v:any)=>{const d=whenDate(v);
+ return !d?'date unknown'
   :d.toLocaleString([],{dateStyle:'medium',timeStyle:'short'});};
-const fmtWhenAria=(v:any)=>{const d=new Date(v||'');
- return isNaN(d.getTime())?'date unknown'
+const fmtWhenAria=(v:any)=>{const d=whenDate(v);
+ return !d?'date unknown'
   :d.toLocaleString([],{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});};
 /* Whitespace-only draft/backup names were blank rows with nameless
    buttons; same-name drafts saved the same second were identical
    even with seconds in the label. Fallback + copy number on
    name-and-timestamp collision only (themes-home same rule). */
-const nameOf=(n:any,fb:string)=>String(n||'').trim()?String(n):fb;
+/* Wrong-type names rendered "[object Object]" (next44 probe). */
+const txt=(v:any,fb='')=>typeof v==='string'?v
+ :typeof v==='number'&&Number.isFinite(v)?String(v):fb;
+/* error:{...} toasted "[object Object]"; 200 {ok:false} read as
+   Saved/Live (next46 probe, themes-home/billing same shape). */
+const errOf=(d:any,fb:string)=>txt(d?.error)||fb;
+const failed=(r:any,d:any)=>!r.ok||d?.ok===false;
+/* announcementOn:"FALSE"/0/'0' showed the bar + ticked checkbox in
+   the editor though Themes home hid it (next49 probe). */
+const annOff=(v:any)=>v===false||v===0||(typeof v==='string'&&['false','0'].includes(v.trim().toLowerCase()));
+const nameOf=(n:any,fb:string)=>txt(n).trim()?txt(n):fb;
 const copyTag=(list:any[],item:any,dateOf:(x:any)=>any)=>{
  const same=list.filter((x:any)=>nameOf(x.name,'')===nameOf(item.name,'')
   &&String(dateOf(x)||'')===String(dateOf(item)||''));
- return same.length>1?`, copy ${same.findIndex((x:any)=>x.id===item.id)+1}`:'';};
+ return same.length>1?`, copy ${same.indexOf(item)+1}`:'';};
 
 export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme,
  initialSections,initialHeader,initialFooter,products,collections,presets,
@@ -300,8 +320,33 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   confirmingRef.current=true;
   try{return await confirmDialog(opts)}finally{confirmingRef.current=false}};
  const apiSlug=encodeURIComponent(slug);
- const [doc,setDoc]=useState<Doc>(()=>({theme:initialTheme,
-  sections:normalizeSections(initialSections),header:initialHeader,footer:initialFooter}));
+ /* Raw initialTheme reached render unsanitised: a wrong-type
+    heroTitle/themeName crashed the editor (next44 ERROR 500).
+    Same sanitize loadServerTheme already applied. */
+ if(typeof storeName!=='string')storeName='Your store';
+ const [doc,setDoc]=useState<Doc>(()=>({theme:sanitizeColorsFonts({...defaultTheme,...(initialTheme&&typeof initialTheme==='object'?initialTheme:{})}),
+  sections:normalizeSections(initialSections),
+  /* Raw header/footer: sticky/showCart "false"/'0', showNewsletter
+     "false", showPoweredBy 0 all read as ON in checkboxes+preview
+     (next50 probe). Same tolerant read the theme page applies. */
+  ...normalizeHeaderFooter({header:initialHeader,footer:initialFooter})}));
+ /* Corrupt product/collection rows (title:{...}, price:"abc")
+    crashed the whole editor ERROR 500 (next45 probe). Only
+    renderable rows reach preview/pickers. */
+ const cleanProducts=(Array.isArray(products)?products:[])
+  .filter((x:any)=>x&&typeof x==='object')
+  .map((x:any,i:number)=>({...x,id:typeof x.id==='string'&&x.id?x.id:'product-'+i,
+   title:typeof x.title==='string'&&x.title.trim()?x.title:'Product',
+   price:typeof x.price!=='boolean'&&Number.isFinite(Number(x.price))&&Number(x.price)>=0?Number(x.price):0,
+   compareAt:typeof x.compareAt!=='boolean'&&Number.isFinite(Number(x.compareAt))&&Number(x.compareAt)>0?Number(x.compareAt):null,
+   image:typeof x.image==='string'?x.image:'',
+   slug:typeof x.slug==='string'?x.slug:''}));
+ const cleanCollections=(Array.isArray(collections)?collections:[])
+  .filter((x:any)=>x&&typeof x==='object')
+  .map((x:any,i:number)=>({...x,id:typeof x.id==='string'&&x.id?x.id:'collection-'+i,
+   title:typeof x.title==='string'&&x.title.trim()?x.title:'Collection',
+   slug:typeof x.slug==='string'?x.slug:'',
+   count:typeof x.count!=='boolean'&&Number.isFinite(Number(x.count))&&Number(x.count)>=0?Number(x.count):0}));
  const [saved,setSaved]=useState(()=>JSON.stringify(doc));
  const [panel,setPanel]=useState<Panel>(null);
  const [device,setDevice]=useState<'desktop'|'mobile'>('desktop');
@@ -349,7 +394,16 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     edits a draft; the live theme changes only on Publish. */
  /* A list arriving as a non-array crashed the library on .map/.length
     (owner-billing/themes-home same shape). */
- const arrOf=(v:any)=>Array.isArray(v)?v:[];
+ /* Null draft/snapshot/saved-section entries crashed the library
+    on .id (next43 probe, ERROR 500). Drop non-object entries. */
+ /* Id-less/duplicate rows acted on /themes/undefined or twice. */
+ const arrOf=(v:any)=>{const seen=new Set<string>();
+  /* Ids normalised to text so active-draft matching survives a
+     refresh returning id "5" for draft 5. */
+  return Array.isArray(v)?v.filter((x:any)=>x&&typeof x==='object'
+   &&(typeof x.id==='string'||typeof x.id==='number')&&String(x.id)
+   &&!seen.has(String(x.id))&&!!seen.add(String(x.id)))
+   .map((x:any)=>({...x,id:String(x.id)})):[];};
  const [customLib,setCustomLib]=useState<any[]>(arrOf(initialLibrary?.savedSections));
  const [drafts,setDrafts]=useState<ServerTheme[]>(arrOf(initialLibrary?.drafts));
  const [snapshots,setSnapshots]=useState(arrOf(initialLibrary?.snapshots));
@@ -378,8 +432,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  async function refreshLibrary(){
   try{const r=await fetch(`/api/dashboard/${apiSlug}/themes`);
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setDrafts(arrOf(d.drafts));setSnapshots(arrOf(d.snapshots));
-    setLiveTheme(d.live||null);setCustomLib(arrOf(d.savedSections));return d;}
+   /* 200 {ok:false} wiped drafts/backups/library in the editor. */
+   if(r.ok&&d?.ok!==false&&Array.isArray(d.drafts)){setDrafts(arrOf(d.drafts));setSnapshots(arrOf(d.snapshots));
+    setLiveTheme(d.live&&typeof d.live==='object'?d.live:null);setCustomLib(arrOf(d.savedSections));return d;}
   }catch{/* keep current lists */}
   return null;
  }
@@ -391,23 +446,30 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const localDrafts=JSON.parse(localStorage.getItem(draftKey)||'[]');
    const localLib=JSON.parse(localStorage.getItem(libKey)||'[]');
    let moved=0,draftsOk=true,libOk=true;
+   /* A non-array local value, or entries skipped as unusable, still
+      counted as "moved" and the only local copy was deleted
+      (next48 probe). Only a fully-moved list may be cleared. */
+   if(localDrafts!=null&&!Array.isArray(localDrafts))draftsOk=false;
+   if(localLib!=null&&!Array.isArray(localLib))libOk=false;
    if(Array.isArray(localDrafts))for(const d of localDrafts.slice(0,20)){
-    if(!d?.theme||!Array.isArray(d.sections))continue;
+    if(!d?.theme||typeof d.theme!=='object'||Array.isArray(d.theme)||!Array.isArray(d.sections)){draftsOk=false;continue;}
     const r=await fetch(`/api/dashboard/${apiSlug}/themes`,{method:'POST',
      headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({name:d.name||'Draft theme',
+     body:JSON.stringify({name:txt(d.name)||'Draft theme',
       payload:{theme:d.theme,sections:d.sections,header:d.header||{},footer:d.footer||{}}})})
      .catch(()=>null);
-    if(r?.ok)moved++;else draftsOk=false;}
+    const dj=r?await r.json().catch(()=>({})):null;
+    if(r?.ok&&dj?.ok!==false)moved++;else draftsOk=false;}
    if(Array.isArray(localLib))for(const item of localLib.slice(0,50)){
-    if(!item?.html)continue;
+    if(!item?.html||typeof item.html!=='string'){libOk=false;continue;}
     const r=await fetch(`/api/dashboard/${apiSlug}/saved-sections`,{method:'POST',
      headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({name:item.name||'My section',
+     body:JSON.stringify({name:txt(item.name)||'My section',
       section:{id:'lib-'+Math.random().toString(36).slice(2,9),type:'custom',
-       title:item.name||'My section',text:'',enabled:true,html:item.html,
+       title:txt(item.name)||'My section',text:'',enabled:true,html:item.html,
        css:item.css||'',settings:item.settings||{}}})}).catch(()=>null);
-    if(r?.ok)moved++;else libOk=false;}
+    const lj=r?await r.json().catch(()=>({})):null;
+    if(r?.ok&&lj?.ok!==false)moved++;else libOk=false;}
    /* Clear each local copy only if ALL of it moved — a partial failure
       must not delete the drafts/sections that never reached the server. */
    if(draftsOk)localStorage.removeItem(draftKey);
@@ -439,12 +501,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  const lastPush=useRef(0);const [,bump]=useState(0);
  const [themesOpen,setThemesOpen]=useState(false);
  const closeLibrary=()=>{setThemesOpen(false);focusById('theme-drafts-btn');};
- const [pw,setPw]=useState('');const [showPw,setShowPw]=useState(false);const [importErr,setImportErr]=useState('');const [importText,setImportText]=useState('');const [zipBusy,setZipBusy]=useState(false);const htmlFileRef=useRef<HTMLInputElement>(null);const zipFileRef=useRef<HTMLInputElement>(null);const jsonFileRef=useRef<HTMLInputElement>(null);
+ const [pw,setPw]=useState('');const [showPw,setShowPw]=useState(false);const [importErr,setImportErr]=useState('');const [importText,setImportText]=useState('');const [zipBusy,setZipBusy]=useState(false);const zipBusyRef=useRef(false);const htmlFileRef=useRef<HTMLInputElement>(null);const zipFileRef=useRef<HTMLInputElement>(null);const jsonFileRef=useRef<HTMLInputElement>(null);
  const {theme,sections,header,footer}=doc;
  const dirty=useMemo(()=>JSON.stringify(doc)!==saved,[doc,saved]);
  if(!savedSnapshotRef.current)savedSnapshotRef.current=saved;
  const selected=panel?.kind==='section'?sections.find(s=>s.id===panel.id):undefined;
- const themeLabel=theme.themeName||THEME_PRESETS.find(p=>p.key===theme.preset)?.name||'Current theme';
+ const themeLabel=txt(theme.themeName).trim()?txt(theme.themeName):THEME_PRESETS.find(p=>p.key===theme.preset)?.name||'Current theme';
  const fontHref=googleFontsHref(theme.font,theme.headingFont||theme.font);
 
  useEffect(()=>{if(!bar)return;const t=setTimeout(()=>setBar(null),5200);return()=>clearTimeout(t)},[bar]);
@@ -567,7 +629,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      body:JSON.stringify({name:`${snapshot.theme.themeName||themeLabel} draft`,
       payload:docPayload(snapshot)})});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(d.error||'Draft could not be saved.');
+    if(failed(r,d))throw new Error(errOf(d,'Draft could not be saved.'));
     row=d.theme;
    }else{
     const r=await fetch(`/api/dashboard/${apiSlug}/themes/${activeRef.current.id}`,
@@ -584,12 +646,16 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
       body:JSON.stringify({name:`${snapshot.theme.themeName||themeLabel} draft`,
        payload:docPayload(snapshot)})});
      const d2=await r2.json().catch(()=>({}));
-     if(!r2.ok)throw new Error(d2.error||'Draft could not be saved.');
+     if(failed(r2,d2))throw new Error(errOf(d2,'Draft could not be saved.'));
      row=d2.theme;
      setBar({msg:'That Draft was deleted elsewhere — your edits were saved as a new Draft. Live store unchanged until Make Live.'});
-    }else if(!r.ok)throw new Error(d.error||'Draft could not be saved.');
+    }else if(failed(r,d))throw new Error(errOf(d,'Draft could not be saved.'));
     else row=d.theme;
    }
+   /* Ok with no draft id read "Saved ✓" for a draft that cannot be
+      reopened or published — not confirmed, say so. */
+   if(!row||typeof row.id!=='string'||!row.id)
+    throw new Error('Draft save could not be confirmed. Your edits are still in the editor — try Save again.');
    activeRef.current={id:row.id,version:row.version};setActiveId(row.id);
    setDrafts(prev=>[row,...prev.filter(x=>x.id!==row.id)]);
    savedSnapshotRef.current=snapshotJson;lastRowRef.current=row;
@@ -615,7 +681,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
  /** Recovery when the active draft is gone/conflicted on the server:
      keep every edit, save them as a brand-new draft. */
  async function saveAsNewDraft(){
-  if(busy||libBusy)return;
+  if(busy||libBusy||persistRef.current)return;
   activeRef.current={id:null,version:0};setActiveId(null);
   setBusy('save');await saveDraft(true);setBusy('');
  }
@@ -630,7 +696,14 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   return false;
  }
  /** Explicit publish: save-then-publish atomically on the server. */
+ /* busy is state: a second Make Live tap landing before re-render
+    opened a second confirm and could publish twice. Ref lock. */
+ const persistRef=useRef(false);
  async function persist(publish:boolean){
+  if(persistRef.current)return;persistRef.current=true;
+  try{await persistInner(publish);}finally{persistRef.current=false;}
+ }
+ async function persistInner(publish:boolean){
   if(busy)return;
   if(!publish){setBusy('save');await saveDraft(true);setBusy('');return;}
   if(!requirePw('publish'))return;
@@ -649,8 +722,10 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      body:JSON.stringify({payload:docPayload(snapshot),password:pw,
       baseVersion:activeRef.current.version})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(d.error||'Make Live failed — your Live store is unchanged.');
+   if(failed(r,d))throw new Error(errOf(d,'Make Live failed — your Live store is unchanged.'));
    const row=d.theme as ServerTheme;
+   if(!row||typeof row!=='object')
+    throw new Error('Make Live could not be confirmed — reload before editing again. Your draft is still saved.');
    activeRef.current={id:null,version:0};setActiveId(null);setDetached(false);setPw('');setShowPw(false);
    setLiveTheme(row);savedSnapshotRef.current=JSON.stringify(snapshot);setSaved(JSON.stringify(snapshot));
    setSaveState('live');setSavedAt('');
@@ -792,11 +867,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   setRailOpen(false);reveal(s.id);focusById('theme-inspector-close');return true;
  }
  function insertSavedCustom(item:any){
-  const sec=item.section||item;
+  const sec=(item?.section&&typeof item.section==='object')?item.section:(item||{});
   const s=newSection('custom');
-  insertSection({...s,title:item.name||sec.title||'My section',
-   html:sec.html||item.html||'',css:sec.css||item.css||'',
-   settings:{...(sec.settings||item.settings||{})}});
+  insertSection({...s,title:txt(item?.name)||txt(sec.title)||'My section',
+   html:txt(sec.html)||txt(item?.html),css:txt(sec.css)||txt(item?.css),
+   settings:{...((sec.settings&&typeof sec.settings==='object'&&!Array.isArray(sec.settings))?sec.settings
+    :(item?.settings&&typeof item.settings==='object'&&!Array.isArray(item.settings))?item.settings:{})}});
  }
  async function saveToLibrary(s:Section){
   if(!s.html?.trim()){setBar({msg:'Add some HTML first, then save it to your library.',err:true});return;}
@@ -806,24 +882,34 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({name:s.title||'My section',section:s})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(d.error||'Could not save the section.');
-   setCustomLib(prev=>[d.savedSection,...prev]);
-   setBar({msg:`“${d.savedSection.name}” saved to your account. Find it in Add section.`});
+   if(failed(r,d))throw new Error(errOf(d,'Could not save the section.'));
+   if(!d.savedSection||typeof d.savedSection!=='object'
+    ||!(typeof d.savedSection.id==='string'||typeof d.savedSection.id==='number')||!String(d.savedSection.id))
+    throw new Error('Section save could not be confirmed — check Add section before saving again.');
+   setCustomLib(prev=>[{...d.savedSection,id:String(d.savedSection.id)},...prev.filter(x=>String(x.id)!==String(d.savedSection.id))]);
+   setBar({msg:`“${nameOf(d.savedSection.name,'My section')}” saved to your account. Find it in Add section.`});
   }catch(e:any){setBar({msg:e?.message||'Could not save the section.',err:true});}
   finally{endLib();}
  }
  async function deleteSavedCustom(item:any){
-  if(!await confirmOnce({title:`Delete saved section “${item.name}”?`,
+  /* No lib guard: while the DELETE was in flight a second tap
+     confirmed and deleted again (error toast after success). */
+  if(!beginLib())return;
+  try{
+  if(!await confirmOnce({title:`Delete saved section “${nameOf(item?.name,'My section')}”?`,
    description:'Removed from My custom sections. Sections already on your home page stay.',
    confirmLabel:'Delete',danger:true}))return;
   const r=await fetch(`/api/dashboard/${apiSlug}/saved-sections/${item.id}`,
    {method:'DELETE'}).catch(()=>null);
-  if(r?.ok){setCustomLib(prev=>prev.filter(x=>x.id!==item.id));
-   setBar({msg:`“${item.name}” removed from My custom sections.`});
+  const dd=r?await r.json().catch(()=>({})):null;
+  /* 200 {ok:false} read as deleted and removed the row locally. */
+  if(r?.ok&&dd?.ok!==false){setCustomLib(prev=>prev.filter(x=>x.id!==item.id));
+   setBar({msg:`“${nameOf(item?.name,'My section')}” removed from My custom sections.`});
    /* The tapped Delete unmounted with its row: focus to <body>
       behind the picker. Land back in the picker search. */
    setTimeout(()=>pickerSearchRef.current?.focus(),50);}
   else setBar({msg:'Could not delete that saved section.',err:true});
+  }finally{endLib();}
  }
  /** Paste/upload of AI code: <style> moves to CSS box, scripts reported. */
  function applyCustomCode(s:Section,raw:string,source:string){
@@ -840,17 +926,21 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
 
  /* ---------- theme library / server drafts ---------- */
  function loadServerTheme(row:ServerTheme){
-  const pl=row.payload;if(!pl)return;
+  const pl=row?.payload;
+  if(!pl||typeof pl!=='object'||!pl.theme||typeof pl.theme!=='object'||Array.isArray(pl.theme))return;
   const next:Doc={theme:sanitizeColorsFonts({...defaultTheme,...pl.theme,headingFont:pl.theme?.headingFont||pl.theme?.font||defaultTheme.headingFont}),
-   sections:normalizeSections(JSON.parse(JSON.stringify(pl.sections||[]))),
-   header:pl.header||{},footer:pl.footer||{}};
+   sections:normalizeSections(JSON.parse(JSON.stringify(Array.isArray(pl.sections)?pl.sections:[]))),
+   header:pl.header&&typeof pl.header==='object'&&!Array.isArray(pl.header)?pl.header:{},
+   footer:pl.footer&&typeof pl.footer==='object'&&!Array.isArray(pl.footer)?pl.footer:{}};
   /* History must not cross a draft boundary: undoing into the previous
      document would autosave it over the draft just opened. */
   past.current=[];future.current=[];lastPush.current=0;
   setDetached(false);
   docRef.current=next;setDoc(next);savedSnapshotRef.current=JSON.stringify(next);setSaved(JSON.stringify(next));
   if(row.status==='draft'){
-   activeRef.current={id:row.id,version:row.version};setActiveId(row.id);
+   activeRef.current={id:String(row.id),
+    version:typeof row.version==='number'&&Number.isFinite(row.version)?row.version:0};
+   setActiveId(String(row.id));
    setSaveState('saved');
   }else{activeRef.current={id:null,version:0};setActiveId(null);setSaveState('live');}
   setPanel(null);bump(x=>x+1);
@@ -882,12 +972,16 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const data=await r.json().catch(()=>({}));
    if(r.status===404){await refreshLibrary();
     throw new Error('That Draft no longer exists (deleted elsewhere) — list refreshed. Your Live theme is unchanged.');}
-   if(!r.ok)throw new Error(data.error||'Make Live failed.');
+   if(failed(r,data))throw new Error(errOf(data,'Make Live failed.'));
    /* Password stayed in the field after a library Make Live
       (persist/delete clear it) — visible if Show was on. */
    setPw('');setShowPw(false);
    setThemesOpen(false);await refreshLibrary();
-   loadServerTheme(data.theme);onPublished?.(data.theme?.payload||d.payload);
+   /* Ok with no theme row crashed loadServerTheme after a
+      successful Make Live — fall back to the draft payload. */
+   if(data.theme&&typeof data.theme==='object')loadServerTheme(data.theme);
+   else if(d.payload)loadServerTheme({...d,status:'live'} as ServerTheme);
+   onPublished?.(data.theme?.payload||d.payload);
    setBar({msg:data.previousKeptAsDraft===false
     ?`Live now: “${nameOf(d.name,'Untitled draft')}” — shoppers see it. Draft list is full, so the previous theme is in Backups instead of Drafts.`
     :`Live now: “${nameOf(d.name,'Untitled draft')}” — shoppers see it. Previous theme kept as a Draft.`});
@@ -900,24 +994,43 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    headers:{'Content-Type':'application/json'},
    body:JSON.stringify({name,payload})});
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(d.error||'Draft could not be created.');
-  setDrafts(prev=>[d.theme,...prev.filter((x:ServerTheme)=>x.id!==d.theme.id)]);
-  if(load)loadServerTheme(d.theme);
-  return d.theme as ServerTheme;
+  if(failed(r,d))throw new Error(errOf(d,'Draft could not be created.'));
+  if(!d.theme||typeof d.theme!=='object'||!(typeof d.theme.id==='string'||typeof d.theme.id==='number')||!String(d.theme.id))
+   throw new Error('Draft creation could not be confirmed — check the draft list before creating again.');
+  const row={...d.theme,id:String(d.theme.id),name:txt(d.theme.name)||name};
+  /* Load requested but no usable payload came back: the editor kept
+     the old document under an "Imported" success (next48 probe). */
+  if(load&&(!row.payload||typeof row.payload!=='object'
+   ||!row.payload.theme||typeof row.payload.theme!=='object'||Array.isArray(row.payload.theme)))
+   throw new Error('Draft was created but could not be opened here — find it in Drafts & themes.');
+  setDrafts(prev=>[row,...prev.filter((x:ServerTheme)=>String(x.id)!==row.id)]);
+  if(load)loadServerTheme(row);
+  return row as ServerTheme;
  }
  async function duplicateServerTheme(d:ServerTheme){
   if(!beginLib())return;
   try{
    const r=await fetch(`/api/dashboard/${apiSlug}/themes/${d.id}/duplicate`,{method:'POST'});
    const data=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(data.error||'Duplicate failed.');
-   setDrafts(prev=>[data.theme,...prev]);
-   setBar({msg:`Draft “${data.theme.name}” created.`});
+   if(failed(r,data))throw new Error(errOf(data,'Duplicate failed.'));
+   /* Echo with the SOURCE id replaced the source row and read
+      "created" though no copy exists (next54 probe). */
+   if(!data.theme||typeof data.theme!=='object'
+    ||!(typeof data.theme.id==='string'||typeof data.theme.id==='number')||!String(data.theme.id)
+    ||String(data.theme.id)===String(d.id))
+    throw new Error('Duplicate could not be confirmed — check the draft list before duplicating again.');
+   setDrafts(prev=>[{...data.theme,id:String(data.theme.id)},
+    ...prev.filter(x=>String(x.id)!==String(data.theme.id))]);
+   setBar({msg:`Draft “${nameOf(data.theme.name,'Untitled draft')}” created.`});
   }catch(e:any){setBar({msg:e?.message||'Duplicate failed.',err:true});}
   finally{endLib();}
  }
  async function deleteServerDraft(d:ServerTheme){
   if(!requirePw('delete'))return;
+  if(!beginLib())return;
+  try{await deleteServerDraftInner(d);}finally{endLib();}
+ }
+ async function deleteServerDraftInner(d:ServerTheme){
   if(!await confirmOnce({title:`Delete Draft “${nameOf(d.name,'Untitled draft')}”?`,
    description:activeRef.current.id===d.id
     ?'This is the draft open in the editor. It is removed from your account; the editor content stays on screen (not Live) and your next edit starts a new Draft.'
@@ -926,7 +1039,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
   const r=await fetch(`/api/dashboard/${apiSlug}/themes/${d.id}`,
    {method:'DELETE',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({password:pw})}).catch(()=>null);
-  if(r?.ok){setPw('');
+  const delData=r?await r.clone().json().catch(()=>({})):null;
+  /* 200 {ok:false} read as deleted: row gone, password cleared. */
+  if(r?.ok&&delData?.ok!==false){setPw('');
    setDrafts(prev=>prev.filter(x=>x.id!==d.id));
    if(activeRef.current.id===d.id){activeRef.current={id:null,version:0};
     setActiveId(null);setDetached(true);setSaveState('saved');
@@ -936,17 +1051,25 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    setBar({msg:`Draft “${nameOf(d.name,'Untitled draft')}” deleted.`});
    /* Row gone under focus: land on the library Close button. */
    focusById('theme-library-close');
-  }else{const dd=await r?.json().catch(()=>null);setBar({msg:dd?.error||'Could not delete that draft.',err:true});}
+  }else{setBar({msg:errOf(delData,'Could not delete that draft.'),err:true});}
  }
  async function renameServerDraft(d:ServerTheme,name:string){
   const r=await fetch(`/api/dashboard/${apiSlug}/themes/${d.id}`,{method:'PATCH',
    headers:{'Content-Type':'application/json'},body:JSON.stringify({name})})
    .catch(()=>null);
   const data=r?await r.json().catch(()=>({})):null;
-  if(r?.ok&&data?.theme){
-   setDrafts(prev=>prev.map(x=>x.id===d.id?{...x,name:data.theme.name,version:data.theme.version}:x));
-   if(activeRef.current.id===d.id)activeRef.current.version=data.theme.version;
-   setBar({msg:`Draft renamed to “${name}”.`});return true;
+  if(r?.ok&&data?.ok!==false&&data?.theme&&typeof data.theme==='object'){
+   const ver=typeof data.theme.version==='number'&&Number.isFinite(data.theme.version)
+    ?data.theme.version:undefined;
+   setDrafts(prev=>prev.map(x=>String(x.id)===String(d.id)?{...x,name:txt(data.theme.name)||name,...(ver!=null?{version:ver}:{})}:x));
+   if(activeRef.current.id===String(d.id)&&ver!=null)activeRef.current.version=ver;
+   /* Echo carrying a different name: the bar claimed the typed
+      name while the list showed the echo (next54 probe). Say the
+      name that actually came back. */
+   const echoName=txt(data.theme.name).trim();
+   setBar({msg:echoName&&echoName!==name.trim()
+    ?`Draft is named “${echoName}” — reload the draft list if that is not what you typed.`
+    :`Draft renamed to “${name}”.`});return true;
   }else{setBar({msg:'Could not rename that draft.',err:true});return false;}
  }
  const previewingRef=useRef(false);
@@ -959,9 +1082,9 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const r=await fetch(`/api/dashboard/${apiSlug}/themes/${d.id}/preview-link`,
     {method:'POST'});
    const data=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(data.error||'Preview link failed.');
+   if(failed(r,data))throw new Error(errOf(data,'Preview link failed.'));
    /* Ok with no url copied "…undefined" and claimed success. */
-   if(!data.url)throw new Error('Preview link failed — no link came back. Try again.');
+   if(typeof data.url!=='string'||!/^\/(?![\/\\])/.test(data.url))throw new Error('Preview link failed — no link came back. Try again.');
    await copyText(`${window.location.origin}${data.url}`,
     'Preview link copied — anyone with it can view this draft for 7 days. Saving the draft again revokes it.');
   }catch(e:any){setBar({msg:e?.message||'Preview link failed.',err:true});}
@@ -974,10 +1097,21 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const r=await fetch(
     `/api/dashboard/${apiSlug}/themes/snapshots/${snap.id}/restore`,{method:'POST'});
    const data=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(data.error||'Restore failed.');
-   setDrafts(prev=>[data.theme,...prev]);setThemesOpen(false);
-   loadServerTheme(data.theme);
-   setBar({msg:`Backup restored as Draft “${data.theme.name}” — Make Live when ready. Live store unchanged.`});
+   if(failed(r,data))throw new Error(errOf(data,'Restore failed.'));
+   /* No id check: restored.id became "undefined", so every later
+      autosave PATCHed /themes/undefined (next54 probe). */
+   if(!data.theme||typeof data.theme!=='object'
+    ||!(typeof data.theme.id==='string'||typeof data.theme.id==='number')||!String(data.theme.id)
+    ||!data.theme.payload
+    ||typeof data.theme.payload!=='object'
+    ||!data.theme.payload.theme||typeof data.theme.payload.theme!=='object'
+    ||Array.isArray(data.theme.payload.theme))
+    throw new Error('Restore could not be confirmed — check the draft list before restoring again.');
+   const restored={...data.theme,id:String(data.theme.id)};
+   setDrafts(prev=>[restored,...prev.filter(x=>String(x.id)!==restored.id)]);
+   setThemesOpen(false);
+   loadServerTheme(restored);
+   setBar({msg:`Backup restored as Draft “${nameOf(data.theme.name,'Untitled draft')}” — Make Live when ready. Live store unchanged.`});
   }catch(e:any){setBar({msg:e?.message||'Restore failed.',err:true});}
   finally{endLib();}
  }
@@ -999,13 +1133,16 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      header:r.header||docRef.current.header,
      footer:r.footer||docRef.current.footer},true);
    setThemesOpen(false);setImportText('');
-   setBar({msg:`Imported “${row.name}” from ${source} as a server draft — Make Live to apply it.${r.notes.length?' '+r.notes.join(' '):''}`});
+   setBar({msg:`Imported “${nameOf(row.name,'Imported theme')}” from ${source} as a server draft — Make Live to apply it.${r.notes.length?' '+r.notes.join(' '):''}`});
    return true;
   }catch(e:any){setImportErr(e?.message||'Import failed.');return false;}
   }finally{importingRef.current=false;}
  }
  async function uploadThemeZip(file:File){
-  if(zipBusy)return;
+  if(zipBusy||zipBusyRef.current)return;zipBusyRef.current=true;
+  try{await uploadThemeZipInner(file);}finally{zipBusyRef.current=false;}
+ }
+ async function uploadThemeZipInner(file:File){
   if(!/\.zip$/i.test(file.name)){setImportErr('Upload a .zip file.');return}
   if(!file.size){setImportErr('That .zip file is empty — pick the theme zip again.');return}
   if(file.size>25*1024*1024){setImportErr('Theme zip is too large (max 25 MB).');return}
@@ -1017,12 +1154,12 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
    const fd=new FormData();fd.append('file',file);
    const r=await fetch(`/api/dashboard/${apiSlug}/theme-import`,{method:'POST',body:fd});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok)throw new Error(d.error||'Theme zip import failed.');
+   if(failed(r,d))throw new Error(errOf(d,'Theme zip import failed.'));
    if(d.storviaTheme){await importThemeData(d.storviaTheme,'theme .zip');
-    const notes=[...(d.unmapped?.length?[`not converted: ${d.unmapped.join(', ')}`]:[]),
-     ...(d.report?.notes||[])];
+    const notes=[...(Array.isArray(d.unmapped)&&d.unmapped.length?[`not converted: ${d.unmapped.filter((x:any)=>typeof x==='string').join(', ')}`]:[]),
+     ...(Array.isArray(d.report?.notes)?d.report.notes.filter((x:any)=>typeof x==='string'):[])];
     if(notes.length)setBar({msg:`Draft ready. ${notes.join(' ')} Preview, then Make Live.`});}
-   else setImportErr(d.error||d.message
+   else setImportErr((typeof d.error==='string'&&d.error)||(typeof d.message==='string'&&d.message)
     ||'That zip did not contain a usable theme (no Storvia theme.json and no convertible Shopify sections). Your Live theme is unchanged.');
   }catch(e:any){setImportErr(e?.message||'Theme zip import failed.');}
   finally{setZipBusy(false);}
@@ -1470,7 +1607,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
 
   if(panel.kind==='announcement')return <>
    {head('Announcement bar','The strip above your header. Separate up to 5 messages with | — they rotate on your store.')}
-   <CheckField label="Show announcement bar" checked={theme.announcementOn!==false}
+   <CheckField label="Show announcement bar" checked={!annOff(theme.announcementOn)}
     onChange={v=>update(d=>({...d,theme:{...d.theme,announcementOn:v},
      header:{...d.header,showAnnouncement:v}}))}/>
    <F label="Message"><textarea className={styles.input} rows={3} maxLength={600}
@@ -1595,8 +1732,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     value={theme.heroText||''} onChange={e=>setTheme('heroText',e.target.value)}/></F>
    <ImageField slug={slug} label="Store hero image" value={theme.heroImage||''}
     onChange={v=>setTheme('heroImage',v)}/>
-   {liveTheme?.publishedAt&&<div className={styles.railNote} style={{marginTop:16}}>
-    Live theme last made Live {new Date(liveTheme.publishedAt).toLocaleString()}.
+   {whenDate(liveTheme?.publishedAt)&&<div className={styles.railNote} style={{marginTop:16}}>
+    Live theme last made Live {whenDate(liveTheme?.publishedAt)?.toLocaleString()}.
     Edits here autosave to a Draft — Make Live applies them.</div>}
    <div style={{marginTop:18}}><ShopifyImport slug={slug} onDone={()=>router.refresh()} onImported={(t,src)=>importThemeData(t,src)}/></div>
   </>;
@@ -1643,17 +1780,17 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      <F label="Second button link"><input className={styles.input} placeholder="/shop"
       value={st.secondaryLink||''} onChange={e=>patchSetting(s.id,'secondaryLink',e.target.value)}/></F>
     </div>
-    <CheckField label="Hide main button" checked={st.hideButton==='1'}
+    <CheckField label="Hide main button" checked={st.hideButton==='1'||st.hideButton==='true'}
      onChange={v=>patchSetting(s.id,'hideButton',v?'1':'',false)}/>
    </>}
    {s.type==='featured-collection'&&<>
-    <F label="Collection" hint={collections.length
+    <F label="Collection" hint={cleanCollections.length
       ?'Products from this collection show in the section.'
       :'You have no collections yet — create one from the dashboard, then bind it here.'}>
      <CustomSelect className={styles.input} value={s.collectionSlug||''}
       onChange={e=>patchSection(s.id,{collectionSlug:e.target.value})}>
       <option value="">No collection (show featured / newest)</option>
-      {collections.map(c=><option key={c.id} value={c.slug}>{c.title} ({c.count??0} products)</option>)}
+      {cleanCollections.map(c=><option key={c.id} value={c.slug}>{c.title} ({c.count??0} products)</option>)}
      </CustomSelect></F>
     <div className={styles.grid2}>
      <F label="Products to show"><input className={styles.input} type="number" min={2} max={24}
@@ -1673,14 +1810,14 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      <option value="price-desc">Price: high to low</option>
      <option value="title">Title A–Z</option><option value="featured-first">Featured first</option>
     </CustomSelect></F>
-    <CheckField label="Show “View all” button" checked={st.showViewAll!=='false'}
+    <CheckField label="Show “View all” button" checked={!annOff(st.showViewAll)}
      onChange={v=>patchSetting(s.id,'showViewAll',String(v),false)}/>
-    {st.showViewAll!=='false'&&<F label="“View all” label">
+    {!annOff(st.showViewAll)&&<F label="“View all” label">
      <input className={styles.input} maxLength={60} placeholder="View all"
       value={st.viewAllText||''} onChange={e=>patchSetting(s.id,'viewAllText',e.target.value)}/></F>}
-    <CheckField label="Hide sold-out products" checked={st.hideSoldOut==='true'}
+    <CheckField label="Hide sold-out products" checked={st.hideSoldOut==='true'||st.hideSoldOut==='1'}
      onChange={v=>patchSetting(s.id,'hideSoldOut',String(v),false)}/>
-    <CheckField label="Show collection image" checked={st.showCollectionImage==='true'}
+    <CheckField label="Show collection image" checked={st.showCollectionImage==='true'||st.showCollectionImage==='1'}
      onChange={v=>patchSetting(s.id,'showCollectionImage',String(v),false)}/>
    </>}
    {LIMIT_TYPES.includes(s.type)&&<F label={s.type==='collections'?'Collections to show':'Products to show'}>
@@ -1716,7 +1853,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     <SegField label="Reviews layout" value={st.layout||'grid'}
      options={[['grid','Grid'],['carousel','Carousel'],['list','List']]}
      onChange={v=>patchSetting(s.id,'layout',v,false)}/>
-    <CheckField label="Show average rating badge" checked={st.showAverage!=='0'}
+    <CheckField label="Show average rating badge" checked={st.showAverage!=='0'&&st.showAverage!=='false'}
      onChange={v=>patchSetting(s.id,'showAverage',v?'1':'0',false)}/>
    </>}
    {s.type==='custom'&&<>
@@ -1759,11 +1896,11 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     <input className={styles.input} placeholder="https://www.youtube.com/watch?v=…"
      value={st.videoUrl||''} onChange={e=>patchSetting(s.id,'videoUrl',e.target.value)}/></F>}
    {s.type==='featured-product'&&<F label="Product"
-     hint={products.length?'This product shows big in the section.':'You have no active products yet.'}>
+     hint={cleanProducts.length?'This product shows big in the section.':'You have no active products yet.'}>
     <CustomSelect className={styles.input} value={st.productId||''}
      onChange={e=>patchSetting(s.id,'productId',e.target.value,false)}>
      <option value="">First featured / newest product</option>
-     {products.map(pr=><option key={pr.id} value={pr.id}>{pr.title}</option>)}
+     {cleanProducts.map(pr=><option key={pr.id} value={pr.id}>{pr.title}</option>)}
     </CustomSelect></F>}
    {s.type==='image-with-text'&&<SegField label="Image side" value={st.imageSide||'left'}
     options={[['left','Left'],['right','Right']]}
@@ -2005,7 +2142,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
         split[0] showed the English platform default, a blank
         first message, and comma-joined arrays — the rail disagreed
         with the preview bar beside it. */
-     theme.announcementOn===false?'Hidden':(annMsgs[0]||'No message'),
+     annOff(theme.announcementOn)?'Hidden':(annMsgs[0]||'No message'),
      TYPE_ICON.newsletter)}
     {pinnedRow('header','Header',header.logoText||storeName,ICON.list)}
 
@@ -2106,7 +2243,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
         if(a)e.preventDefault();}}>
        <style>{`.sv-te-store h1,.sv-te-store h2,.sv-te-store h3{font-family:${theme.headingFont||theme.font};font-weight:${theme.headingWeight??800}}`}</style>
        <div className={`sv-te-store sv-storefront theme-${theme.preset||'minimal'}`}>
-        {theme.announcementOn!==false&&annMsgs.length>0&&
+        {!annOff(theme.announcementOn)&&annMsgs.length>0&&
          <div className={`announce ${styles.announcePreview} ${styles.secWrap} ${
            panel?.kind==='announcement'?styles.secSel:''}`}
           style={{background:theme.announcementBg||theme.primary,
@@ -2147,8 +2284,8 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
            onClick={()=>setPanel({kind:'section',id:s.id})}>
            <span className={styles.secChip}>{sectionDef(s.type)?.label||s.type}{s.enabled?'':' · hidden'}</span>
            <SectionRenderer section={s} storeSlug={slug} storeName={storeName}
-            theme={theme} currency={currency} products={products}
-            collections={collections} preview/>
+            theme={theme} currency={currency} products={cleanProducts}
+            collections={cleanCollections} preview/>
            {s.type==='video'&&<span aria-hidden="true"
             style={{position:'absolute',inset:0,zIndex:5}}/>}
           </div>)}
@@ -2232,14 +2369,14 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        <span>My custom sections</span><span>saved to your account</span></div>
       {customLib.filter(item=>!pickerQ.trim()||String(item.name||'').toLowerCase().replace(/\s+/g,' ').includes(pickerQ.trim().toLowerCase().replace(/\s+/g,' '))).slice(0,24).map(item=><div key={item.id} className={styles.libRow}>
        <button type="button" className={styles.rowMain}
-        aria-label={`Add saved section ${String(item.name||'').trim()||'Untitled section'}, saved ${fmtWhenAria(item.createdAt)}`}
+        aria-label={`Add saved section ${nameOf(item.name,'Untitled section')}, saved ${fmtWhenAria(item.createdAt)}`}
         onClick={()=>insertSavedCustom(item)}>
         <span className={styles.rowIcon}><I d={TYPE_ICON.custom} size={15}/></span>
-        <span style={{minWidth:0}}><span className={styles.rowTitle}>{String(item.name||'').trim()||'Untitled section'}</span>
+        <span style={{minWidth:0}}><span className={styles.rowTitle}>{nameOf(item.name,'Untitled section')}</span>
          <span className={styles.rowSub}>Tap to add it to your home page</span></span>
        </button>
        <button type="button" className={`${styles.miniBtn} ${styles.miniBtnDanger}`}
-        aria-label={`Delete saved section ${String(item.name||'').trim()||'Untitled section'}, saved ${fmtWhenAria(item.createdAt)}`} title="Delete from library"
+        aria-label={`Delete saved section ${nameOf(item.name,'Untitled section')}, saved ${fmtWhenAria(item.createdAt)}`} title="Delete from library"
         onClick={()=>deleteSavedCustom(item)}>
         <I d={ICON.trash} size={14}/></button>
       </div>)}
@@ -2286,7 +2423,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
        {' '}<span className={styles.badge}>Live — shoppers see this</span>
        {activeId&&<span className={styles.badgeDraft+' '+styles.badge}> editing a draft</span>}</span>
       <span className={styles.rowSub}>{sections.length} sections in the editor now
-       {liveTheme?.publishedAt&&!isNaN(new Date(liveTheme.publishedAt).getTime())?` · made Live ${new Date(liveTheme.publishedAt).toLocaleDateString()}`:''}</span>
+       {whenDate(liveTheme?.publishedAt)?` · made Live ${whenDate(liveTheme?.publishedAt)?.toLocaleDateString()}`:''}</span>
      </span>
      {/* These two act on the EDITOR document, not the Live theme named
          above — while editing a draft the labels must say so, or the
@@ -2322,7 +2459,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
      style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>Forgot password?</a>
     {drafts.length===0&&<div className={styles.railNote}>No drafts yet — duplicate
      the current theme, create a blank one, or add a theme below.</div>}
-    {drafts.map(d=><div key={d.id} className={styles.themeRow}>
+    {drafts.map((d:any,di:number)=><div key={String(d.id)+'-'+di} className={styles.themeRow}>
      <span className={styles.rowIcon}><I d={TYPE_ICON.collections} size={16}/></span>
      {/* flexBasis floor: six action buttons squeezed the rename
          input to 34px wide on desktop — name unreadable, target
@@ -2377,7 +2514,7 @@ export function ShopifyThemeEditor({slug,storeName,storeDescription,initialTheme
     {snapshots.length>0&&<>
      <div className={styles.groupLabel}><span>Backups</span>
       <span>auto-saved before each Make Live · newest {snapshots.length}</span></div>
-     {snapshots.map(snap=><div key={snap.id} className={styles.themeRow}>
+     {snapshots.map((snap:any,si:number)=><div key={String(snap.id)+'-'+si} className={styles.themeRow}>
       <span className={styles.rowIcon}><I d={ICON.undo} size={16}/></span>
       <span style={{flex:1,minWidth:0}}>
        <span className={styles.rowTitle}>{nameOf(snap.name,'Previous Live theme')}</span>

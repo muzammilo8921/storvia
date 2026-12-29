@@ -3,7 +3,27 @@ import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
-export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed,cancelled:cancelledProp,pastDue,ended,pendingPlan}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean;cancelled?:boolean;pastDue?:boolean;ended?:boolean;pendingPlan?:string}){
+/* One lock for BOTH plan cards: each card had its own ref, so a
+   same-tick Pay Growth + Pay Pro (or Cancel + Switch) sent two
+   billing requests (next43 probe payReqs=2) — two checkouts. */
+let billingActing=false;
+/* Redirecting to hosted checkout released the lock in finally, so
+   tapping Pay on the OTHER card during the redirect sent a second
+   checkout (next47 probe: growth+pro POSTs). Hold the lock (and
+   show busy on both cards) until the page actually leaves; a
+   timeout frees it if navigation never happens. */
+const billingBusyListeners=new Set<(b:boolean)=>void>();
+const setBillingBusyAll=(b:boolean)=>billingBusyListeners.forEach(f=>f(b));
+export function BillingActions({slug:slugRaw,planId,priceLabel:priceLabelRaw,hosted:hostedRaw,current:currentRaw,subscribed:subscribedRaw,cancelled:cancelledPropRaw,pastDue:pastDueRaw,ended:endedRaw,pendingPlan:pendingPlanRaw}:{slug:string;planId:'growth'|'pro';priceLabel:string;hosted?:boolean;current?:boolean;subscribed?:boolean;cancelled?:boolean;pastDue?:boolean;ended?:boolean;pendingPlan?:string}){
+ /* String flags ("false") are truthy — only real booleans count
+    (next45 billing probe). */
+ const slug=typeof slugRaw==='string'?slugRaw.trim():'';
+ const priceLabel=typeof priceLabelRaw==='string'?priceLabelRaw:'';
+ const hosted=hostedRaw===true,current=currentRaw===true,subscribed=subscribedRaw===true;
+ const cancelledProp=cancelledPropRaw===true,pastDue=pastDueRaw===true,ended=endedRaw===true;
+ /* pendingPlan:"Growth" never matched planId, so Pay stayed offered
+    under "do not pay again" — a second payment (next48 probe). */
+ const pendingPlan=typeof pendingPlanRaw==='string'?pendingPlanRaw.trim().toLowerCase():undefined;
  const [msg,setMsg]=useState('');const [msgErr,setMsgErr]=useState(false);const [busy,setBusy]=useState(false);
  /* Errors announced as role=status (polite) could be missed after
     a failed payment tap; errors are alerts, success stays status. */
@@ -30,9 +50,11 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
     never came back until a manual reload. */
  useEffect(()=>{if(current)setSwitched(false)},[current]);
  const router=useRouter();
+ useEffect(()=>{const f=(b:boolean)=>setBusy(b);billingBusyListeners.add(f);
+  return()=>{billingBusyListeners.delete(f)};},[]);
  /* busy is only set AFTER the confirm dialog, so a double-tap queued
     two dialogs and confirming both ran the action twice. */
- const acting=useRef(false);
+ const acting={get current(){return billingActing},set current(v:boolean){billingActing=v}};
  /* Cancel/Switch/Keep unmount the tapped button (the status pill
     takes its place), so keyboard focus fell to <body>. Land on
     the pill that now states the result. */
@@ -49,7 +71,7 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
  const keep=current&&cancelled;
  const confirmDialog=useConfirm();
  async function act(action:'hosted'|'cancel'|'switch'){
-  if(acting.current)return;acting.current=true;
+  if(acting.current)return;acting.current=true;let redirecting=false;
   try{
   /* Glass dialog, not the browser's native confirm() popup (unbranded,
      no danger styling, cramped on phones) — same as Themes/owner. */
@@ -66,35 +88,56 @@ export function BillingActions({slug,planId,priceLabel,hosted,current,subscribed
   try{
    const r=await fetch(`/api/dashboard/${encodeURIComponent(slug)}/billing`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,planId})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok&&d.url){window.location.href=d.url;return;}
+   /* 200 {ok:false} read as success: the card flipped to
+      "Cancelled" though nothing was cancelled (next46 probe). */
+   const ok=r.ok&&d?.ok!==false;
+   /* Only a real payment URL may navigate: an object/javascript:
+      url — or protocol-relative //evil, which the old / test let
+      through to another site (next46 probe) — must not move
+      the seller. */
+   /* A url on a Cancel/Switch answer navigated away and the
+      cancellation never showed (next48 probe) — only hosted
+      checkout may redirect. */
+   if(ok&&action==='hosted'&&typeof d.url==='string'&&(/^(https:\/\/|\/(?![\/\\]))/.test(d.url))){
+    redirecting=true;setBillingBusyAll(true);
+    setTimeout(()=>{billingActing=false;setBillingBusyAll(false);},15000);
+    window.location.href=d.url;return;}
    /* Hosted checkout answered ok with no payment URL: the seller
       read "Saved." and waited for a payment page that never came,
       believing they had paid. Say it did not open. */
-   if(r.ok&&action==='hosted'){say('Payment page did not open — you have not paid. Try again, or ask support.',true);
+   if(ok&&action==='hosted'){say('Payment page did not open — you have not paid. Try again, or ask support.',true);
     setBusy(false);return;}
-   if(r.ok&&(action==='cancel'||action==='switch'))focusStatusRef.current=true;
-   if(r.ok&&action==='cancel')setCancelled(true);
-   if(r.ok&&action==='switch'&&keep)setCancelled(false);
-   if(r.ok&&action==='switch'&&!keep)setSwitched(true);
-   if(r.ok&&(action==='cancel'||action==='switch'))router.refresh();
+   if(ok&&(action==='cancel'||action==='switch'))focusStatusRef.current=true;
+   if(ok&&action==='cancel')setCancelled(true);
+   if(ok&&action==='switch'&&keep)setCancelled(false);
+   if(ok&&action==='switch'&&!keep)setSwitched(true);
+   if(ok&&(action==='cancel'||action==='switch'))router.refresh();
    /* Server says "Switched to growth. Proration…" for a keep — that
       reads as a plan change the seller never made. Say what happened. */
-   say(r.ok?(keep&&action==='switch'
+   say(ok?(keep&&action==='switch'
     ?'Plan kept — cancellation removed. Your store stays Live.'
     :action==='switch'
     ?`Now on ${planId==='growth'?'Growth':'Pro'} — features identical, price updated.`
-    :(d.message||'Saved.')):humanError({status:r.status,server:d.error,action:'Payment',dataSafe:'Your store and plan are unchanged.'}),!r.ok);
+    :(typeof d.message==='string'&&d.message?d.message:'Saved.')):humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Payment',dataSafe:'Your store and plan are unchanged.'}),!ok);
   }catch{say(NETWORK_ERROR('Payment'),true)}
-  setBusy(false);
-  }finally{acting.current=false;}
+  if(!redirecting)setBusy(false);
+  }finally{if(!redirecting)acting.current=false;}
  }
  /* This plan's payment is already confirming: its Pay/Switch button
     sat under "Do not pay again" — a second tap was a second payment.
-    The other plan stays payable (changing your mind is fine). */
+    Neither card stays payable until it clears (next49). */
+ /* No store slug: Pay/Cancel posted to /api/dashboard//billing
+    and could only fail. Say so instead of offering dead buttons. */
+ if(!slug)return <p role="alert" style={{margin:0,minHeight:48,display:'flex',alignItems:'center'}}>
+  Billing could not load for this store — reload the page.</p>;
  if(switched)return <div>
   <span ref={statusRef} tabIndex={-1} role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#ecfccb',border:'1px solid #65a30d',color:'#3f6212',fontWeight:800}}>✓ Current plan</span>
   {msg&&<p ref={msgRef} role={msgErr?'alert':'status'}>{msg}</p>}</div>;
  if(pendingPlan===planId)return <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#fef3c7',border:'1px solid #d97706',color:'#92400e',fontWeight:800}}>Payment confirming — do not pay again</span>;
+ /* Pending Growth still offered Pay Pro under "do not pay again"
+    (next49 probe payPro=1) — a second payment while the first is
+    being checked. No Pay/Switch on either card until it clears. */
+ if(pendingPlan)return <span role="status" style={{minHeight:48,display:'inline-flex',alignItems:'center',padding:'0 16px',borderRadius:999,background:'#fef3c7',border:'1px solid #d97706',color:'#92400e',fontWeight:800}}>Wait for confirmation — do not pay again</span>;
  /* Paid period over (grace/paused) but planStatus still says
     cancelled/active: "Live until period ends" + Keep/Switch promised
     no-charge proration, yet the Stripe sub is gone and the tap lands

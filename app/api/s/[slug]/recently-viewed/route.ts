@@ -46,8 +46,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     select: { id: true, slug: true, title: true, price: true, compareAt: true, image: true, stock: true,
       media: true, options: true, kind: true, preorderReleaseAt: true, preorderDepositPercent: true, shortDescription: true,
       description: true, vendor: true, productType: true, weightKg: true, requiresShipping: true,
-      status: true, visibility: true, publishAt: true, memberOnly: true, reviewsEnabled: true,
-      variants: { where: { active: true }, orderBy: { position: 'asc' },
+      status: true, visibility: true, publishAt: true, memberOnly: true, reviewsEnabled: true, // dec29-next50: no-variant backorder rail sold-out jhoot
+      variants: { orderBy: { position: 'asc' }, // dec29-next50: dead-variant truth
         select: { id: true, title: true, price: true, compareAt: true, stock: true, image: true,
           optionValues: true, weightKg: true, trackStock: true, backorder: true,
           requiresShipping: true, active: true, isDefault: true, position: true } } },

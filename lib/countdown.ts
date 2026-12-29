@@ -28,7 +28,10 @@ export function countdownConfig(settings:any):CountdownConfig{
   link:safeCountdownLink(str(s.countdownLink,500)),
   // Evergreen defaults ON so a freshly installed app ticks immediately
   // (to tonight midnight) before the merchant sets a sale end date.
-  evergreen:s.countdownEvergreen!==false,
+  // Absent defaults on; present corrupt/"off"/null must not resurrect
+  // an expired sale daily — only explicit true-ish keeps evergreen.
+  evergreen:s.countdownEvergreen===undefined||s.countdownEvergreen===true
+    ||s.countdownEvergreen==='true'||s.countdownEvergreen===1||s.countdownEvergreen==='1',
  };
 }
 /** Next local midnight strictly after `now`. */

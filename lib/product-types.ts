@@ -1,4 +1,5 @@
-import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
+import {isLoopbackHost} from './url-guard';
+import {parseStrictNumber,parseStrictDate} from './validation'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 // Product types parity (19 subscriptions/digital, 07 bundles): pure
 // helpers shared by checkout, cart, dashboard and storefront. No DB here
 // so scripts/check-product-types.mjs can unit-test them directly.
@@ -13,8 +14,10 @@ export const INTERVALS = ['day', 'week', 'month', 'year'] as const;
 export type Interval = (typeof INTERVALS)[number];
 export const normalizeInterval = (i: unknown): Interval =>
   (INTERVALS as readonly string[]).includes(String(i)) ? (String(i) as Interval) : 'month';
-export const clampIntervalCount = (n: unknown) =>
-  Math.min(24, Math.max(1, Math.floor(Number(n) || 1)));
+export const clampIntervalCount = (n: unknown) => {
+  const v = parseStrictNumber(n); // next53: [24]/'0x18' manufactured interval
+  return v !== null && v > 0 ? Math.min(24, Math.max(1, Math.floor(v))) : 1;
+};
 
 /** Add N intervals with month-end clamp (Jan 31 + 1 month = Feb 28/29,
  *  never Mar 3). Renewal-date drift is the classic subscription bug. */
@@ -53,8 +56,10 @@ export const intervalLabel = (interval: string, count: number) => {
   return n === 1 ? `every ${unit}` : `every ${n} ${unit}s`;
 };
 export const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
-export const clampPercent = (n: unknown, max = 100) =>
-  Math.min(max, Math.max(0, Number(n) || 0));
+export const clampPercent = (n: unknown, max = 100) => {
+  const v = parseStrictNumber(n); // next53: [90] = 90% plan discount
+  return v !== null ? Math.min(max, Math.max(0, v)) : 0;
+};
 /** Per-cycle subscription price from the one-time price. */
 export const planPrice = (price: number, discountPercent: unknown) =>
   round2(Math.max(0, price) * (1 - clampPercent(discountPercent, 90) / 100));
@@ -66,18 +71,24 @@ export type BundleComponent = { qty: number; stock: number; trackStock?: boolean
  *  tracked here, so cart revalidation removed bundles checkout sells. */
 export function bundleAvailability(components: BundleComponent[]): number | null {
   const tracked = components.filter(c => c.trackStock !== false && c.qty > 0
-    && !String(c.backorder || '').startsWith('allow'));
+    && !(c.backorder==='allow'||c.backorder==='allow_notify'));
   if (!components.length) return 0;
   if (!tracked.length) return null;
   return Math.max(0, Math.min(...tracked.map(c => Math.floor(Math.max(0, c.stock) / c.qty))));
 }
 
-export const isPreorder = (p: { preorderReleaseAt?: Date | string | null }, now = new Date()) =>
-  !!p?.preorderReleaseAt && new Date(p.preorderReleaseAt).getTime() > now.getTime();
+export const isPreorder = (p: { preorderReleaseAt?: Date | string | null }, now = new Date()) => {
+  const d = p?.preorderReleaseAt ? parseStrictDate(p.preorderReleaseAt) : null;
+  return !!d && d.getTime() > now.getTime(); // next53: [future] coerced virtual
+};
 /** Amount charged now for a preorder line; balance is due at release. */
 export function preorderSplit(price: number, depositPercent: unknown) {
-  const pct = depositPercent == null || depositPercent === '' ? 100
-    : Math.min(100, Math.max(0, Number(depositPercent) || 0));
+  // Corrupt/boolean deposit read as 0% = nothing charged now for a
+  // preorder the seller wanted a deposit on. Absent = full price now
+  // (legacy), present-but-invalid = full price now too, never 0.
+  const parsed = parseStrictNumber(depositPercent);
+  const pct = parsed === null ? 100 // next53: []/[0]/'0x0' read 0% deposit
+    : Math.min(100, Math.max(0, parsed));
   const deposit = round2(Math.max(0, price) * pct / 100);
   return { deposit, balance: round2(Math.max(0, price) - deposit), percent: pct };
 }

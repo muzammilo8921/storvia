@@ -2,6 +2,7 @@ import {z} from 'zod';
 import {prisma} from './prisma';
 import {THEME_PRESETS} from './themes';
 import {parseJSON, slugify} from './utils';
+import {strictNumber} from './validation';
 
 /** Owner themes management (complete100/019).
  * Built-in presets live in lib/themes.ts. Owner edits (rename/recolor/disable),
@@ -16,7 +17,7 @@ export const themeTokensSchema = z.object({
   font: z.string().trim().min(1).max(120),
   headerStyle: z.enum(['classic', 'dark', 'centered', 'minimal']),
   cardStyle: z.enum(['soft', 'sharp', 'round', 'flat']),
-  radius: z.coerce.number().int().min(0).max(40),
+  radius: strictNumber(z.number().int().min(0).max(40)), /* z.coerce: true->1, ''/null->0 */
 });
 export type ThemeTokens = z.infer<typeof themeTokensSchema>;
 
@@ -48,7 +49,16 @@ async function readDoc(client: any = prisma): Promise<CatalogDoc> {
   // success claimed). Throw — mutation aborts, catalog intact.
   {
     const row = await client.platformSetting.findUnique({where: {key: OWNER_THEMES_KEY}});
-    const parsed = parseJSON<Partial<CatalogDoc>>(row?.value, {});
+    // Corrupt/non-object doc must not read as {}: mutateCatalog would
+    // write the empty doc back over custom themes/disabled/default
+    // (DB-read arm was fixed; corrupt JSON was not). Throw, doc intact.
+    let parsed: Partial<CatalogDoc> = {};
+    if (String(row?.value || '').trim()) {
+      let v: any; try { v = JSON.parse(row.value); } catch { v = null; }
+      if (!v || typeof v !== 'object' || Array.isArray(v))
+        throw new Error('Theme catalog data is corrupted. Contact support before saving.');
+      parsed = v;
+    }
     // Dedupe custom keys (first wins) + disabled: a duplicated key would
     // make two catalog rows share one identity/default slot.
     const seen = new Set<string>();

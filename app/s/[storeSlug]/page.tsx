@@ -41,11 +41,11 @@ const PRODUCT_SELECT={id:true,slug:true,title:true,price:true,compareAt:true,
  image:true,stock:true,featured:true,media:true,kind:true,description:true,
  shortDescription:true,tags:true,vendor:true,productType:true,status:true,
  visibility:true,publishAt:true,memberOnly:true,reviewsEnabled:true,
- preorderReleaseAt:true,preorderDepositPercent:true,weightKg:true,requiresShipping:true,options:true,
+ preorderReleaseAt:true,preorderDepositPercent:true,weightKg:true,requiresShipping:true,options:true, // dec29-next50: product par trackStock/backorder column nahi (variant par hai) — select mein daalna home ko fallback par gira deta tha
  createdAt:true,collection:{select:{slug:true,title:true}},
  // dec28-next25: home/featured cards need variants or variant-only items
  // show base price + false "Sold out" (same trap fixed on search/related).
- variants:{where:{active:true},orderBy:{position:'asc'},take:200,
+ variants:{orderBy:{position:'asc'},take:200, // dec29-next50: dead-variant truth (inactive bhi parhein, card active filter karta hai)
   select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,
    optionValues:true,weightKg:true,trackStock:true,backorder:true,
    requiresShipping:true,active:true,isDefault:true,position:true}}} as const;

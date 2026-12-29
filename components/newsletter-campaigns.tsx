@@ -1,7 +1,7 @@
 'use client';
 import CustomSelect from './custom-select';
 import {humanError} from '@/lib/human-status';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { EmptyState } from '@/components/empty-state';
 import { useConfirm } from './modal-drawer';
@@ -42,19 +42,27 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
   }), [list]);
 
   useUnsavedGuard(dirty || !!password, 'campaign edits');
+  const lockRef = useRef(false); const confirmRef = useRef(false);
+  const formRef = useRef(form); formRef.current = form;
   async function call(action: string, extra: any = {}, where: 'form'|'list' = 'form') {
+    if (lockRef.current) return null; lockRef.current = true;
+    const sentForm = form; const sentPw = password;
     setMsgAt(where);
     setBusy(action); setMsg(''); setErr('');
     try {
       const r = await fetch('/api/owner/newsletter', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, id: editing?.id || '', ...form, password, ...extra }),
+        body: JSON.stringify({ action, id: editing?.id || '', ...sentForm, password: sentPw, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Campaign',dataSafe:'Nothing was sent.'})); return null; }
+      if (!r.ok || d.ok === false) { setErr(humanError({status:r.status,
+        server: typeof d.error === 'string' ? d.error : undefined,
+        action:'Campaign',dataSafe:'Nothing was sent.'})); return null; }
       const fresh = await fetch('/api/owner/newsletter').then(x => x.json()).catch(() => null);
-      if (['send','schedule','test','unschedule','delete'].includes(action)) setPassword('');
-      if (fresh?.campaigns) setList(fresh.campaigns);
+      // A newer password typed during the action was cleared too.
+      if (['send','schedule','test','unschedule','delete'].includes(action))
+        setPassword(p => p === sentPw ? '' : p);
+      if (Array.isArray(fresh?.campaigns)) setList(fresh.campaigns);
       router.refresh();
       return d;
     } catch {
@@ -62,10 +70,16 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
       // which would disable every button until a manual page reload.
       setErr('Network error — check your connection and try again. Refresh the page to confirm the latest campaign state before retrying a send.');
       return null;
-    } finally { setBusy(''); }
+    } finally { lockRef.current = false; setBusy(''); }
   }
+  const confirmOnce = async (opts: any) => {
+    if (confirmRef.current || lockRef.current) return false;
+    confirmRef.current = true;
+    try { return await confirmDialog(opts); }
+    finally { confirmRef.current = false; }
+  };
   async function discardOk() {
-    return !dirty || await confirmDialog({ title: 'Discard unsaved changes?', danger: true,
+    return !dirty || await confirmOnce({ title: 'Discard unsaved changes?', danger: true,
       description: 'What you typed in this campaign is not saved yet. Discarding loses it — the saved campaign stays as it is.',
       confirmLabel: 'Discard edits', cancelLabel: 'Keep editing' });
   }
@@ -150,22 +164,40 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
         {err && msgAt==='form' && <div className="error" role="alert" style={{ marginTop: 14 }}>{err}</div>}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 18, alignItems: 'center' }}>
           <button className="btn secondary" style={{minHeight:44}} disabled={!!busy} onClick={async () => {
+            const sentForm = form;
             const d = await call(editing ? 'update' : 'create');
-            if (d) { setSnap(JSON.stringify(form)); if (!editing && d.campaign) setEditing(d.campaign); } // SaveStatus says "Draft saved" once
+            if (d) { setSnap(JSON.stringify(sentForm));
+              if (!editing && d.campaign?.id) setEditing(d.campaign);
+              if (JSON.stringify(formRef.current) !== JSON.stringify(sentForm))
+                setMsg('Draft saved — your newer edits are not saved yet.'); }
           }}>{busy ? '…' : 'Save draft'}</button>
           <button className="btn secondary" style={{minHeight:44}} disabled={!!busy || !!sendProblem} onClick={async () => {
             const d = await call('test'); if (d) setMsg('Test email sent to your owner email — check inbox and spam.');
           }}>Send test to me</button>
           <button className="btn secondary" style={{minHeight:44}} disabled={!!busy || !editing || !form.scheduledAt || dirty || pastSchedule || !!sendProblem} title={dirty ? 'Save the draft first' : !form.scheduledAt ? 'Pick a date and time above first' : undefined} onClick={async () => {
-            const d = await call('schedule'); if (d) setMsg(`Scheduled for ${when(d.campaign.scheduledAt)}.`);
+            const d = await call('schedule');
+            if (d) setMsg(d.campaign?.scheduledAt
+              ? `Scheduled for ${when(d.campaign.scheduledAt)}.`
+              : 'Schedule finished, but the time could not be confirmed — check the list below.');
           }}>Schedule</button>
           <button className="btn" style={{minHeight:44}} disabled={!!busy || !editing || dirty || !!sendProblem} title={dirty ? 'Save the draft first' : undefined} onClick={async () => {
-            if (!(await confirmDialog({
+            if (!(await confirmOnce({
               title: `Send "${form.subject || 'this campaign'}" now?`,
               description: `This will go to ${counts[form.audience] ?? 0} recipient(s) straight away and cannot be unsent. Send a test to yourself first if you have not already.`,
               confirmLabel: 'Send now', cancelLabel: 'Not yet' }))) return;
+            const sentForm = form;
             const d = await call('send');
-            if (d?.campaign) { setEditing(null); const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' }; setForm(f0); setSnap(JSON.stringify(f0)); setMsg(`Sent to ${d.campaign.sent} of ${d.campaign.recipients} recipients${d.campaign.failed ? ` (${d.campaign.failed} failed)` : ''}${d.campaign.skipped ? ` (${d.campaign.skipped} unsubscribed skipped)` : ''}.`); } // no reset(): it cleared this confirmation
+            if (d?.campaign) { setEditing(null);
+              const f0={ name: '', subject: '', preheader: '', body: '', html: '', ctaLabel: '', ctaUrl: '', audience: 'platform', scheduledAt: '' };
+              const newer = JSON.stringify(formRef.current) !== JSON.stringify(sentForm);
+              if (!newer) setForm(f0);
+              setSnap(JSON.stringify(f0));
+              const num = (n: any) => typeof n === 'number' && Number.isFinite(n) ? n : null;
+              const sentN = num(d.campaign.sent), recN = num(d.campaign.recipients);
+              setMsg((sentN !== null && recN !== null
+                ? `Sent to ${sentN} of ${recN} recipients${num(d.campaign.failed) ? ` (${d.campaign.failed} failed)` : ''}${num(d.campaign.skipped) ? ` (${d.campaign.skipped} unsubscribed skipped)` : ''}.`
+                : 'Send finished, but the recipient count could not be confirmed — check the list below before sending again.')
+                + (newer ? ' Your newer typing is kept above, unsaved.' : '')); }
           }}>{busy === 'send' ? 'Sending…' : 'Send now'}</button>
           {editing && <button type="button" className="btn secondary" style={{minHeight:44}} disabled={!!busy} onClick={reset}>New campaign</button>}
           {(editing||dirty)&&<SaveStatus busy={busy==='create'||busy==='update'} dirty={dirty} savedLabel="Draft saved" />}
@@ -189,9 +221,9 @@ export function NewsletterCampaigns({ initial, counts, audiences, smtpConfigured
             <td>{c.sentAt ? when(c.sentAt) : c.scheduledAt ? `⏰ ${when(c.scheduledAt)}` : when(c.createdAt)}</td>
             <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {c.status !== 'sent' && c.status !== 'sending' && <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={() => edit(c)}>Edit</button>}
-              {c.status === 'scheduled' && <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { if (await confirmDialog({ title: `Unschedule "${c.name}"?`, description: 'It becomes a draft and will not send by itself. You can schedule it again later.', confirmLabel: 'Unschedule', cancelLabel: 'Keep scheduled' })) { const d = await call('unschedule', { id: c.id }, 'list'); if (d) setMsg('Unscheduled — it is a draft now and will not send by itself.'); } }}>Unschedule</button>}
+              {c.status === 'scheduled' && <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { if (await confirmOnce({ title: `Unschedule "${c.name}"?`, description: 'It becomes a draft and will not send by itself. You can schedule it again later.', confirmLabel: 'Unschedule', cancelLabel: 'Keep scheduled' })) { const d = await call('unschedule', { id: c.id }, 'list'); if (d) setMsg('Unscheduled — it is a draft now and will not send by itself.'); } }}>Unschedule</button>}
               <button className="btn secondary small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { const d = await call('duplicate', { id: c.id }, 'list'); if (d) setMsg('Duplicated as a new draft.'); }}>Duplicate</button>
-              <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { if (await confirmDialog({
+              <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={async () => { if (await confirmOnce({
                 title: `Delete campaign "${c.name}"?`, danger: true,
                 description: 'The draft and its send history will be removed. This cannot be undone.' + (editing?.id === c.id && dirty ? ' Your unsaved edits to it in the editor will be discarded.' : ''),
                 confirmLabel: 'Delete campaign', cancelLabel: 'Keep it' })) { const d = await call('delete', { id: c.id }, 'list');

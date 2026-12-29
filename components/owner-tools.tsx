@@ -20,6 +20,7 @@ export function OwnerTools(){
  const [results,setResults]=useState<Result[]>(PAGES);const [hi,setHi]=useState(0);
  const [notes,setNotes]=useState<Note[]>([]);const [notesOpen,setNotesOpen]=useState(false);
  const [notesErr,setNotesErr]=useState(false);const [searchErr,setSearchErr]=useState(false);const searchSeq=useRef(0);
+ const notesSeq=useRef(0);
  const inputRef=useRef<HTMLInputElement>(null);const rootRef=useRef<HTMLDivElement>(null);const bellRef=useRef<HTMLButtonElement>(null);const notesOpenRef=useRef(false);notesOpenRef.current=notesOpen;
  useEffect(()=>{
   const onKey=(e:KeyboardEvent)=>{
@@ -31,18 +32,29 @@ export function OwnerTools(){
  useEffect(()=>{if(open)setTimeout(()=>inputRef.current?.focus(),30);},[open]);
  useEffect(()=>{if(!notesOpen)return;const onDown=(e:PointerEvent)=>{if(rootRef.current&&!rootRef.current.contains(e.target as Node))setNotesOpen(false);};
   document.addEventListener('pointerdown',onDown);return ()=>document.removeEventListener('pointerdown',onDown);},[notesOpen]);
- const loadNotes=()=>fetch('/api/owner/notifications').then(r=>r.ok?r.json():Promise.reject()).then(d=>{setNotes(d.items||[]);setNotesErr(false);}).catch(()=>setNotesErr(true));
+ const loadNotes=()=>{const seq=++notesSeq.current;
+  fetch('/api/owner/notifications').then(async r=>{const d=await r.json().catch(()=>null);
+   if(!r.ok||d?.ok===false||!Array.isArray(d?.items))throw new Error('bad');return d;})
+  .then(d=>{if(seq!==notesSeq.current)return;
+   setNotes(d.items.filter((n:any)=>n&&typeof n.label==='string'&&typeof n.href==='string'));setNotesErr(false);})
+  .catch(()=>{if(seq===notesSeq.current)setNotesErr(true);});};
  useEffect(()=>{loadNotes();},[]);
  useEffect(()=>{
   const query=q.trim();const seq=++searchSeq.current;
-  if(query.length<2){setSearchErr(false);setResults(PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase())));setHi(0);return;}
+  // Drop the previous query's server results at once — Enter during the
+  // debounce must not open a ghost result for what was typed before.
+  setResults(PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase())));setHi(0);
+  if(query.length<2){setSearchErr(false);return;}
   const t=setTimeout(()=>{
-   fetch(`/api/owner/search?q=${encodeURIComponent(query)}`).then(r=>r.ok?r.json():Promise.reject())
+   fetch(`/api/owner/search?q=${encodeURIComponent(query)}`).then(async r=>{const d=await r.json().catch(()=>null);
+     if(!r.ok||d?.ok===false||!Array.isArray(d?.results))throw new Error('bad');return d;})
     .then(d=>{if(seq!==searchSeq.current)return; // a slow earlier reply must not overwrite newer typing
      setSearchErr(false);
      const pages=PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase()));
      const seen=new Set(pages.map(p=>p.href));
-     setResults([...pages,...(d?.results||[]).filter((r:Result)=>!seen.has(r.href))]);setHi(0);})
+     const extra=d.results.filter((r:any)=>r&&typeof r.label==='string'&&typeof r.href==='string'&&!seen.has(r.href)&&seen.add(r.href))
+       .map((r:any)=>({kind:String(r.kind||'Result'),label:r.label,sub:String(r.sub||''),href:r.href}));
+     setResults([...pages,...extra]);setHi(0);})
     .catch(()=>{if(seq!==searchSeq.current)return;setSearchErr(true);
      setResults(PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase())));setHi(0);});
   },220);
@@ -81,10 +93,10 @@ export function OwnerTools(){
    .ot-item b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
    .ot-item span.sub{display:block;font-size:12.5px;color:#7d8f66;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   `}</style>
-  <button type="button" className="ot-btn" onClick={()=>setOpen(true)} aria-label="Search stores">
+  <button type="button" className="ot-btn" onClick={()=>{setNotesOpen(false);setOpen(true);}} aria-label="Search stores">
    Search stores <kbd>Ctrl K</kbd>
   </button>
-  <button type="button" ref={bellRef} className="ot-btn ot-bell" aria-haspopup="menu" onClick={()=>{if(!notesOpen)loadNotes();setNotesOpen(o=>!o)}} aria-label={`Notifications${notes.length?`, ${notes.length}`:''}`} aria-expanded={notesOpen}>
+  <button type="button" ref={bellRef} className="ot-btn ot-bell" aria-haspopup="menu" onClick={()=>{if(!notesOpen){loadNotes();setOpen(false);}setNotesOpen(o=>!o)}} aria-label={`Notifications${notes.length?`, ${notes.length}`:''}`} aria-expanded={notesOpen}>
    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/><path d="M10 20a2.2 2.2 0 0 0 4 0" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
    {notes.length>0&&<span className="ot-count">{notes.length}</span>}
   </button>
@@ -102,7 +114,7 @@ export function OwnerTools(){
      onKeyDown={e=>{
       if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>Math.min(results.length-1,h+1));}
       else if(e.key==='ArrowUp'){e.preventDefault();setHi(h=>Math.max(0,h-1));}
-      else if(e.key==='Enter'){e.preventDefault();go(results[hi]);}
+      else if(e.key==='Enter'){e.preventDefault();go(results[Math.min(hi,results.length-1)]);}
      }}/>
     <div className="ot-list">
      {searchErr&&<div className="ot-empty" role="alert">Store/user search could not load — showing pages only.</div>}

@@ -4,6 +4,7 @@
 // Storvia (COD / bank transfer), so this records the decision honestly —
 // it never claims a payment gateway refunded anything.
 
+import { parseStrictNumber } from './validation';
 export type RefundKind = 'refund' | 'return';
 
 export function validateRefund(input: {
@@ -11,18 +12,28 @@ export function validateRefund(input: {
   orderStatus: string; orderTotal: number;
 }): { ok: true; kind: RefundKind; amount: number; reason: string; nextStatus: string }
   | { ok: false; error: string } {
-  const kind = input.kind === 'return' ? 'return' : input.kind === 'refund' ? 'refund' : null;
+  const kindRaw = typeof input.kind === 'string' ? input.kind.trim().toLowerCase() : '';
+  const kind = kindRaw === 'return' ? 'return' : kindRaw === 'refund' ? 'refund' : null;
   if (!kind) return { ok: false, error: 'Choose refund or return.' };
-  if (input.orderStatus === 'draft')
+  // next52: status variants (" REFUNDED ") dodged the terminal-state
+  // checks; amount [100]/"0x64"/true coerced; a corrupt orderTotal
+  // (NaN) made amount>total false = unlimited refund. Normalise the
+  // status, strict-parse both money values, fail closed on either.
+  const status = String(input.orderStatus || '').trim().toLowerCase();
+  if (status === 'draft')
     return { ok: false, error: 'This is a draft order — convert or delete it instead of refunding.' };
-  if (['cancelled', 'refunded', 'returned'].includes(input.orderStatus))
-    return { ok: false, error: `This order is already ${input.orderStatus}.` };
-  if (kind === 'return' && !['shipped', 'delivered'].includes(input.orderStatus))
+  if (['cancelled', 'refunded', 'returned'].includes(status))
+    return { ok: false, error: `This order is already ${status}.` };
+  if (kind === 'return' && !['shipped', 'delivered'].includes(status))
     return { ok: false, error: 'Only shipped or delivered orders can be returned. Cancel or refund instead.' };
-  const amount = Math.round(Number(input.amount) * 100) / 100;
+  const parsed = parseStrictNumber(input.amount);
+  const amount = parsed == null ? NaN : Math.round(parsed * 100) / 100;
   if (!Number.isFinite(amount) || amount <= 0)
     return { ok: false, error: 'Enter a refund amount greater than 0.' };
-  if (amount > Math.round(input.orderTotal * 100) / 100)
+  const total = parseStrictNumber(input.orderTotal);
+  if (total == null || total < 0)
+    return { ok: false, error: 'Order total could not be verified. Refresh and try again.' };
+  if (amount > Math.round(total * 100) / 100)
     return { ok: false, error: `Amount cannot exceed the order total (${input.orderTotal}).` };
   const reason = String(input.reason || '').trim().slice(0, 300);
   if (!reason) return { ok: false, error: 'Add a short reason (shown in the order note).' };

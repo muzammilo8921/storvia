@@ -1,7 +1,7 @@
 'use client';
 import CustomSelect from './custom-select';
 // Agent 82 — Checkout settings form (glass-card dashboard style via shared classes).
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import type {CheckoutSettings} from '@/lib/checkout-settings';
@@ -46,7 +46,9 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
  const problems=Object.values(prob);
  const probEl=(k:string)=>prob[k]?<p role="alert" style={{color:'#b91c1c',fontWeight:700,fontSize:13,margin:'4px 0'}}>{prob[k]}</p>:null;
  useUnsavedGuard(dirty,'checkout settings');
- const set=(k:keyof CheckoutSettings,v:any)=>setS(p=>({...p,[k]:v}));
+ const curRef=useRef('');curRef.current=JSON.stringify({s,tipText,nums});
+ const lockRef=useRef(false);
+ const set=(k:keyof CheckoutSettings,v:any)=>{setMsg('');setErr('');setS(p=>({...p,[k]:v}))};
  const toggle=(k:keyof CheckoutSettings,label:string,hint:string)=>(
   <label style={{display:'flex',gap:12,alignItems:'center',cursor:'pointer',margin:'6px 0',minHeight:44}}>
    <input type="checkbox" checked={!!s[k]} onChange={e=>set(k,e.target.checked)} style={{width:22,height:22,marginTop:2}}/>
@@ -56,15 +58,21 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    <h3 style={{marginTop:0}}>{title}</h3><p className="muted" style={{marginTop:-8}}>{sub}</p>{children}</section>);
 
  async function save(e:React.FormEvent){
-  e.preventDefault();if(busy||problems.length)return;setBusy(true);setMsg('');setErr('');
+  e.preventDefault();if(lockRef.current||problems.length)return;lockRef.current=true;
+  const sentSnap=curRef.current;setBusy(true);setMsg('');setErr('');
   try{
    const r=await fetch(`/api/dashboard/${slug}/checkout-settings`,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({checkout:s})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok){setS(d.checkout);setSnapshot(JSON.stringify(d.checkout));setTipText((d.checkout.tipPresets||[]).join(', '));setNums({gift:String(d.checkout.giftWrapFee),qty:String(d.checkout.maxQuantityPerItem),items:String(d.checkout.maxItemsPerOrder)});setMsg('Your storefront checkout now uses these rules.');router.refresh();}
+   if(r.ok&&d.ok!==false){const saved=d.checkout||s;setSnapshot(JSON.stringify(saved));
+    // Typing during the save stays and stays dirty, not overwritten
+    // by the sent snapshot under a "now uses these rules" banner.
+    if(curRef.current===sentSnap){setS(saved);setTipText((saved.tipPresets||[]).join(', '));setNums({gift:String(saved.giftWrapFee),qty:String(saved.maxQuantityPerItem),items:String(saved.maxItemsPerOrder)});setMsg('Your storefront checkout now uses these rules.')}
+    else setMsg('Saved — your newer edits are not saved yet. Tap Save again.');
+    router.refresh();}
    else setErr(humanError({status:r.status,server:d.error}));
   }catch{setErr(NETWORK_ERROR());}
-  setBusy(false);
+  lockRef.current=false;setBusy(false);
  }
  return <form onSubmit={save}>
 
@@ -96,7 +104,7 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
     <input id="co-tip-label" className="input" maxLength={60} value={s.tipLabel} onChange={e=>set('tipLabel',e.target.value)}/>{probEl('tipLabel')}
     <label htmlFor="co-tip-presets">Tip percentages (comma separated, up to 5)</label>
     <input id="co-tip-presets" className="input" inputMode="numeric" value={tipText} placeholder="5, 10, 15"
-     onChange={e=>{setTipText(e.target.value);set('tipPresets',[...new Set(e.target.value.split(',').map(n=>Math.floor(Number(n.trim()))).filter(n=>n>=1&&n<=100))].sort((a,b)=>a-b).slice(0,5));}}/>
+     onChange={e=>{setMsg('');setErr('');setTipText(e.target.value);set('tipPresets',[...new Set(e.target.value.split(',').map(n=>Math.floor(Number(n.trim()))).filter(n=>n>=1&&n<=100))].sort((a,b)=>a-b).slice(0,5));}}/>
     {probEl('tip')}<p className="muted" style={{fontSize:12,marginTop:4}}>Saved as: {(s.tipPresets||[]).length?(s.tipPresets||[]).map(n=>n+'%').join(', '):'none — add at least one, or turn tips off.'}</p>
     {toggle('allowCustomTip','Allow custom tip amount','Customers can type their own amount instead of a percentage.')}
    </>}
@@ -104,7 +112,7 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    {toggle('giftWrapEnabled','Gift wrap','Adds a gift-wrap checkbox at checkout.')}
    {s.giftWrapEnabled&&<><label htmlFor="co-gift-fee">Gift wrap fee (0 = free)</label>
     <input id="co-gift-fee" className="input" type="number" min={0} step="0.01" style={{maxWidth:220}} value={nums.gift} aria-invalid={!!prob.gift}
-     onChange={e=>{setNums(n=>({...n,gift:e.target.value}));if(!numBad(e.target.value,0,100000))set('giftWrapFee',Number(e.target.value))}}/>{probEl('gift')}</>}
+     onChange={e=>{setMsg('');setErr('');setNums(n=>({...n,gift:e.target.value}));if(!numBad(e.target.value,0,100000))set('giftWrapFee',Number(e.target.value))}}/>{probEl('gift')}</>}
   </>)}
 
   {section('Consent','Checkboxes customers see before placing an order.',<>
@@ -123,10 +131,10 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    <div className="form-grid">
     <div><label htmlFor="co-max-qty">Max quantity per item</label>
      <input id="co-max-qty" className="input" type="number" min={1} max={99} value={nums.qty} aria-invalid={!!prob.qty}
-      onChange={e=>{setNums(n=>({...n,qty:e.target.value}));if(!numBad(e.target.value,1,99,true))set('maxQuantityPerItem',Number(e.target.value))}}/>{probEl('qty')}</div>
+      onChange={e=>{setMsg('');setErr('');setNums(n=>({...n,qty:e.target.value}));if(!numBad(e.target.value,1,99,true))set('maxQuantityPerItem',Number(e.target.value))}}/>{probEl('qty')}</div>
     <div><label htmlFor="co-max-items">Max items per order (0 = unlimited)</label>
      <input id="co-max-items" className="input" type="number" min={0} max={10000} value={nums.items} aria-invalid={!!prob.items}
-      onChange={e=>{setNums(n=>({...n,items:e.target.value}));if(!numBad(e.target.value,0,10000,true))set('maxItemsPerOrder',Number(e.target.value))}}/>{probEl('items')}</div>
+      onChange={e=>{setMsg('');setErr('');setNums(n=>({...n,items:e.target.value}));if(!numBad(e.target.value,0,10000,true))set('maxItemsPerOrder',Number(e.target.value))}}/>{probEl('items')}</div>
    </div>
   </>)}
 

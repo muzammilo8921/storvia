@@ -1,5 +1,6 @@
 'use client';
 import {useEffect, useState} from 'react';
+import {currencyExponent} from '@/lib/markets'; // dec29-next55 JPY/KWD exponent
 // Shopper subscription page (silent7): Roman labels, Rs whole numbers,
 // readable dates, busy-lock so a double-tap cannot pause+cancel, and a
 // two-step confirm before cancel — one accidental tap used to cancel
@@ -12,7 +13,7 @@ const STATUS: Record<string, string> = {
 const INTERVAL: Record<string, string> = {day: 'din', week: 'hafta', month: 'mahina', year: 'saal'};
 const fmtDate = (v: any) => v ? new Date(v).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}) : '—';
 const fmtMoney = (n: any, cur: string) => /^(rs|pkr)$/i.test(String(cur || '').trim())
-  ? `Rs ${Math.round(Number(n || 0)).toLocaleString()}` : `${cur} ${Number(n || 0).toLocaleString(undefined, {maximumFractionDigits: 2})}`;
+  ? `Rs ${Math.round(Number(n || 0)).toLocaleString()}` : `${cur} ${Number(n || 0).toLocaleString(undefined, {maximumFractionDigits: currencyExponent(cur)})}`;
 const btn = {minHeight: 52, justifyContent: 'center'} as const;
 
 export function SubscriptionManage({slug, token}: {slug: string; token: string}) {

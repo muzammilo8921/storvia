@@ -5,6 +5,7 @@
 // preview here never spends anything.
 import { randomInt } from 'node:crypto';
 import { expiryInstant } from './discounts';
+import { isOnValue, parseStrictDate, parseStrictNumber } from './validation';
 
 export type GiftCardLike = {
   code: string; balance: number; initial: number;
@@ -19,11 +20,21 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export type GiftCardStatus = 'active' | 'inactive' | 'expired' | 'empty';
 
 export function giftCardStatus(card: GiftCardLike, now = new Date()): GiftCardStatus {
-  if (!card.active) return 'inactive';
-  // Date-only expiry (dashboard picker, UTC midnight) means valid through
-  // that day — same rule as discounts (expiryInstant), not dead at 00:01.
-  if (card.expiresAt && expiryInstant(card.expiresAt) < now) return 'expired';
-  if (!(card.balance > 0)) return 'empty';
+  // next52 fail-closed: active:"false" is truthy (spendable disabled
+  // card), a corrupt/wrong-type expiresAt never compared < now (eternal
+  // card), balance:[500]/"0x1f4" coerced spendable. Only on-values are
+  // active; a present expiry must parse strict or the card is expired;
+  // balance must be a plain finite number.
+  if (!isOnValue(card.active)) return 'inactive';
+  if (card.expiresAt != null && card.expiresAt !== '') {
+    const at = parseStrictDate(card.expiresAt);
+    if (!at) return 'expired';
+    // Date-only expiry (dashboard picker, UTC midnight) means valid through
+    // that day — same rule as discounts (expiryInstant), not dead at 00:01.
+    if (expiryInstant(at) < now) return 'expired';
+  }
+  const balance = parseStrictNumber(card.balance);
+  if (balance == null || !(balance > 0)) return 'empty';
   return 'active';
 }
 
@@ -48,8 +59,9 @@ export function evaluateGiftCard(
   if (status === 'inactive') return fail(status, 'This gift card is no longer active.');
   if (status === 'expired') return fail(status, 'This gift card has expired.');
   if (status === 'empty') return fail(status, 'This gift card has no balance left.');
-  const balance = round2(card.balance);
-  const due = total == null ? balance : Math.max(0, total);
+  const balance = round2(parseStrictNumber(card.balance) ?? 0);
+  // Corrupt total ([300]/NaN) applied NaN; strict-parse, else due 0.
+  const due = total == null ? balance : Math.max(0, parseStrictNumber(total) ?? 0);
   const applied = round2(Math.min(balance, due));
   return {
     ok: true, status, balance, applied,
@@ -69,9 +81,11 @@ export function generateGiftCode(): string {
 export function giftCardSummary(cards: GiftCardLike[], now = new Date()) {
   let outstanding = 0, issued = 0, redeemed = 0, active = 0;
   for (const c of cards) {
-    issued += Math.max(0, c.initial || 0);
-    redeemed += Math.max(0, (c.initial || 0) - Math.max(0, c.balance || 0));
-    if (giftCardStatus(c, now) === 'active') { active++; outstanding += Math.max(0, c.balance); }
+    const initial = Math.max(0, parseStrictNumber(c.initial) ?? 0);
+    const balance = Math.max(0, parseStrictNumber(c.balance) ?? 0);
+    issued += initial;
+    redeemed += Math.max(0, initial - balance);
+    if (giftCardStatus(c, now) === 'active') { active++; outstanding += balance; }
   }
   return {
     total: cards.length, active,

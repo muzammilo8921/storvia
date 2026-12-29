@@ -1,7 +1,7 @@
 'use client';
 import CustomSelect from './custom-select';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { CustomerSegmentsBar, type SavedSegment } from './customer-segments-ui';
 import { evaluateSegment } from '@/lib/customer-segments';
 import Link from 'next/link';
@@ -45,6 +45,11 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
   const [err, setErrState] = useState<{zone:'form'|'bulk'|'list';msg:string}>({zone:'list',msg:''});
   const setErr=(msg:string,zone:'form'|'bulk'|'list'='list')=>setErrState({zone,msg});
   const [busy, setBusy] = useState(false);
+  // busy is set only after confirm dialogs (delete/block): a
+  // double-tap queued two dialogs and confirming both ran twice.
+  const actingRef = useRef(false);
+  const formCurRef = useRef(''); formCurRef.current = JSON.stringify(form);
+  const triggerRef = useRef<HTMLElement | null>(null); // focus returns here on form close
   const [savedId, setSavedId] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -78,7 +83,9 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     title: 'Discard unsaved customer changes?', danger: true,
     description: 'What you typed in the customer form has not been saved.',
     confirmLabel: 'Discard', cancelLabel: 'Keep editing' });
-  async function openForm(c?: CustomerRow) {
+  async function openForm(c?: CustomerRow, ev?: any) {
+    if (actingRef.current) return; // a save finishing would close this new form
+    if (ev?.currentTarget) triggerRef.current = ev.currentTarget;
     if (!(await discardFormOk())) return;
     const next = Object.fromEntries(FIELDS.map((f) => [f.key, c ? String(c[f.key] ?? '') : '']));
     setForm(next); setFormSnap(JSON.stringify(next));
@@ -87,30 +94,41 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     requestAnimationFrame(()=>document.getElementById('cust-form')
      ?.scrollIntoView({behavior:'smooth',block:'start'}));
   }
-  async function closeForm() { if (await discardFormOk()) { setShowForm(false); setEditing(null); } }
+  async function closeForm() { if (actingRef.current) return;
+    if (await discardFormOk()) { setShowForm(false); setEditing(null); triggerRef.current?.focus?.(); } }
   // Adding with an email that already exists silently overwrites that
   // customer on the server (upsert) — name it and block instead.
   const dupEmail = showForm && form.email?.trim()
     ? rows.find((r) => r.id !== editing?.id && r.email.toLowerCase() === form.email.trim().toLowerCase()) : null;
   const emailBad = showForm && !!form.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim());
   async function save(e: React.FormEvent) {
-    e.preventDefault(); if (busy) return;
+    e.preventDefault(); if (actingRef.current) return; actingRef.current = true;
+    try {
     if (!form.name?.trim() || !form.email?.trim() || dupEmail || emailBad) {
       document.getElementById(!form.name?.trim() ? 'cust-name' : 'cust-email')?.focus(); return; }
     setErr('','form'); setBusy(true);
+    const sentForm = JSON.stringify(form); const wasEditing = !!editing;
     const url = editing ? `/api/dashboard/${slug}/customers/${editing.id}` : `/api/dashboard/${slug}/customers`;
     try {
-      const r = await fetch(url, { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
+      const r = await fetch(url, { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: sentForm });
       const d = await r.json().catch(() => ({}));
-      if (r.ok) { setFormSnap(JSON.stringify(form)); setShowForm(false); setEditing(null); toast.success(editing ? 'Customer updated.' : 'Customer added.'); router.refresh(); }
-      else setErr(humanError({status:r.status,server:d.error,action:'Customer update'}),'form');
+      if (r.ok && d?.ok !== false) { setFormSnap(sentForm);
+        // Typing during the save was eaten by closing the form.
+        if (formCurRef.current === sentForm) { setShowForm(false); setEditing(null);
+          toast.success(wasEditing ? 'Customer updated.' : 'Customer added.');
+          requestAnimationFrame(() => triggerRef.current?.focus?.()); }
+        else toast.success('Customer saved — your newer edits are not saved yet.');
+        router.refresh(); }
+      else setErr(humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Customer update',dataSafe:'Nothing was saved — your edits are still here.'}),'form');
     } catch {
       // Network failure: keep the form (and typed values) open so the seller can retry.
       setErr('Could not reach the server. Check your connection and try again.','form');
     } finally { setBusy(false); }
+    } finally { actingRef.current = false; }
   }
   async function del(c: CustomerRow) {
-    if (busy) return;
+    if (busy || actingRef.current) return; actingRef.current = true;
+    try {
     const openHere = showForm && editing?.id === c.id;
     const ok = await confirmDialog({ title: `Delete ${c.name}?`,
       description: 'Their past orders stay, unlinked from this customer. This cannot be undone.'
@@ -120,47 +138,59 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     setBusy(true); setErr('');
     try {
       const r = await fetch(`/api/dashboard/${slug}/customers/${c.id}`, { method: 'DELETE' });
-      if (r.ok) {
+      const dd = await r.json().catch(() => ({}));
+      if (r.ok && dd?.ok !== false) {
         if (openId === c.id) setOpenId(null);
         if (editing?.id === c.id) { setEditing(null); setShowForm(false); }
+        // A deleted id left in the selection kept a ghost bulk bar
+        // ("1 selected", hidden) acting on a customer who is gone.
+        setSelected((s) => { const n = new Set(s); n.delete(c.id); return n; });
         toast.success('Customer deleted.'); router.refresh();
       } else {
-        const d = await r.json().catch(() => ({}));
-        setErr(humanError({status:r.status,server:d.error,action:'Customer update'}));
+        setErr(humanError({status:r.status,server:typeof dd?.error==='string'?dd.error:typeof dd?.message==='string'?dd.message:undefined,action:'Customer update',dataSafe:'The customer was not deleted.'}));
       }
     } catch {
       setErr('Could not reach the server. Check your connection and try again.');
     } finally { setBusy(false); }
+    } finally { actingRef.current = false; }
   }
   async function bulkTagApply(mode: 'add' | 'remove') {
-    if (busy || !selected.size || !bulkTag.trim()) return;
+    if (actingRef.current || !selected.size || !bulkTag.trim()) return; actingRef.current = true;
+    const sentIds = [...selected]; const sentTag = bulkTag;
     setBusy(true); setErr('','bulk');
     try {
       const r = await fetch(`/api/dashboard/${slug}/crm`, { method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'bulk-tag', ids: [...selected], tags: bulkTag, mode }) });
+        body: JSON.stringify({ action: 'bulk-tag', ids: sentIds, tags: sentTag, mode }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(humanError({status:r.status,server:d.error,action:'Customer update'}));
-      toast.success(`${mode === 'add' ? 'Tagged' : 'Untagged'} ${d.updated} customer(s).`);
-      setSelected(new Set()); setBulkTag(''); router.refresh();
-    } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Tagging'),'bulk'); } finally { setBusy(false); }
+      if (!r.ok || d?.ok === false) throw new Error(humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Customer update',dataSafe:'Nothing was tagged.'}));
+      toast.success(`${mode === 'add' ? 'Tagged' : 'Untagged'} ${Number.isFinite(d.updated) ? d.updated : sentIds.length} customer(s).`);
+      // Clear only what was sent: selections/tag typed during the save
+      // were wiped by a blanket clear.
+      setSelected((s) => new Set([...s].filter((id) => !sentIds.includes(id))));
+      setBulkTag((t) => t === sentTag ? '' : t); router.refresh();
+    } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Tagging'),'bulk'); }
+    finally { setBusy(false); actingRef.current = false; }
   }
   async function bulkStatusApply(status: 'blocked' | 'active') {
-    if (busy || !selected.size) return;
+    if (busy || actingRef.current || !selected.size) return; actingRef.current = true;
+    try {
     if (status === 'blocked' && !(await confirmDialog({
       title: `Block ${selected.size} customer(s)?`,
       description: 'Blocked customers cannot sign in or check out with their account; their live sessions are revoked. Past orders stay.',
       confirmLabel: 'Block customers', cancelLabel: 'Keep active', danger: true }))) return;
     setBusy(true); setErr('','bulk');
+    const sentIds = [...selected];
     try {
       const r = await fetch(`/api/dashboard/${slug}/crm`, { method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'bulk-status', ids: [...selected], status }) });
+        body: JSON.stringify({ action: 'bulk-status', ids: sentIds, status }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(humanError({status:r.status,server:d.error,action:'Customer update'}));
-      toast.success(`${status === 'blocked' ? 'Blocked' : 'Unblocked'} ${d.updated} customer(s).`);
-      setSelected(new Set()); router.refresh();
+      if (!r.ok || d?.ok === false) throw new Error(humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Customer update',dataSafe:'Nobody was blocked or unblocked.'}));
+      toast.success(`${status === 'blocked' ? 'Blocked' : 'Unblocked'} ${Number.isFinite(d.updated) ? d.updated : sentIds.length} customer(s).`);
+      setSelected((s) => new Set([...s].filter((id) => !sentIds.includes(id)))); router.refresh();
     } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Customer update'),'bulk'); } finally { setBusy(false); }
+    } finally { actingRef.current = false; }
   }
   function exportCsv() {
     const blob = new Blob([customersCsv(visible)], { type: 'text/csv' });
@@ -168,7 +198,17 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     a.href = URL.createObjectURL(blob); a.download = `customers-${slug}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  const reset = (fn: () => void) => () => { fn(); setPage(1); };
+  const reset = (fn: () => void) => () => { fn(); setPage(1); if (err.zone === 'list') setErr(''); };
+  // Deselecting everyone hid the bulk bar but kept its typed tag:
+  // the unsaved guard then warned over a field nobody could see.
+  useEffect(() => { if (!selected.size && bulkTag) setBulkTag(''); }, [selected, bulkTag]);
+  // Ghost selections: ids deleted/refreshed away stayed selected and
+  // bulk actions acted on customers who no longer exist.
+  useEffect(() => { const ids = new Set(rows.map((r) => r.id));
+    setSelected((s) => { const n = new Set([...s].filter((id) => ids.has(id))); return n.size === s.size ? s : n; });
+    if (openId && !ids.has(openId)) setOpenId(null);
+    if (savedId && !segments.some((x) => x.id === savedId)) setSavedId(null);
+  }, [rows, segments]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
@@ -199,7 +239,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         <span className="muted" style={{ fontSize: 13 }}>Tags:</span>
         {allTags.map((t) => <button key={t} aria-pressed={tagFilter === t} className="pill"
           style={{minHeight:44,padding:'8px 14px',cursor:'pointer',...(tagFilter === t ? { background: 'var(--accent,#7c3aed)', color: '#fff' } : {})}}
-          onClick={() => { setTagFilter(tagFilter === t ? '' : t); setPage(1); }}>{t}</button>)}
+          onClick={() => { setTagFilter(tagFilter === t ? '' : t); setPage(1); if (err.zone === 'list') setErr(''); }}>{t}</button>)}
       </div>}
       {selected.size > 0 && <div className="card row" style={{ gap: 8, flexWrap:'wrap', overflowX:'visible', width: '100%', marginBottom: 12, alignItems: 'center' }}>
         <b>{selected.size} selected</b>
@@ -212,7 +252,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         {canExport && <a className="btn secondary small" style={{...B44,display:'inline-flex',alignItems:'center'}} href={`/api/dashboard/${slug}/crm?export=csv&ids=${[...selected].join(',')}`}>Export selected CSV</a>}
         <button className="btn secondary small" style={B44} disabled={busy} onClick={() => bulkStatusApply('blocked')}>Block</button>
         <button className="btn secondary small" style={B44} disabled={busy} onClick={() => bulkStatusApply('active')}>Unblock</button>
-        <button className="btn secondary small" style={B44} onClick={() => setSelected(new Set())}>Clear</button>
+        <button className="btn secondary small" style={B44} onClick={() => { setSelected(new Set()); setBulkTag(''); if (err.zone === 'bulk') setErr(''); }}>Clear</button>
         {err.zone==='bulk'&&err.msg&&<div className="error" role="alert" style={{flexBasis:'100%'}}>{err.msg}</div>}
       </div>}
       <div className="row between" style={{ gap: 10, flexWrap:'wrap', width: '100%', marginBottom: 14 }}>
@@ -223,11 +263,11 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
             onClick={() => { setQ(''); setPage(1); }}>×</button>}
         </div>
         <div className="row" style={{ gap: 8, flexWrap:'wrap', width: 'auto' }}>
-          <CustomSelect className="input" aria-label="Sort customers" style={{ width: 180 }} value={sort} onChange={(e) => { setSort(e.target.value as CustomerSort); setPage(1); }}>
+          <CustomSelect className="input" aria-label="Sort customers" style={{ width: 180 }} value={sort} onChange={(e) => { setSort(e.target.value as CustomerSort); setPage(1); if (err.zone === 'list') setErr(''); }}>
             {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </CustomSelect>
           {canExport&&<button className="btn secondary" style={B44} onClick={exportCsv} disabled={!visible.length}>Export shown CSV ({visible.length})</button>}
-          <button className="btn" style={B44} onClick={() => openForm()}>Add customer</button>
+          <button className="btn" style={B44} disabled={busy} onClick={(e) => openForm(undefined, e)}>Add customer</button>
         </div>
       </div>
       {err.zone==='list'&&err.msg && <div className="error" role="alert">{err.msg}</div>}
@@ -254,7 +294,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
           <div className="row" style={{ marginTop: 18 }}>
             <button className="btn" style={B44} disabled={busy || !formDirty || !!dupEmail || emailBad}>{busy ? 'Saving…' : 'Save'}</button>
             {(editing||formDirty)&&<SaveStatus dirty={formDirty} busy={busy} />}
-            <button type="button" className="btn secondary" style={B44} onClick={closeForm}>Cancel</button>
+            <button type="button" className="btn secondary" style={B44} disabled={busy} onClick={closeForm}>Cancel</button>
           </div>
         </form>
       )}
@@ -297,7 +337,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
                       <button className="btn secondary small" style={B44} aria-expanded={openId === c.id} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
                         {openId === c.id ? 'Hide' : 'History'}
                       </button>
-                      <button className="btn secondary small" style={B44} onClick={() => openForm(c)}>Edit</button>
+                      <button className="btn secondary small" style={B44} disabled={busy} onClick={(e) => openForm(c, e)}>Edit</button>
                       <button className="btn danger small" style={B44} disabled={busy} onClick={() => del(c)}>Delete</button>
                     </div></td>
                   </tr>
@@ -327,7 +367,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       </div>
 
       <PanelPagination page={cur} perPage={perPage} total={visible.length} label="Customers pages"
-        onSelect={(p, per) => { setPerPage(per); setPage(p); }} />
+        onSelect={(p, per) => { setPerPage(per); setPage(p); if (err.zone === 'list') setErr(''); }} />
     </div>
   );
 }

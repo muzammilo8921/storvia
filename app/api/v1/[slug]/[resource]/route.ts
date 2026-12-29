@@ -129,7 +129,7 @@ async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string
     for(const l of lines){
      if(!l.trackStock)continue; // digital/membership/untracked: no decrement
      if(l.variantId){
-      const allowBack=l.backorder.startsWith('allow');
+      const allowBack=(l.backorder==='allow'||l.backorder==='allow_notify');
       const r=await tx.variant.updateMany({where:{id:l.variantId,active:true,...(allowBack?{}:{stock:{gte:l.quantity}})},data:{stock:{decrement:l.quantity}}});
       if(!r.count)throw new Error('STOCK');
       const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true,trackStock:true,active:true}});

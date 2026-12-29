@@ -1,7 +1,7 @@
 'use client';
 // DiscountTools — generate a code + copy shareable auto-apply links.
 // Glass/minimal: reuses the dashboard .card/.btn glass styles, no new CSS.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useConfirm } from '@/components/modal-drawer';
 export type DiscountSummary = { id: string; code?: string | null; title?: string | null; active: boolean; live?: boolean;
@@ -19,8 +19,12 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
   const [pauseResult, setPauseResult] = useState<{ok:boolean;text:string}|null>(null);
   const live = discounts.filter((d) => d.live ?? d.active);
   const uncapped = live.filter((d) => d.type === 'percent' && (d.value || 0) >= 50 && !d.maxDiscount && !d.usageLimit);
+  const pausingRef = useRef(false); // lock from first tap, before the confirm
   async function pauseAll() {
-    if (!live.length || pausing) return;
+    if (!live.length || pausingRef.current) return; pausingRef.current = true;
+    try { await pauseAllInner(); } finally { pausingRef.current = false; }
+  }
+  async function pauseAllInner() {
     if (!(await confirm({ title: `Pause all ${live.length} live discount${live.length > 1 ? 's' : ''}?`,
       description: 'Codes stop working at checkout immediately. Nothing is deleted — turn each back on when ready.',
       confirmLabel: 'Pause all', danger: true }))) return;
@@ -28,7 +32,8 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
     for (const d of live) {
       const r = await fetch(`/api/dashboard/${slug}/discounts/${d.id}`, { method: 'PATCH',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: false }) }).catch(() => null);
-      if (r?.ok) done++;
+      const dd = r ? await r.json().catch(() => ({})) : null;
+      if (r?.ok && dd?.ok !== false) done++; // 200 ok:false is still live
     }
     setPausing(false);
     setPauseResult({ok:done===live.length,text:done === live.length ? `${done} live discount${done===1?'':'s'} paused.` : `${done} of ${live.length} paused — the rest are still live. Try again.`});
@@ -50,8 +55,12 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
   const keepGenerated = (c: string) => { setGenerated(c); try { sessionStorage.setItem(genKey, c); } catch {} };
   const [copied, setCopied] = useState('');
   const [copyFail, setCopyFail] = useState<{key:string;text:string}|null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copy = async (text: string, key: string) => {
-    try { await navigator.clipboard.writeText(text); setCopied(key); setCopyFail(null); setTimeout(() => setCopied(''), 1600); }
+    try { await navigator.clipboard.writeText(text); setCopied(key); setCopyFail(null);
+      // A second copy must not be cleared early by the first copy's timer.
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(''), 1600); }
     catch { setCopyFail({key, text}); }
   };
   const shareUrl = (code: string) =>

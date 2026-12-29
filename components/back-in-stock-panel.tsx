@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useConfirm} from './modal-drawer';
 
@@ -9,11 +9,17 @@ export function BackInStockPanel({ slug }: { slug: string }) {
   const [data, setData] = useState<any>(null);
   const [result, setResult] = useState<{zone:string;id?:string;text:string;err?:boolean}|null>(null);
   const [busy, setBusy] = useState(''); const [loadErr, setLoadErr] = useState(''); const confirm = useConfirm();
+  const acting = useRef(false); // lock from first tap, before the confirm (double-tap queued two dialogs)
   const load = useCallback(async () => {
     try {
       const r = await fetch(`/api/dashboard/${slug}/back-in-stock`);
-      if (r.ok) { setData(await r.json().catch(() => null)); setLoadErr(''); }
-      else { const d = await r.json().catch(() => ({})); setLoadErr(humanError({status:r.status,server:d.error,action:'Loading back-in-stock requests'})); }
+      const d = await r.json().catch(() => null);
+      // Corrupt/ok:false load used to setData as-is: a non-array demand/
+      // alerts then crashed .map, and ok:false read as an empty list.
+      if (r.ok && d && d.ok !== false) { setData({ ...d,
+        demand: Array.isArray(d.demand) ? d.demand.filter((x: any) => x && typeof x === 'object') : [],
+        alerts: Array.isArray(d.alerts) ? d.alerts.filter((x: any) => x && typeof x === 'object') : [] }); setLoadErr(''); }
+      else setLoadErr(humanError({status:r.status,server:d?.error,action:'Loading back-in-stock requests'}));
     } catch { setLoadErr(NETWORK_ERROR('Loading back-in-stock requests')); }
   }, [slug]);
   useEffect(() => { load(); }, [load]);
@@ -23,7 +29,10 @@ export function BackInStockPanel({ slug }: { slug: string }) {
     <button className="btn secondary" style={{minHeight:44,marginTop:10}} onClick={load}>Try again</button>
   </section> : null;
   async function notify(dmd: any) {
-    if (busy) return;
+    if (acting.current) return; acting.current = true;
+    try { await notifyInner(dmd); } finally { acting.current = false; }
+  }
+  async function notifyInner(dmd: any) {
     if (!(await confirm({ title: `Email ${dmd.waiting} waiting customer${dmd.waiting===1?'':'s'} about “${dmd.productTitle}”?`,
       description: 'They get a back-in-stock email now. Only send this if the product is really available again.',
       confirmLabel: 'Send email', cancelLabel: 'Not yet' }))) return;
@@ -33,13 +42,16 @@ export function BackInStockPanel({ slug }: { slug: string }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ productId: dmd.productId }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setResult({zone:'demand',id:dmd.productId,err:true,text:humanError({status:r.status,server:d.error,action:'Notify',dataSafe:'No notification was sent.'})}); return; }
+      if (!r.ok || d?.ok === false) { setResult({zone:'demand',id:dmd.productId,err:true,text:humanError({status:r.status,server:d.error,action:'Notify',dataSafe:'No notification was sent.'})}); return; }
       setResult({zone:'demand',id:dmd.productId,text:d.sent ? `Emailed ${d.sent} waiting customer${d.sent===1?'':'s'}.` : 'No email was sent — nobody is waiting for this product any more.'}); load();
     } catch { setResult({zone:'demand',id:dmd.productId,err:true,text:NETWORK_ERROR('Notify') + ' No notification was sent.'}); }
     finally { setBusy(''); }
   }
   async function remove(a: any) {
-    if (busy) return;
+    if (acting.current) return; acting.current = true;
+    try { await removeInner(a); } finally { acting.current = false; }
+  }
+  async function removeInner(a: any) {
     if (!(await confirm({ title: `Remove ${a.email} from the waiting list?`, danger: true,
       description: `They will not get a back-in-stock email for ${a.product?.title || 'this product'}.`,
       confirmLabel: 'Remove', cancelLabel: 'Keep them' }))) return;
@@ -48,7 +60,8 @@ export function BackInStockPanel({ slug }: { slug: string }) {
       const r = await fetch(`/api/dashboard/${slug}/back-in-stock`, {
         method: 'DELETE', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: a.id }) });
-      if (!r.ok) { const d = await r.json().catch(() => ({}));
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d?.ok === false) {
         setResult({zone:'alerts',id:a.id,err:true,text:humanError({status:r.status,server:d.error,action:'Remove request',dataSafe:'The request is still on the list.'})}); return; }
       setResult({zone:'alerts',text:'Request removed.'}); load();
     } catch { setResult({zone:'alerts',id:a.id,err:true,text:NETWORK_ERROR('Remove request') + ' The request is still on the list.'}); }

@@ -69,3 +69,6 @@
   .card,.panel,.undo{animation:none}
   .card,.handle,.root :global(.btn),.root :global(.input){transition:none}
   .card:hover,.root :global(.btn:hover:not(:disabled)){transform:none}}
+/* Touch targets: move/edit/remove were 37x40 (next53 audit). */
+.root :global(.btn){min-height:44px;justify-content:center}
+.root :global(.btn.small){min-width:44px}

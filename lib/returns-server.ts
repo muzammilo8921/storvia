@@ -96,7 +96,7 @@ export async function createReturnCase(args: {
   if (order.status === 'draft')
     err('This is a draft order — convert or delete it instead of refunding.', 409);
   if (['cancelled'].includes(order.status)) err('This order is cancelled.');
-  if (kind === 'cancel_request' && !['pending', 'confirmed', 'processing'].includes(order.status))
+  if (kind === 'cancel_request' && !['pending', 'confirmed', 'processing', 'ready_for_pickup'].includes(order.status)) // dec29-next54: pickup tayyar, mila nahi — cancel ho sakta hai
     err('This order has already shipped — request a return instead.');
   if ((kind === 'return' || kind === 'exchange')
     && !['shipped', 'delivered', 'partially_refunded'].includes(order.status))
@@ -185,7 +185,7 @@ export async function createReturnCase(args: {
     `return.${kind}.created`, `${store.slug} ${order.number} case=${created.number}`);
   if (args.createdBy === 'customer') {
     mail(store, 'return_requested', order, { return_number: created.number });
-    const notif = notificationsFromSettings(parseJSON<any>(store.settings, {}));
+    const notif = notificationsFromSettings(store.settings);
     if (notif.sellerEmail)
       sendMail(notif.sellerEmail, `New return request ${created.number} — ${store.name}`,
         escapeHtml(`Order ${order.number}: ${kind} request ${created.number} from ${order.email}. Open Returns in your dashboard.`)).catch(() => {});
@@ -411,7 +411,7 @@ export async function settleCase(args: { store: any; caseId: string; actor: stri
         data: { status: 'completed', completedAt: new Date() } });
       if (claimed.count === 0) err('This request was just settled. Refresh.', 409);
       const fresh = await tx.order.findUnique({ where: { id: order.id }, include: { items: true } });
-      if (!['pending', 'confirmed', 'processing'].includes(fresh.status))
+      if (!['pending', 'confirmed', 'processing', 'ready_for_pickup'].includes(fresh.status))
         err('This order has already shipped — it cannot be cancelled now.', 409);
       await tx.order.update({ where: { id: order.id }, data: { status: 'cancelled' } });
       for (const item of fresh.items)

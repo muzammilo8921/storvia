@@ -59,7 +59,10 @@ export default function CustomSelect(props:Props){
  const btnRef=useRef<HTMLButtonElement>(null);
  const menuRef=useRef<HTMLDivElement>(null);
  const uid=useId().replace(/[:]/g,'');
- const selected=options.find(o=>o.value===value)||options[0];
+ /* An unmatched saved value (category since removed) displayed the
+    FIRST option while the hidden input submitted the unmatched one —
+    the seller read a choice they never made. Show the truth. */
+ const selected=options.find(o=>o.value===value);
  const place=()=>{
   const r=btnRef.current?.getBoundingClientRect();if(!r)return;
   // Measure against the VISUAL viewport: on mobile the on-screen keyboard
@@ -87,14 +90,20 @@ export default function CustomSelect(props:Props){
   if(r){const vv=window.visualViewport;const vBottom=(vv?vv.offsetTop+vv.height:window.innerHeight);
    const need=286-(vBottom-r.bottom);
    if(need>0)window.scrollBy({top:Math.min(need,Math.max(0,r.top-84)),behavior:'instant' as ScrollBehavior});}
-  place();setQuery('');setHi(Math.max(0,options.findIndex(o=>o.value===value)));setOpen(true);
+  place();setQuery('');
+  const sel=options.findIndex(o=>o.value===value&&!o.disabled);
+  setHi(sel>=0?sel:Math.max(0,options.findIndex(o=>!o.disabled)));setOpen(true);
  };
  const choose=(o:Opt)=>{
-  if(o.disabled)return;
+  if(o.disabled||props.disabled)return;
   if(!controlled)setInner(o.value);
   setOpen(false);btnRef.current?.focus();
   if(o.value!==value)props.onChange?.({target:{value:o.value,name:props.name},currentTarget:{value:o.value,name:props.name}});
  };
+ /* Parent disabling the field mid-menu (saving) left the open menu
+    fully choosable — the value changed under the save. */
+ useEffect(()=>{if(props.disabled&&open)setOpen(false);},[props.disabled,open]);
+ useEffect(()=>{if(hi>=shown.length)setHi(Math.max(0,shown.length-1));},[shown.length,hi]);
  useEffect(()=>{
   if(!open)return;
   const onDoc=(e:MouseEvent)=>{if(!btnRef.current?.contains(e.target as Node)&&!menuRef.current?.contains(e.target as Node))setOpen(false);};
@@ -139,7 +148,7 @@ export default function CustomSelect(props:Props){
    aria-activedescendant={open&&!searchable&&shown[hi]?`sv-opt-${uid}-${hi}`:undefined}
    onClick={()=>open?setOpen(false):openMenu()} onKeyDown={onKey}
    onBlur={props.onBlur} onFocus={props.onFocus}>
-   <Flag code={selected?.flag}/><span className="sv-select-label">{selected?.short??selected?.label??''}</span>
+   <Flag code={selected?.flag}/><span className="sv-select-label">{selected?(selected.short??selected.label):value?value:'Choose…'}</span>
    <svg className={`sv-select-chev${open?' open':''}`} width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
   </button>
   {open&&pos&&createPortal(<div ref={menuRef} id={`sv-menu-${uid}`} role="listbox"
@@ -149,7 +158,12 @@ export default function CustomSelect(props:Props){
      role="combobox" aria-expanded={true} aria-controls={`sv-menu-${uid}`}
      aria-activedescendant={shown[hi]?`sv-opt-${uid}-${hi}`:undefined} aria-autocomplete="list"
      placeholder={props.searchPlaceholder||'Search…'} aria-label={props.searchPlaceholder||'Search options'}
-     onChange={e=>{setQuery(e.target.value);setHi(0);}}
+     onChange={e=>{const v=e.target.value;setQuery(v);
+      /* hi=0 could be a disabled row: Enter then did nothing. Land on
+         the first choosable match. */
+      const q=v.trim().toLowerCase();
+      const list=!q?options:options.filter(o=>o.label.toLowerCase().includes(q)||o.value.toLowerCase().includes(q)||(o.search||'').includes(q));
+      setHi(Math.max(0,list.findIndex(o=>!o.disabled)));}}
      onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Enter'||e.key==='Escape')onKey(e);}}/></div>}
    {shown.map((o,i)=><button type="button" key={`${o.value}-${i}`} id={`sv-opt-${uid}-${i}`} data-i={i} role="option"
      tabIndex={-1} aria-selected={o.value===value} disabled={o.disabled}

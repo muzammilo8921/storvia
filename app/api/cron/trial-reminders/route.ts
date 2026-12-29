@@ -14,29 +14,30 @@ async function GETHandler(req:Request){
  const authError=cronAuthError(req);if(authError)return authError;
  return runCronJob('trial-reminders',async()=>{
  const today=new Date().toISOString().slice(0,10);
- // Default-deny (active only), paged (no silent 1000-store cap), and
- // no .catch(() => []): a DB failure must fail the cron run honestly,
- // not report {ok:true, stores:0} while reminders never went out.
- const stores:any[]=[];let cursor:string|undefined;
+ // batch65: deadline from the START and page-streamed processing.
+ // The old shape loaded EVERY active store into memory (unbounded
+ // scan) before the 50s deadline even started, so list time + mail
+ // time overran the window and the run died unrecorded, re-mailing
+ // the head next run. Now: 200-store pages, deadline checked per
+ // store and per page; past budget = partial with remaining unknown
+ // (counted as deadlineExceeded, never ok).
+ const deadline=Date.now()+50_000;
+ let sent=0,paused=0,mailFailed=0,failed=0,scanned=0,remaining=0;
+ let cursor:string|undefined;
+ pageLoop:
  for(;;){
-  const batch=await prisma.store.findMany({
+  if(Date.now()>deadline){remaining=-1; // unknown tail
+   console.error('[trial-reminders] deadline exceeded before page scan');break}
+  const stores=await prisma.store.findMany({
    where:{status:'active'},
    include:{owner:{select:{email:true,name:true}}},
-   orderBy:{id:'asc'},take:1000,
+   orderBy:{id:'asc'},take:200,
    ...(cursor?{cursor:{id:cursor},skip:1}:{})});
-  stores.push(...batch);
-  if(batch.length<1000)break;
-  cursor=batch[batch.length-1].id;
- }
- let sent=0,paused=0,mailFailed=0,failed=0;
- // batch64 deadline: unbounded sequential mail over every active
- // store was killed mid-run by the platform, no record written and
- // the same head stores re-mailed next run. Stop at 50s, report the
- // remainder as partial (dedup claims make the retry safe).
- const deadline=Date.now()+50_000;let remaining=0;
- for(let si=0;si<stores.length;si++){const store=stores[si];
-  if(Date.now()>deadline){remaining=stores.length-si;
-   console.error('[trial-reminders] deadline exceeded:',remaining,'store(s) not reached');break}
+  if(!stores.length)break;
+  cursor=stores[stores.length-1].id;
+  for(let si=0;si<stores.length;si++){const store=stores[si];scanned++;
+  if(Date.now()>deadline){remaining=(stores.length-si);
+   console.error('[trial-reminders] deadline exceeded:',remaining,'store(s) in page not reached, tail unknown');break pageLoop}
   // Legacy rows without trial dates: backfill from launch, never instant-pause.
   // Paid-plan legacy rows stay paid (+30d) — never downgrade to trialing.
   if(!store.trialStartedAt&&!store.currentPeriodEndsAt&&store.planStatus!=='paused'){
@@ -102,12 +103,13 @@ async function GETHandler(req:Request){
     console.error('[trial-reminders] claim patch failed:',store.id,e?.code||'',e instanceof Error?e.message:e)});
   if((mail as any)?.sent)sent++;else mailFailed++;
  }
+ } // pageLoop
  // Honesty: backfill/stamp/claim/patch DB failures were silent catches
  // indistinguishable from legit state-moved no-ops, so a run that
  // reminded nobody recorded ok. Counted now: partial + 500.
- let partial=mailFailed>0||failed>0||remaining>0;
- if(!await recordCron('trial-reminders',partial?'partial':'ok',{stores:stores.length,sent,paused,mailFailed,failed,remaining}))partial=true;
- return NextResponse.json({ok:!partial,stores:stores.length,sent,paused,mailFailed,failed,remaining,deadlineExceeded:remaining>0},{status:partial?500:200});
+ let partial=mailFailed>0||failed>0||remaining!==0;
+ if(!await recordCron('trial-reminders',partial?'partial':'ok',{stores:scanned,sent,paused,mailFailed,failed,remaining}))partial=true;
+ return NextResponse.json({ok:!partial,stores:scanned,sent,paused,mailFailed,failed,remaining,deadlineExceeded:remaining!==0},{status:partial?500:200});
 });
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

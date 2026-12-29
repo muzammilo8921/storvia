@@ -163,7 +163,7 @@ export function platformMetadata(): Metadata {
       path: '/',
       keywords: ['online store builder', 'ecommerce platform', 'sell online', 'COD checkout', 'Storvia'],
     }),
-    metadataBase: new URL(siteUrl()),
+    metadataBase: (()=>{try{return new URL(siteUrl())}catch{return undefined}})(), // '' origin (prod misconfig) must not RangeError every page
     title: { default: 'Storvia — Build your store', template: '%s · Storvia' },
     applicationName: SITE_NAME,
     authors: [{ name: SITE_NAME }],

@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { getPlanAccess, planRecordFromStore } from '@/lib/plan-state';
 import { zonedDayKey, zonedDayStart, shiftDayKey, DEFAULT_TIMEZONE } from '@/lib/analytics-insights';
+import { isOnValue } from '@/lib/validation';
 
 // Owner dashboard KPIs — real aggregates from the database (no demo data).
 // Revenue excludes orders that never kept money — cancelled, refunded,
@@ -80,15 +81,18 @@ export async function getOwnerKpis(now = new Date()) {
   let storesLive = 0, storesTrial = 0, billingPaused = 0;
   for (const st of storeRows as any[]) {
     if (st.status !== 'active') continue;
-    const gate = st.planStatus === 'paused' || st.trialStartedAt || st.currentPeriodEndsAt;
+    const gate = planRecordFromStore(st).status === 'paused' || st.trialStartedAt || st.currentPeriodEndsAt; // " PAUSED " counted live
     const access = gate ? getPlanAccess(planRecordFromStore(st), now) : null;
     const planLive = access ? access.storefrontLive : true;
     let open = true;
-    try { open = JSON.parse(st.settings || '{}').storeOpen !== false; } catch {}
+    // Align with the tenant gate: wrong-type storeOpen ("false"/0/
+    // corrupt blob) is CLOSED there, so it must not count live here.
+    try { const so = JSON.parse(st.settings || '{}').storeOpen;
+      open = so === undefined || isOnValue(so); } catch { open = false; }
     if (planLive && open) storesLive++;
     // Legacy trialing rows with no plan dates are in their free month
     // (seller home says so) — count them too, not just dated trials.
-    if (st.planStatus === 'trialing' && (!gate || access?.level === 'full')) storesTrial++;
+    if (planRecordFromStore(st).status === 'trialing' && (!gate || access?.level === 'full')) storesTrial++;
     if (access && !access.storefrontLive) billingPaused++;
   }
   const revenue = revAll._sum.total ?? 0;

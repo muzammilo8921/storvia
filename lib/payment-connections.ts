@@ -45,7 +45,8 @@ export function decryptCredentials(blob:string):Record<string,string>|null{
     const d=createDecipheriv('aes-256-gcm',encKey(),Buffer.from(iv,'base64'));
     d.setAuthTag(Buffer.from(tag,'base64'));
     const out=JSON.parse(Buffer.concat([d.update(Buffer.from(data,'base64')),d.final()]).toString('utf8'));
-    return out&&typeof out==='object'?out:null;
+    // Plain object only: an array blob is not a credential set.
+    return out&&typeof out==='object'&&!Array.isArray(out)?out:null;
   }catch{return null}
 }
 
@@ -72,15 +73,29 @@ export const REQUIRED_FIELDS:Partial<Record<ProviderId,string[]>>={
 for(const p of ALL_PROVIDERS){ if(!REQUIRED_FIELDS[p]&&p!=='cod'&&p!=='bank_transfer') REQUIRED_FIELDS[p]=['merchantId','secretKey']; }
 export function credentialsComplete(provider:string,creds:Record<string,string>|null):boolean{
   const req=REQUIRED_FIELDS[provider as ProviderId];
-  if(!req||!creds)return false;
-  return req.every(k=>!!String(creds[k]||'').trim());
+  if(!req||!creds||typeof creds!=='object'||Array.isArray(creds))return false;
+  // String values only (next51): String({})='[object Object]' and
+  // String(['x'])='x' counted a wrong-type secret as connected, so
+  // checkout offered a provider that could never charge/verify.
+  return req.every(k=>typeof creds[k]==='string'&&!!creds[k].trim());
 }
 /** Provider ids with COMPLETE saved LIVE credentials (market/checkout
  *  availability). Test/sandbox keys are deliberately excluded: a real
  *  shopper must never be sent to a sandbox checkout that takes no money. */
+// Only these statuses may use saved credentials, and only an exact
+// 'live'/'test' mode. Availability already allowlisted status, but
+// getConnection/getCredentials accepted ANY non-'disabled' status
+// (legacy 'error'/'revoked'/'pending') and mapped any unknown mode
+// ('sandbox'/'TEST') to live — a connection the dashboard showed as
+// not-connected could still charge, verify webhooks and refund, and
+// sandbox keys could take real orders. Fail closed (store-mail
+// already allowlists status==='connected').
+export const isUsableConnection=(row:any):boolean=>
+  !!row&&['keys_saved','connected'].includes(row.status)
+  &&(row.mode==='live'||row.mode==='test');
 export async function connectedProviderIds(storeId:string):Promise<ProviderId[]>{
   const rows=await (prisma as any).storePaymentConnection.findMany({
-    where:{storeId,status:{in:['keys_saved','connected']},mode:{not:'test'}},
+    where:{storeId,status:{in:['keys_saved','connected']},mode:'live'},
     select:{provider:true,encryptedCredentials:true}});
   return rows.filter((r:any)=>r.encryptedCredentials&&credentialsComplete(r.provider,decryptCredentials(r.encryptedCredentials)))
     .map((r:any)=>r.provider);
@@ -89,15 +104,15 @@ export interface Connection{creds:Record<string,string>;mode:'test'|'live';statu
 export async function getConnection(storeId:string,provider:string):Promise<Connection|null>{
   const row=await (prisma as any).storePaymentConnection.findUnique({
     where:{storeId_provider:{storeId,provider}}});
-  if(!row?.encryptedCredentials||row.status==='disabled')return null;
+  if(!row?.encryptedCredentials||!isUsableConnection(row))return null;
   const creds=decryptCredentials(row.encryptedCredentials);
   if(!creds||!credentialsComplete(provider,creds))return null;
-  return{creds,mode:row.mode==='test'?'test':'live',status:row.status};
+  return{creds,mode:row.mode,status:row.status};
 }
 export async function getCredentials(storeId:string,provider:string):Promise<Record<string,string>|null>{
   const row=await (prisma as any).storePaymentConnection.findUnique({
     where:{storeId_provider:{storeId,provider}}});
-  if(!row?.encryptedCredentials||row.status==='disabled')return null;
+  if(!row?.encryptedCredentials||!isUsableConnection(row))return null;
   return decryptCredentials(row.encryptedCredentials);
 }
 
@@ -137,7 +152,11 @@ export async function createStripeCheckoutSession(args:{
         'Idempotency-Key':args.idempotencyKey||`storvia-${args.storeSlug}-${args.orderNumber}`},
       body:body.toString(),signal:AbortSignal.timeout(15_000)});
     const d:any=await r.json().catch(()=>({}));
-    if(!r.ok||!d.url)return{error:'Card payment could not start. Try another method.'};
+    // Session id shape (batch65): d.id unchecked meant a missing/
+    // foreign id became paymentRef — retry/retrieve/expire then
+    // operated on a ref that was never a checkout session, and the
+    // webhook binding could never match. cs_ or fail closed.
+    if(!r.ok||!d.url||!/^cs_[A-Za-z0-9_]+$/.test(String(d.id||'')))return{error:'Card payment could not start. Try another method.'};
     try{const u=new URL(d.url);if(u.protocol!=='https:'||u.hostname!=='checkout.stripe.com'||u.port||u.username||u.password)throw 0} // :8443 on the right host is still a non-canonical destination
     catch{return{error:'Card payment could not start. Try another method.'}}
     return{url:d.url,id:d.id};

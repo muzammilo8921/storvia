@@ -9,6 +9,7 @@ import {sharedRateLimited} from '@/lib/auth-guard';
 import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';
 import {jsonRoute} from '@/lib/api-error';
 import {readTextCapped} from '@/lib/capped-body';
+import {parseStrictNumber} from '@/lib/validation';
 const READ:Record<string,ApiScope>={products:'read:products',orders:'read:orders',customers:'read:customers'};
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 async function auth(req:Request,slug:string,resource:string,scope:ApiScope):Promise<{ctx:any}|{error:NextResponse}>{
@@ -76,9 +77,11 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string;re
  const writable=assertStoreWritable(a.ctx.store);
  if(!writable.ok)return err(writable.error,writable.status);
  const data:any={};
- if('price' in body){data.price=Number(body.price);
-  if(!Number.isFinite(data.price)||data.price<0||data.price>100_000_000)return err('Invalid price');}
- if('stock' in body){data.stock=Math.floor(Number(body.stock));
+ // Number(true)=1 / Number(null|[]|'')=0 manufactured a Rs1/free
+ // product from a corrupt client payload; only real numbers count.
+ if('price' in body){data.price=parseStrictNumber(body.price);
+  if(data.price==null||data.price<0||data.price>100_000_000)return err('Invalid price');}
+ if('stock' in body){const st=parseStrictNumber(body.stock);data.stock=st==null?NaN:Math.floor(st);
   if(!Number.isFinite(data.stock)||data.stock<0||data.stock>1_000_000)return err('Invalid stock');}
  if('status' in body){if(!['active','draft','archived'].includes(body.status))return err('status must be active, draft or archived');data.status=body.status;}
  if(!Object.keys(data).length)return err('Send price, stock and/or status.');

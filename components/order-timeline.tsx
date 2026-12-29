@@ -2,7 +2,7 @@
 // Order timeline + internal notes + tags (parity), order detail page.
 // Entries are merged server-side: stored Order.timeline events (status /
 // note / tag / draft) + derived courier/refund/return rows — see the page.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {humanError} from '@/lib/human-status';
 import { useRouter } from 'next/navigation';
 import { useConfirm } from './modal-drawer';
@@ -23,12 +23,17 @@ export function OrderTimeline({ slug, orderId, status, tags, events, canManageDr
   // tapped and could be missed below the fold on a phone.
   const [errs, setErrs] = useState<Record<string, string>>({});
   const tagsDirty = tagText !== tags.join(', ');
+  // Same-tick double-tap: `busy` is state, Add note fired twice and
+  // Delete draft queued a second confirm.
+  const actLock = useRef(false);
+  const confirmLock = useRef(false);
   // Typed note / edited tags used to vanish silently on sidebar/bottom-nav
   // leave; guard like every other panel editor.
   useUnsavedGuard(!busy && (note.trim().length > 0 || tagsDirty), 'order note / tags');
 
   async function act(action: string, extra: Record<string, unknown>, okMsg: string) {
-    if (busy) return;
+    if (actLock.current) return false;
+    actLock.current = true;
     setBusy(action); setErrs((e) => ({ ...e, [action]: '' }));
     try {
       const r = await fetch(`/api/dashboard/${slug}/orders-actions`, {
@@ -36,13 +41,15 @@ export function OrderTimeline({ slug, orderId, status, tags, events, canManageDr
         body: JSON.stringify({ action, orderId, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErrs((e) => ({ ...e, [action]: humanError({status:r.status,server:d.error,action:'Order update',dataSafe:'The order was not changed.'}) })); return false; }
+      if (!r.ok || d.ok === false) { setErrs((e) => ({ ...e, [action]: humanError({status:r.status,server:d.error,action:'Order update',dataSafe:'The order was not changed.'}) })); return false; }
       void okMsg; // result is visible in place (tags pills / timeline / status)
-      if (action === 'tags-set') setTagText(String(extra.tags || '').split(',').map((t) => t.trim()).filter(Boolean).join(', '));
+      // Tags typed during the save were overwritten by the sent text.
+      if (action === 'tags-set') setTagText((cur) => cur === String(extra.tags || '')
+        ? String(extra.tags || '').split(',').map((t) => t.trim()).filter(Boolean).join(', ') : cur);
       router.refresh();
       return true;
     } catch { setErrs((e) => ({ ...e, [action]: 'Network error — nothing was changed.' })); return false; }
-    finally { setBusy(''); }
+    finally { actLock.current = false; setBusy(''); }
   }
 
   return (
@@ -55,12 +62,14 @@ export function OrderTimeline({ slug, orderId, status, tags, events, canManageDr
             {busy === 'draft-convert' ? 'Converting…' : 'Convert to order'}
           </button>
           <button className="btn danger small" style={{ minHeight: 44 }} disabled={!!busy} onClick={async () => {
-            if (await confirm({ title: 'Delete this draft?', danger: true,
+            if (confirmLock.current) return;
+            confirmLock.current = true;
+            const ok = await confirm({ title: 'Delete this draft?', danger: true,
               description: 'The draft and its lines are removed. No stock was taken, so nothing is restocked.',
-              confirmLabel: 'Delete draft', cancelLabel: 'Keep draft' })) {
-              if (await act('draft-delete', {}, 'Draft deleted.'))
-                router.push(`/dashboard/${slug}/orders`);
-            }
+              confirmLabel: 'Delete draft', cancelLabel: 'Keep draft' })
+              .finally(() => { confirmLock.current = false; });
+            if (ok && await act('draft-delete', {}, 'Draft deleted.'))
+              router.push(`/dashboard/${slug}/orders`);
           }}>Delete draft</button>
           <span className="muted" style={{ fontSize: 13 }}>Stock is taken on convert.</span>
         </div>
@@ -69,7 +78,8 @@ export function OrderTimeline({ slug, orderId, status, tags, events, canManageDr
       <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
         <input className="input" style={{ flex: '1 1 220px', minHeight: 44 }} value={tagText} aria-label="Order tags"
           aria-invalid={!!errs['tags-set']} aria-describedby={errs['tags-set'] ? 'ot-tags-err' : undefined}
-          placeholder="Tags, comma separated" onChange={(e) => setTagText(e.target.value)} />
+          placeholder="Tags, comma separated" onChange={(e) => { setTagText(e.target.value);
+            if (errs['tags-set']) setErrs((x) => ({ ...x, 'tags-set': '' })); }} />
         <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy || !tagsDirty}
           onClick={() => act('tags-set', { tags: tagText }, 'Tags saved.')}>{busy === 'tags-set' ? 'Saving…' : 'Save tags'}</button>
         {(tagsDirty || busy === 'tags-set') && <SaveStatus dirty={tagsDirty} busy={busy === 'tags-set'} />}
@@ -81,11 +91,15 @@ export function OrderTimeline({ slug, orderId, status, tags, events, canManageDr
         <input className="input" style={{ flex: '1 1 220px', minHeight: 44 }} value={note} aria-label="Internal note"
           aria-invalid={!!errs['note-add']} aria-describedby={errs['note-add'] ? 'ot-note-err' : undefined}
           placeholder="Internal note (customer never sees this)"
-          onChange={(e) => setNote(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && note.trim())
-            void act('note-add', { body: note }, 'Note added.').then((ok) => ok && setNote('')); }} />
+          onChange={(e) => { setNote(e.target.value);
+            if (errs['note-add']) setErrs((x) => ({ ...x, 'note-add': '' })); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && note.trim()) { const sent = note;
+            void act('note-add', { body: sent }, 'Note added.')
+              .then((ok) => ok && setNote((cur) => cur === sent ? '' : cur)); } }} />
         <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy || !note.trim()}
-          onClick={() => void act('note-add', { body: note }, 'Note added.').then((ok) => ok && setNote(''))}>
+          onClick={() => { const sent = note;
+            void act('note-add', { body: sent }, 'Note added.')
+              .then((ok) => ok && setNote((cur) => cur === sent ? '' : cur)); }}>
           {busy === 'note-add' ? 'Adding…' : 'Add note'}</button>
       </div>
       {errs['note-add'] && <div id="ot-note-err" className="error" role="alert" style={{ marginBottom: 10 }}>{errs['note-add']}</div>}

@@ -14,6 +14,16 @@ import {
 } from '@/lib/order-detail';
 import { useConfirm } from './modal-drawer';
 
+// Next-step button and this select are two doors to the same PATCH;
+// one shared lock so tapping both cannot send conflicting statuses.
+const orderLocks = new Set<string>();
+export function acquireOrderLock(slug: string, id: string) {
+  const k = slug + '/' + id;
+  if (orderLocks.has(k)) return false;
+  orderLocks.add(k); return true;
+}
+export function releaseOrderLock(slug: string, id: string) { orderLocks.delete(slug + '/' + id); }
+
 export function OrderStatusPill({ status }: { status: string }) {
   const meta = status === 'draft' ? DRAFT_META : ORDER_STATUS_META[status as OrderStatusValue] || ORDER_STATUS_META.pending;
   return <span className="pill" style={{ background: meta.bg, color: meta.fg }}>{meta.label}</span>;
@@ -32,7 +42,7 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
   const steps = orderTimeline(current);
 
   async function update(to: string) {
-    if (to === current || busy) return;
+    if (to === current || !acquireOrderLock(slug, id)) return;
     // Lock before the async confirm so a second click can't queue another
     // dialog/update while it is open (mirrors order-status-select).
     setBusy(true); setBusyTarget(to); setErr('');
@@ -42,7 +52,7 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
         description: 'The customer will see it as cancelled when tracking. You can change the status back afterwards.',
         confirmLabel: 'Cancel order', cancelLabel: 'Keep order',
       });
-      if (!ok) { setBusy(false); setBusyTarget(''); return; }
+      if (!ok) { setBusy(false); setBusyTarget(''); releaseOrderLock(slug, id); return; }
     }
     try {
       const r = await fetch(`/api/dashboard/${slug}/orders/${id}`, {
@@ -50,12 +60,12 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
         body: JSON.stringify({ status: to }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Order update',dataSafe:'The order was not changed.'})); return; }
+      if (!r.ok || d?.ok === false) { setErr(humanError({status:r.status,server:d.error,action:'Order update',dataSafe:'The order was not changed.'})); return; }
       setCurrent(to); // pill + timeline already say the new status once
       router.refresh();
     } catch {
       setErr(NETWORK_ERROR('Order update'));
-    } finally { setBusy(false); setBusyTarget(''); }
+    } finally { setBusy(false); setBusyTarget(''); releaseOrderLock(slug, id); }
   }
 
   const dot = (state: string) => ({

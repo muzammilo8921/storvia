@@ -184,12 +184,17 @@ export async function storeVerifiedImage(storeId:string,bytes:Uint8Array,sniffed
   // delete the object first; if that fails keep the pending row (with
   // its URL) so media GC retries instead of leaking an untracked orphan.
   if(blobUrl&&putAttempted){
-   const {blobDeleted}=await deleteUpload({id,storage:'blob',url:blobUrl},
+   // Pin the status this upload reserved (batch65): unpinned, this
+   // cleanup deleted a row that had since become ready/re-attached,
+   // and the unconditional status:'pending' rewrite below then
+   // re-attached a ready row as pending (stranded, GC-deletable
+   // while referenced). Claim lost = row moved on; touch nothing.
+   const {blobDeleted,skipped}=await deleteUpload({id,storage:'blob',url:blobUrl,status:'pending'},
     {keepRowOnBlobFailure:true}).catch((e:any)=>{
      console.error('[upload] failed-upload blob cleanup failed:',id,e instanceof Error?e.message:e);
-     return{blobDeleted:false}});
-   if(blobDeleted===false)
-    await (prisma as any).uploadedImage.update({where:{id},data:{status:'pending',url:blobUrl}})
+     return{blobDeleted:false,skipped:false}});
+   if(blobDeleted===false&&!skipped)
+    await (prisma as any).uploadedImage.updateMany({where:{id,status:'pending'},data:{url:blobUrl}})
      .catch((e:any)=>console.error('[upload] pending-row keep failed (GC retries by age):',id,e?.code||'',e instanceof Error?e.message:e));
   }else{
    // No PUT attempted (pre-PUT tracking/config abort): no object can
@@ -218,7 +223,7 @@ export async function quarantineUpload(storeId:string,bytes:Uint8Array,sniffed:S
 /** Delete Blob objects by URL (batched). Used when the rows are already
  *  gone (store deletion cascades uploadedImage) so public CDN copies of a
  *  deleted store's images do not live forever. Best-effort, reported. */
-export async function deleteBlobUrls(urls:string[]):Promise<boolean>{
+export async function deleteBlobUrls(urls:string[],timeoutMs=15_000):Promise<boolean>{
  // Exact blob host, no port/userinfo: 'https://x.public.blob…:8443/…'
  // matched the old [^/]+ host and could read as deleted for an object
  // at a non-canonical origin the delete API never touched.
@@ -236,7 +241,7 @@ export async function deleteBlobUrls(urls:string[]):Promise<boolean>{
   try{
    const r=await fetch('https://blob.vercel-storage.com/delete',{
     method:'POST',headers:{authorization:`Bearer ${token}`,'x-api-version':'10','content-type':'application/json'},
-    body:JSON.stringify({urls:list.slice(i,i+100)}),signal:AbortSignal.timeout(15_000),
+    body:JSON.stringify({urls:list.slice(i,i+100)}),signal:AbortSignal.timeout(Math.max(1,Math.min(15_000,timeoutMs))),
    });
    if(!r.ok){ok=false;
     // Exact status server-side (never the URLs/token): a bare false
@@ -252,42 +257,64 @@ export async function deleteBlobUrls(urls:string[]):Promise<boolean>{
  *  product references first. Blob delete is best-effort but reported.
  *  batch64: when the caller read a status (GC candidate / dashboard
  *  row), pin it — claim ready/pending/quarantined -> 'deleting' first.
- *  The old id-only delete removed a row whose state had moved since
- *  the check (pending upload finishing -> ready, ready row re-checked
- *  as referenced) and reported the boolean as a clean delete. A lost
- *  claim returns skipped:true and deletes nothing. */
+ *  batch65: the pin is now MANDATORY and fail-closed. Optional pinning
+ *  meant any caller that forgot status (failed-upload cleanup did)
+ *  deleted by id alone, removing a row whose state had moved since
+ *  the check (pending upload finishing -> ready and re-attached).
+ *  Missing/unknown status, or a lost claim, deletes nothing and
+ *  returns skipped:true. 'deleting' itself is only claimable with
+ *  reclaimDeleting (media GC, age+reference checked): a stranded
+ *  claim from a crashed delete is otherwise unreclaimable forever,
+ *  and a plain deleting->deleting claim let two deleters both run. */
 export async function deleteUpload(row:{id:string;storage:string;url:string;status?:string},
- opts?:{keepRowOnBlobFailure?:boolean}):Promise<{blobDeleted:boolean|null;skipped?:boolean}>{
+ opts?:{keepRowOnBlobFailure?:boolean;reclaimDeleting?:boolean;blobTimeoutMs?:number}):Promise<{blobDeleted:boolean|null;skipped?:boolean}>{
+ const deletable=['ready','pending','quarantined'];
+ const pinned=typeof row.status==='string'
+  &&(deletable.includes(row.status)||(row.status==='deleting'&&!!opts?.reclaimDeleting));
+ if(!pinned){
+  console.error('[uploads] deleteUpload refused unpinned/unknown status:',row.id,row.status||'(none)');
+  return{blobDeleted:false,skipped:true};}
+ const claim=await (prisma as any).uploadedImage.updateMany({
+  where:{id:row.id,status:row.status},data:{status:'deleting'}});
+ if(claim.count!==1)return{blobDeleted:false,skipped:true};
  let blobDeleted:boolean|null=null;
- const pinned=typeof row.status==='string'&&row.status!=='';
- if(pinned){
-  const claim=await (prisma as any).uploadedImage.updateMany({
-   where:{id:row.id,status:row.status},data:{status:'deleting'}});
-  if(claim.count!==1)return{blobDeleted:false,skipped:true};
- }
- // Blob row with no URL: the object (if the PUT landed) is untracked —
- // report false, never null-as-success, so GC keeps the row and the
- // dashboard warns instead of claiming a clean delete.
- if(row.storage==='blob')blobDeleted=row.url?await deleteBlobUrls([row.url]):false;
- // Unknown storage (legacy/imported 'local' etc.): an object may exist
- // somewhere this code cannot delete — false, never null-as-success,
- // and keepRowOnBlobFailure callers keep the tracking row.
- else if(row.storage!=='db'){blobDeleted=false;
-  console.error('[uploads] deleteUpload unknown storage:',row.id,row.storage);}
+ try{
+  // Blob row with no URL: the object (if the PUT landed) is untracked —
+  // report false, never null-as-success, so GC keeps the row and the
+  // dashboard warns instead of claiming a clean delete.
+  if(row.storage==='blob')blobDeleted=row.url?await deleteBlobUrls([row.url],opts?.blobTimeoutMs):false;
+  // Unknown storage (legacy/imported 'local' etc.): an object may exist
+  // somewhere this code cannot delete — false, never null-as-success,
+  // and keepRowOnBlobFailure callers keep the tracking row.
+  else if(row.storage!=='db'){blobDeleted=false;
+   console.error('[uploads] deleteUpload unknown storage:',row.id,row.storage);}
+ }catch(e){
+  // A throw here (config read, network) used to strand the row in
+  // 'deleting' with no class ever retrying it. Restore the pinned
+  // status so the next GC/dashboard attempt re-evaluates it; if the
+  // restore also fails, GC's deleting-reclaim class is the backstop.
+  console.error('[uploads] deleteUpload blob step failed:',row.id,e instanceof Error?e.message:e);
+  await (prisma as any).uploadedImage.updateMany({
+   where:{id:row.id,status:'deleting'},data:{status:row.status}})
+   .catch((e2:any)=>console.error('[uploads] delete-claim restore failed:',row.id,e2?.code||'',e2 instanceof Error?e2.message:e2));
+  return{blobDeleted:false};}
  // GC passes keepRowOnBlobFailure: if the object-storage copy cannot be
  // deleted, keep the row so the next run retries instead of leaking an
  // untracked object nobody can find again.
  if(blobDeleted===false&&opts?.keepRowOnBlobFailure){
   // Restore the pinned status so the next GC run re-evaluates the
   // row in its real class instead of stranding it in 'deleting'.
-  if(pinned)await (prisma as any).uploadedImage.updateMany({
+  // (Reclaim of an already-'deleting' row restores to 'deleting':
+  // still reclaimable next run, never silently servable again.)
+  await (prisma as any).uploadedImage.updateMany({
    where:{id:row.id,status:'deleting'},data:{status:row.status}})
    .catch((e:any)=>console.error('[uploads] delete-claim restore failed:',row.id,e?.code||'',e instanceof Error?e.message:e));
   return{blobDeleted};}
- if(pinned){
-  const del=await (prisma as any).uploadedImage.deleteMany({
-   where:{id:row.id,status:'deleting'}});
-  if(del.count!==1)return{blobDeleted:false,skipped:true};
- }else await (prisma as any).uploadedImage.delete({where:{id:row.id}});
+ const del=await (prisma as any).uploadedImage.deleteMany({
+  where:{id:row.id,status:'deleting'}});
+ // Row vanished/moved after the blob step: report the blob boolean
+ // as it actually is (the old code overwrote a true with false, so
+ // callers kept/reported a tracking row for an object already gone).
+ if(del.count!==1)return{blobDeleted,skipped:true};
  return{blobDeleted};
 }

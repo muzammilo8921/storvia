@@ -24,44 +24,54 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const previewSeq = useRef(0);
+  const mailActing = useRef(false); const tplActing = useRef(false); const loadSeq = useRef(0);
+  const formRef = useRef<any>(null); const stateRef = useRef<any>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const api = `/api/dashboard/${slug}/email-templates`;
   const mailApi = `/api/dashboard/${slug}/email-connection`;
   const [mail,setMail]=useState<any>(null); const [presets,setPresets]=useState<any>({});
   const [form,setForm]=useState<any>({provider:'gmail',host:'smtp.gmail.com',port:587,username:'',fromEmail:'',fromName:'',replyTo:'',appPassword:'',alerts:{newSubscriber:true,newOrder:true}});
-  useEffect(()=>{(async()=>{try{const r=await fetch(mailApi);const d=await r.json().catch(()=>null);if(r.ok&&d){setPresets(d.presets||{});if(d.connection){setMail(d.connection);setForm((f:any)=>({...f,...d.connection,appPassword:''}));setMailSnap(JSON.stringify({...form,...d.connection,appPassword:''}));}}}catch{/* mail card stays usable; templates load reports its own error */}})()},[mailApi]);
+  useEffect(()=>{(async()=>{try{const r=await fetch(mailApi);const d=await r.json().catch(()=>null);if(r.ok&&d&&d.ok!==false){setPresets(d.presets||{});if(d.connection){setMail(d.connection);setForm((f:any)=>({...f,...d.connection,appPassword:''}));setMailSnap(JSON.stringify({...form,...d.connection,appPassword:''}));}}}catch{/* mail card stays usable; templates load reports its own error */}})()},[mailApi]);
   const fail=(m:string)=>{setMsg(m);setMsgErr(true)};
   const ok=(m:string)=>{setMsg(m);setMsgErr(false)};
   const mailFail=(m:string)=>{setMailMsg(m);setMailMsgErr(true)};
   const mailOk=(m:string)=>{setMailMsg(m);setMailMsgErr(false)};
-  const saveMail=async()=>{if(mailBusy)return;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(form)});const d=await r.json().catch(()=>null);if(!r.ok){mailFail(humanError({status:r.status,server:d?.error,action:'Connect mail',dataSafe:'Your mail was not connected and nothing was saved.'}));return}setMail(d.connection);setForm((f:any)=>({...f,appPassword:''}));setMailSnap(JSON.stringify({...form,...d.connection,appPassword:''}));mailOk('Store mail verified and connected. Password is encrypted and never shown.');}catch{mailFail(NETWORK_ERROR('Connect mail'));}finally{setMailBusy(false);}};
-  const testMail=async()=>{if(mailBusy)return;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test'})});const d=await r.json().catch(()=>null);if(r.ok)mailOk('Test email sent to your store mail address.');else mailFail(humanError({status:r.status,server:d?.error,action:'Test email',dataSafe:'No test email was sent.'}));}catch{mailFail(NETWORK_ERROR('Test email'));}finally{setMailBusy(false);}};
+  const saveMail=async()=>{if(mailActing.current)return;mailActing.current=true;const sent=form;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(sent)});const d=await r.json().catch(()=>null);if(!r.ok||d?.ok===false||!d?.connection){mailFail(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Connect mail',dataSafe:'Your mail was not connected and nothing was saved.'}));return}setMail(d.connection);
+   // Newer mail edits / password typed during the save stay unsaved.
+   const newer=JSON.stringify(formRef.current)!==JSON.stringify(sent);
+   if(!newer)setForm((f:any)=>({...f,appPassword:''}));
+   setMailSnap(JSON.stringify({...sent,...d.connection,appPassword:''}));
+   mailOk('Store mail verified and connected. Password is encrypted and never shown.'+(newer?' Newer edits are not saved yet.':''));}catch{mailFail(NETWORK_ERROR('Connect mail'));}finally{setMailBusy(false);mailActing.current=false;}};
+  const testMail=async()=>{if(mailActing.current)return;mailActing.current=true;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test'})});const d=await r.json().catch(()=>null);if(r.ok&&d?.ok!==false)mailOk('Test email sent to your store mail address.');else mailFail(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Test email',dataSafe:'No test email was sent.'}));}catch{mailFail(NETWORK_ERROR('Test email'));}finally{setMailBusy(false);mailActing.current=false;}};
 
   const cur = templates.find(t => t.key === active);
 
   useEffect(() => { (async () => {
+    const seq = ++loadSeq.current;
     try {
       const r = await fetch(api); const d = await r.json().catch(() => null);
-      if (!r.ok || !d || !Array.isArray(d.templates)) { setLoadErr(humanError({status:r.status,server:d?.error,action:'Load templates',dataSafe:'Your saved templates are unchanged.'})); return; }
+      if (seq !== loadSeq.current) return;
+      if (!r.ok || !d || d.ok === false || !Array.isArray(d.templates)) { setLoadErr(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Load templates',dataSafe:'Your saved templates are unchanged.'})); return; }
       setLoadErr('');
       setTemplates(d.templates); setAccent(d.accent); setFromName(d.fromName || '');
       setSmtp(!!d.smtpConfigured); setActive(a=>d.templates.some((t:T)=>t.key===a)?a:(d.templates[0]?.key || ''));
       setSnap(JSON.stringify({accent:d.accent,fromName:d.fromName||'',templates:Object.fromEntries(d.templates.map((t:T)=>[t.key,{subject:t.subject,body:t.body,enabled:t.enabled,ctaLabel:t.ctaLabel,ctaUrl:t.ctaUrl}]))}));
-    } catch { setLoadErr(NETWORK_ERROR('Load templates')); }
+    } catch { if (seq === loadSeq.current) setLoadErr(NETWORK_ERROR('Load templates')); }
   })(); }, [api,reload]);
 
   const patch = (p: Partial<T>) => setTemplates(ts => ts.map(t => t.key === active ? { ...t, ...p } : t));
   const draft = (t: T) => ({ subject: t.subject, body: t.body, enabled: t.enabled, ctaLabel: t.ctaLabel, ctaUrl: t.ctaUrl });
 
   async function call(body: any, method = 'POST') {
+    if (tplActing.current) return null; tplActing.current = true;
     setBusy(true); setMsg('');
     try {
       const r = await fetch(api, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => null);
-      if (!r.ok) { fail(humanError({status:r.status,server:d?.error,action:'Save templates',dataSafe:'Your saved templates are unchanged.'})); return null; }
+      if (!r.ok || !d || d.ok === false) { fail(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Save templates',dataSafe:'Your saved templates are unchanged.'})); return null; }
       return d;
     } catch { fail(NETWORK_ERROR('Save templates')); return null; }
-    finally { setBusy(false); }
+    finally { setBusy(false); tplActing.current = false; }
   }
   // Live preview: debounced on every edit (subject/body/CTA/brand colour/sender),
   // fetched without touching `busy` so Save/Test stay clickable while typing.
@@ -74,7 +84,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ action: 'preview', key: t.key, draft: draft(t), accent: accentVal, fromName: fromNameVal }) });
       const d = await r.json().catch(() => null);
-      if (seq === previewSeq.current && r.ok && d) setPreview(d);
+      if (seq === previewSeq.current && r.ok && d && d.ok !== false && typeof d.html === 'string') setPreview(d);
     } catch { /* keep last good preview */ }
     finally { if (seq === previewSeq.current) setPreviewing(false); }
   };
@@ -119,6 +129,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
 
   const draftAll=Object.fromEntries(templates.map(t=>[t.key,draft(t)]));
   const dirty=!!snap&&JSON.stringify({accent,fromName,templates:draftAll})!==snap;
+  formRef.current=form; stateRef.current={accent,fromName,templates:draftAll};
   const mailDirty=JSON.stringify(form)!==(mailSnap||JSON.stringify({provider:'gmail',host:'smtp.gmail.com',port:587,username:'',fromEmail:'',fromName:'',replyTo:'',appPassword:'',alerts:{newSubscriber:true,newOrder:true}}));
   useUnsavedGuard(dirty||mailDirty,'email template / mail changes');
   const savedDrafts=snap?JSON.parse(snap).templates:{};
@@ -151,10 +162,16 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}><button className="btn primary" style={{minHeight:44}} disabled={mailBusy||!mailReady} onClick={saveMail}>{mailBusy?'Working…':mail?'Reconnect / update mail':'Connect mail'}</button>
       <button className="btn" style={{minHeight:44}} disabled={mailBusy||!mail||mailDirty} title={mailDirty?'Connect / update first — a test uses the saved mail, not unsaved edits':undefined} onClick={testMail}>{mailDirty?'Save mail first, then test':'Send test'}</button>
       {mail&&<button className="btn" style={{minHeight:44}} disabled={mailBusy} onClick={async()=>{
+        if(mailActing.current)return;mailActing.current=true;const sent=form;
+        try{
         if(!await confirm({title:'Disconnect your store mail?',danger:true,
           description:smtp?'Order and alert emails will send from Storvia platform mail instead, until you reconnect.':'No mail will be connected, so order and alert emails cannot be delivered until you reconnect.',
           confirmLabel:'Disconnect mail',cancelLabel:'Keep connected'}))return;
-        setMailBusy(true);try{const r=await fetch(mailApi,{method:'DELETE'});const d=await r.json().catch(()=>null);if(!r.ok){mailFail(humanError({status:r.status,server:d?.error,action:'Disconnect mail',dataSafe:'Your store mail is still connected.'}));return;}setMail(null);setForm((f:any)=>({...f,appPassword:''}));setMailSnap(JSON.stringify({...form,appPassword:''}));mailOk('Store mail disconnected.');}catch{mailFail(NETWORK_ERROR('Disconnect mail'));}finally{setMailBusy(false);}}}>Disconnect</button>}
+        setMailBusy(true);try{const r=await fetch(mailApi,{method:'DELETE'});const d=await r.json().catch(()=>null);if(!r.ok||d?.ok===false){mailFail(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Disconnect mail',dataSafe:'Your store mail is still connected.'}));return;}setMail(null);
+         const newer=JSON.stringify(formRef.current)!==JSON.stringify(sent);
+         if(!newer)setForm((f:any)=>({...f,appPassword:''}));
+         setMailSnap(JSON.stringify({...sent,appPassword:''}));mailOk('Store mail disconnected.'+(newer?' Newer edits typed are not saved.':''));}catch{mailFail(NETWORK_ERROR('Disconnect mail'));}finally{setMailBusy(false);}
+        }finally{mailActing.current=false;}}}>Disconnect</button>}
       {mail&&mailDirty&&<span className="muted" role="status">Unsaved mail edits — test still uses the connected mail until you connect/update.</span>}</div>
       {mailMsg&&<p className={mailMsgErr?'error':'success'} role={mailMsgErr?'alert':'status'} style={{margin:0}}>{mailMsg}</p>}
     </div>
@@ -195,15 +212,24 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn primary" style={{minHeight:44}} disabled={busy||!dirty} onClick={async () => {
             const all: any = {}; templates.forEach(t => { all[t.key] = draft(t); });
-            const d = await call({ accent, fromName, templates: all }, 'PUT');
-            if (d) { setSnap(JSON.stringify({accent,fromName,templates:all})); ok('New emails will use these templates.'); doPreview(); }
+            const sentState = {accent,fromName,templates:all};
+            const d = await call(sentState, 'PUT');
+            if (d) { setSnap(JSON.stringify(sentState));
+              const newer = JSON.stringify(stateRef.current) !== JSON.stringify(sentState);
+              ok('New emails will use these templates.' + (newer ? ' Newer edits are not saved yet.' : '')); doPreview(); }
           }}>{busy?'Saving…':'Save templates'}</button>
           <button className="btn" style={{minHeight:44}} disabled={busy} onClick={() => doPreview()}>Refresh preview</button>
           <button className="btn" style={{minHeight:44}} disabled={busy||!dirty} onClick={async()=>{
+            if(tplActing.current)return;tplActing.current=true;
+            try{
             if(!await confirm({title:'Discard unsaved template changes?',danger:true,
               description:'Every unsaved edit on this page goes back to the last saved version.',
               confirmLabel:'Discard changes',cancelLabel:'Keep editing'}))return;
-            setBusy(true);try{const r=await fetch(api);const d=await r.json().catch(()=>null);if(!r.ok||!d||!Array.isArray(d.templates)){fail(humanError({status:r.status,server:d?.error,action:'Reset templates',dataSafe:'Your edits are unchanged.'}));return;}setTemplates(d.templates);setAccent(d.accent);setFromName(d.fromName||'');setSmtp(!!d.smtpConfigured);setSnap(JSON.stringify({accent:d.accent,fromName:d.fromName||'',templates:Object.fromEntries(d.templates.map((t:T)=>[t.key,draft(t)]))}));if(!d.templates.some((x:T)=>x.key===active))setActive(d.templates[0]?.key||'');ok('Back to the last version.');}catch{fail(NETWORK_ERROR('Reset templates'));}finally{setBusy(false);}}}>Reset to last version</button>
+            const atConfirm=JSON.stringify(stateRef.current);
+            setBusy(true);try{const r=await fetch(api);const d=await r.json().catch(()=>null);if(!r.ok||!d||d.ok===false||!Array.isArray(d.templates)){fail(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Reset templates',dataSafe:'Your edits are unchanged.'}));return;}
+             if(JSON.stringify(stateRef.current)!==atConfirm){fail('Reset stopped — edits typed just now were kept.');return;}
+             setTemplates(d.templates);setAccent(d.accent);setFromName(d.fromName||'');setSmtp(!!d.smtpConfigured);setSnap(JSON.stringify({accent:d.accent,fromName:d.fromName||'',templates:Object.fromEntries(d.templates.map((t:T)=>[t.key,draft(t)]))}));if(!d.templates.some((x:T)=>x.key===active))setActive(d.templates[0]?.key||'');ok('Back to the last version.');}catch{fail(NETWORK_ERROR('Reset templates'));}finally{setBusy(false);}
+            }finally{tplActing.current=false;}}}>Reset to last version</button>
           <SaveStatus dirty={dirty} busy={busy}/>
           <button className="btn" style={{minHeight:44}} disabled={busy} onClick={async () => {
             const d = await call({ action: 'test', key: cur.key, draft: draft(cur), accent, fromName });

@@ -258,9 +258,21 @@ async function POSTHandler(req:Request){
    if(e?.code==='ONE_STORE')return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
    if(e?.code==='P2002'&&String(e?.meta?.target||'').match(/emailHash|ipHash/))return NextResponse.json({error:TRIAL_MSG,contactSupport:true},{status:403});
    if(String(e?.message||e).includes('Unique')||e?.code==='P2002'){
-    if(requestedSlug&&/slug/i.test(String(e?.meta?.target||e?.message||'')))
-     return NextResponse.json({error:`"${requestedSlug}" is already taken or reserved. Pick another address.`,slug:requestedSlug,reserved:true,code:'SLUG_TAKEN'},{status:409});
-    slug=suffixed(i++);continue}
+    // P2002 metadata (batch65): target may be ['slug'], 'Store_slug_key'
+    // or absent with fields only in the message. Suffix-retry ONLY on
+    // a proven slug conflict; any other unique violation (collection/
+    // product/discount seed, claim) suffixing the store slug masked
+    // the real failure and could hand an explicit-slug seller a
+    // different address than typed. Unknown = fail closed 503.
+    const target=[].concat(e?.meta?.target||[]).join(',');
+    const slugConflict=/(^|[,(_])slug([,)_]|$)|_slug_key/i.test(target)
+     ||/fields?:\s*\(?`?slug`?\)?/i.test(String(e?.message||''));
+    if(slugConflict){
+     if(requestedSlug)
+      return NextResponse.json({error:`"${requestedSlug}" is already taken or reserved. Pick another address.`,slug:requestedSlug,reserved:true,code:'SLUG_TAKEN'},{status:409});
+     slug=suffixed(i++);continue}
+    console.error('[create-store] non-slug unique conflict:',target||e?.code||'');
+    return NextResponse.json({error:'Your store could not be created — nothing was saved. Please try again in a minute. If it keeps failing, contact support.',code:'CREATE_FAILED'},{status:503});}
    // Never bubble a bare 500 (onboarding could only show a generic
    // "Could not create store"): log the real cause server-side and tell
    // the seller plainly that nothing was created and what to do next.

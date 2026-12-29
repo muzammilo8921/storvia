@@ -1,7 +1,7 @@
 'use client';
 // Draft order create (parity), on the existing Orders page. Prices are
 // recomputed server-side; stock is only taken on convert (order page).
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {humanError} from '@/lib/human-status';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
@@ -26,13 +26,16 @@ export default function OrderDraftCreate({ slug, products, currency }: {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(''); // server error, above Create row
+  const [msg, setMsg] = useState('');
+  const lockRef = useRef(false);
   const [fieldErr, setFieldErr] = useState<Record<string,string>>({});
   const fe = (k: string) => fieldErr[k]
     ? <p id={`draft-${k}-err`} role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:650}}>{fieldErr[k]}</p> : null;
   const [form, setForm] = useState({ name: '', email: '', phone: '', city: '', address: '',
     shipping: '0', discount: '0', note: '', tags: '' });
   const [lines, setLines] = useState<Line[]>([{ productId: '', variantId: '', quantity: 1 }]);
-  const set = (k: string) => (e: any) => { setErr(''); setFieldErr(f => ({ ...f, [k]: '' })); setForm({ ...form, [k]: e.target.value }); };
+  const set = (k: string) => (e: any) => { setErr(''); setMsg(''); setFieldErr(f => ({ ...f, [k]: '' })); setForm(f => ({ ...f, [k]: e.target.value })); };
+  const latestRef = useRef({ form, lines }); latestRef.current = { form, lines };
   const dirty = Object.values(form).some((v) => v && v !== '0') || lines.some((l) => l.productId || l.quantity !== 1) || lines.length > 1;
   useUnsavedGuard(open && dirty, 'draft order changes');
   const subtotal = lines.reduce((s, l) => { const p = products.find((x) => x.id === l.productId); const v = p?.variants.find((x) => x.id === l.variantId); return s + (p ? (v ? v.price : p.price) * l.quantity : 0); }, 0);
@@ -49,7 +52,7 @@ export default function OrderDraftCreate({ slug, products, currency }: {
   }, [lines, products, form.discount, form.shipping]);
 
   async function save(e: React.FormEvent) {
-    e.preventDefault(); if (busy) return;
+    e.preventDefault(); if (lockRef.current) return;
     const items = lines.filter((l) => l.productId)
       .map((l) => ({ productId: l.productId, variantId: l.variantId || null, quantity: l.quantity }));
     // Field/section-near errors: one banner at the form top left the
@@ -75,7 +78,8 @@ export default function OrderDraftCreate({ slug, products, currency }: {
       else document.getElementById('draft-items-err')?.scrollIntoView({ block: 'center' });
       return;
     }
-    setBusy(true); setErr('');
+    lockRef.current = true; const sentSnap = JSON.stringify({ form, lines });
+    setBusy(true); setErr(''); setMsg('');
     try {
       const r = await fetch(`/api/dashboard/${slug}/orders-actions`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -83,12 +87,18 @@ export default function OrderDraftCreate({ slug, products, currency }: {
           shipping: Number(form.shipping) || 0, discount: Number(form.discount) || 0, items }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(humanError({status:r.status,server:d.error,action:'Create draft',dataSafe:'No draft was created.'})); return; }
-      toast.success(`Draft ${d.data.number} created.`);
+      if (!r.ok || d?.ok === false || !d?.data?.id) { setErr(humanError({status:r.status,server:d.error,action:'Create draft',dataSafe:'No draft was created.'})); return; }
+      toast.success(`Draft ${d.data.number || ''} created.`);
+      // Edits typed during the create belong to a next draft — do not
+      // navigate away and eat them.
+      if (JSON.stringify({ form: latestRef.current.form, lines: latestRef.current.lines }) !== sentSnap) {
+        setMsg(`Draft ${d.data.number || ''} created. Newer edits are not saved yet — Create again makes another draft.`);
+        return;
+      }
       setOpen(false);
       router.push(`/dashboard/${slug}/orders/${d.data.id}`);
     } catch { setErr('Could not reach the server. Try again.'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); lockRef.current = false; }
   }
 
   if (!open) return <button className="btn" style={{ minHeight: 44 }} onClick={() => setOpen(true)}>Create draft order</button>;
@@ -112,28 +122,28 @@ export default function OrderDraftCreate({ slug, products, currency }: {
         return (
           <div key={i} className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
             <CustomSelect className="input" style={{ flex: '1 1 220px', minWidth: 0, minHeight: 44 }} value={l.productId} aria-label="Product"
-              onChange={(e: any) => { setFieldErr(f => ({ ...f, items: '' })); setLines(lines.map((x, j) => j === i ? { ...x, productId: e.target.value, variantId: '' } : x)); }}>
+              onChange={(e: any) => { setFieldErr(f => ({ ...f, items: '' })); setLines(ls => ls.map((x, j) => j === i ? { ...x, productId: e.target.value, variantId: '' } : x)); }}>
               <option value="">Choose product…</option>
               {products.map((x) => <option key={x.id} value={x.id}>{x.title} — {money(x.price, currency)} ({x.stock} in stock)</option>)}
             </CustomSelect>
             {p && p.variants.length > 1 && (
               <CustomSelect className="input" style={{ flex: '1 1 180px', minWidth: 0, minHeight: 44 }} value={l.variantId} aria-label="Variant"
-                onChange={(e: any) => setLines(lines.map((x, j) => j === i ? { ...x, variantId: e.target.value } : x))}>
+                onChange={(e: any) => setLines(ls => ls.map((x, j) => j === i ? { ...x, variantId: e.target.value } : x))}>
                 <option value="">Choose variant…</option>
                 {p.variants.map((v) => <option key={v.id} value={v.id}>{v.title} — {money(v.price, currency)}</option>)}
               </CustomSelect>
             )}
             <input className="input" type="text" inputMode="numeric" style={{ width: 90, minHeight: 44 }} aria-label="Quantity"
               value={l.quantity || ''}
-              onChange={(e) => { setErr(''); const q = Math.min(999, Math.floor(Number(e.target.value.replace(/[^0-9]/g, '')) || 0)); setLines(lines.map((x, j) => j === i ? { ...x, quantity: q } : x)); }} />
+              onChange={(e) => { setErr(''); const q = Math.min(999, Math.floor(Number(e.target.value.replace(/[^0-9]/g, '')) || 0)); setLines(ls => ls.map((x, j) => j === i ? { ...x, quantity: q } : x)); }} />
             {p && l.quantity > p.stock && <span className="muted" style={{ fontSize: 12.5 }}>Only {p.stock} in stock — converting this draft may not be possible until you restock.</span>}
             {lines.length > 1 && <button type="button" className="btn secondary small" style={{ minHeight: 44 }}
-              onClick={() => setLines(lines.filter((_, j) => j !== i))}>Remove</button>}
+              onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>Remove</button>}
           </div>
         );
       })}
       <button type="button" className="btn secondary small" style={{ minHeight: 44 }}
-        onClick={() => setLines([...lines, { productId: '', variantId: '', quantity: 1 }])}>Add product</button>
+        onClick={() => setLines(ls => [...ls, { productId: '', variantId: '', quantity: 1 }])}>Add product</button>
       <div className="form-grid" style={{ marginTop: 14 }}>
         <div><label htmlFor="draft-shipping">Shipping ({currency})</label><input id="draft-shipping" className="input" type="number" min={0} value={form.shipping} onChange={set('shipping')}
           aria-invalid={!!fieldErr.shipping} aria-describedby={fieldErr.shipping ? 'draft-shipping-err' : undefined} />{fe('shipping')}</div>
@@ -142,11 +152,14 @@ export default function OrderDraftCreate({ slug, products, currency }: {
         <div><label htmlFor="draft-tags">Tags (comma separated)</label><input id="draft-tags" className="input" value={form.tags} onChange={set('tags')} placeholder="wholesale, phone-order" /></div>
         <div><label htmlFor="draft-note">Note</label><input id="draft-note" className="input" value={form.note} onChange={set('note')} /></div>
       </div>
+      {msg && <div className="success" role="status" style={{ marginTop: 14 }}>{msg}</div>}
       {err && <div className="error" role="alert" style={{ marginTop: 14 }}>{err}</div>}
       <div className="row" style={{ marginTop: 16, flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         {dirty && <SaveStatus dirty busy={busy} dirtyLabel="Unsaved draft" />}
         <button className="btn" style={{ minHeight: 44 }} disabled={busy || products.length === 0}>{busy ? 'Creating…' : `Create draft · ${money(estimate, currency)}`}</button>
         <button type="button" className="btn secondary" style={{ minHeight: 44 }} disabled={busy} onClick={async () => {
+          if (lockRef.current) return; lockRef.current = true;
+          try {
           if (dirty && !(await confirm({ title: 'Throw away this draft?', danger: true,
             description: 'Nothing has been saved yet — the customer and products you typed will be lost.',
             confirmLabel: 'Throw away', cancelLabel: 'Keep editing' }))) return;
@@ -154,7 +167,8 @@ export default function OrderDraftCreate({ slug, products, currency }: {
           setForm({ name: '', email: '', phone: '', city: '', address: '',
             shipping: '0', discount: '0', note: '', tags: '' });
           setLines([{ productId: '', variantId: '', quantity: 1 }]);
-          setErr(''); setFieldErr({}); setOpen(false);
+          setErr(''); setMsg(''); setFieldErr({}); setOpen(false);
+          } finally { lockRef.current = false; }
         }}>Cancel</button>
       </div>
     </form>

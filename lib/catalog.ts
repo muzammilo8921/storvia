@@ -1,5 +1,6 @@
 import {parseTags} from '@/lib/products';
 import {isPurchasable} from '@/lib/product-options';
+import {isOffValue,parseStrictDate} from '@/lib/validation'; // next52 off-variant + preorder-date fail-closed
 /** Shared storefront catalog filtering/pagination (shop, collection, search).
  * Pure helpers so every listing surface applies price-adjacent facets
  * (rating/tag/vendor/type), sale/stock and paging identically. Price itself
@@ -44,8 +45,11 @@ export type CatalogFacetFilters={tag?:string;vendor?:string;type?:string;
 // Counting only stock-purchasable variants made search/wishlist/catalog
 // price filters fall back to the base price nobody pays, with no
 // "se shuru" range and sale/price filters missing the item entirely.
-export const isVirtualProduct=(p:any)=>['digital','membership'].includes(p?.kind)
- ||(!!p?.preorderReleaseAt&&new Date(p.preorderReleaseAt)>new Date());
+export const isVirtualProduct=(p:any)=>{if(['digital','membership'].includes(p?.kind))return true;
+ // [futureIso] coerced to a live preorder (virtual = sells at stock 0);
+ // only a strict-parsed future date counts.
+ const at=p?.preorderReleaseAt?parseStrictDate(p.preorderReleaseAt):null;
+ return !!at&&at>new Date()};
 // dec28-next34: bundle stock is DERIVED from components (cart/checkout
 // ignore the bundle's own stock/variant stock entirely), but discovery
 // read that own stock — a bundle with components in stock showed
@@ -59,9 +63,15 @@ export const bundleCap=(p:any):number|undefined=>
  :p.bundleAvailable===null?99:Math.min(99,Math.max(0,Number(p.bundleAvailable)||0));
 export const purchasableVariants=(p:any)=>{const bc=bundleCap(p);
  return (Array.isArray(p?.variants)?p.variants:[])
- .filter((v:any)=>v&&typeof v.price==='number'&&v.active!==false
+ .filter((v:any)=>v&&typeof v.price==='number'&&!isOffValue(v.active)
   &&(isVirtualProduct(p)||(bc!==undefined?bc>0:isPurchasable(v))))};
-export const isBuyable=(p:any)=>{if(isVirtualProduct(p))return true;
+// dec29-next49: variants hain lekin sab inactive = checkout reject karta
+// hai; virtual/bundle bypass se search/catalog/featured/JSON-LD buyable +
+// compare-at strike + sale filter jhoot bolte thay (card next48 theek tha).
+export const deadVariants=(p:any)=>Array.isArray(p?.variants)&&p.variants.length>0
+ &&!p.variants.some((v:any)=>v&&!isOffValue(v.active));
+export const isBuyable=(p:any)=>{if(deadVariants(p))return false;
+ if(isVirtualProduct(p))return true;
  const bc=bundleCap(p);if(bc!==undefined)return bc>0;
  return Array.isArray(p?.variants)&&p.variants.length?purchasableVariants(p).length>0
   :isPurchasable({stock:p?.stock??0,trackStock:p?.trackStock,backorder:p?.backorder} as any)};
@@ -71,7 +81,7 @@ export const isBuyable=(p:any)=>{if(isVirtualProduct(p))return true;
 export const minPurchasablePrice=(p:any)=>{const vs=purchasableVariants(p);
  if(vs.length)return Math.min(...vs.map((v:any)=>v.price));
  const all=(Array.isArray(p?.variants)?p.variants:[])
-  .filter((v:any)=>v&&typeof v.price==='number'&&v.active!==false);
+  .filter((v:any)=>v&&typeof v.price==='number'&&!isOffValue(v.active));
  return all.length?Math.min(...all.map((v:any)=>v.price)):(p?.price??0)};
 export const priceRangeOf=(p:any)=>{const vs=purchasableVariants(p).map((v:any)=>v.price);
  return vs.length>1&&Math.max(...vs)>Math.min(...vs)};
@@ -92,7 +102,7 @@ export const headlineCompareAt=(p:any):number|null=>{
  const vs=purchasableVariants(p);
  const price=minPurchasablePrice(p);
  if(vs.length){
-  const all=Array.isArray(p?.variants)?p.variants.filter((v:any)=>v&&v.active!==false):[];
+  const all=Array.isArray(p?.variants)?p.variants.filter((v:any)=>v&&!isOffValue(v.active)):[];
   const cas=vs.map((v:any)=>v.compareAt??(all.length<=1?p?.compareAt:null));
   if(cas.some((c:any)=>!(Number(c)>price)))return null;
   return Math.min(...cas.map((c:any)=>Number(c)));}
@@ -103,8 +113,9 @@ export const headlineCompareAt=(p:any):number|null=>{
 // filter + count hid a product whose card promised a sale, and discount
 // sort ranked it 0%. Multi-variant: own compare-at only (base would
 // invent a sale). Sold out: no purchasable variant = no sale.
-export const salePairs=(p:any):[number,number][]=>{const vs=purchasableVariants(p);
- const all=Array.isArray(p?.variants)?p.variants.filter((v:any)=>v&&v.active!==false):[];
+export const salePairs=(p:any):[number,number][]=>{if(deadVariants(p)||!isBuyable(p))return []; // dec29-next50: sold-out no-variant/bundle bhi sale nahi (card strike band tha, sale filter/count/discount-sort jhoot)
+ const vs=purchasableVariants(p);
+ const all=Array.isArray(p?.variants)?p.variants.filter((v:any)=>v&&!isOffValue(v.active)):[];
  if(vs.length)return vs.map((v:any)=>[v.price,v.compareAt??(all.length<=1?p?.compareAt:null)]);
  if(bundleCap(p)!==undefined&&bundleCap(p)!>0&&!all.length)return [[p?.price,p?.compareAt]];
  if(all.length)return [];

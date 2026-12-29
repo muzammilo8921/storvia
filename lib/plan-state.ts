@@ -46,9 +46,12 @@ export const REMINDER_DAYS_BEFORE = [7, 3, 1] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// String/Date only (next51): currentPeriodEndsAt:[iso] manufactured a
+// paid period (new Date([iso]) parses), true/[] the epoch.
 const asDate = (v: unknown): Date | null => {
   if (!v) return null;
-  const d = v instanceof Date ? v : new Date(v as any);
+  if (!(v instanceof Date) && typeof v !== 'string') return null;
+  const d = v instanceof Date ? v : new Date(v);
   return Number.isFinite(d.getTime()) ? d : null;
 };
 export function trialEndsAt(rec: PlanRecord): Date | null {
@@ -293,14 +296,21 @@ export function planRecordFromStore(store: {
 }): PlanRecord {
   const date = (v: Date | string | null | undefined) => asDate(v);
   const known: PlanStatus[] = ["trialing", "active", "past_due", "paused", "cancelled"];
-  const status = known.includes(store.planStatus as PlanStatus)
-    ? (store.planStatus as PlanStatus)
+  // " PAUSED " fell through to the plan fallback (growth -> active/full).
+  // Normalise trim/case; a present-but-unknown status fails closed
+  // (paused), only an absent one keeps the legacy plan fallback.
+  const rawStatus = typeof store.planStatus === 'string'
+    ? store.planStatus.trim().toLowerCase() : '';
+  const status: PlanStatus = known.includes(rawStatus as PlanStatus)
+    ? (rawStatus as PlanStatus)
+    : rawStatus ? "paused"
     : store.plan === "growth" || store.plan === "pro" ? "active" : "trialing";
   return {
     status,
     trialStartedAt: date(store.trialStartedAt) ?? date(store.createdAt),
     currentPeriodEndsAt: date(store.currentPeriodEndsAt),
-    paymentPending: !!store.paymentPending,
+    // !!'false' granted pending protection + "Payment received" banner.
+    paymentPending: store.paymentPending === true,
     paymentPendingSince: date(store.paymentPendingSince),
     pausedAt: date(store.pausedAt),
   };

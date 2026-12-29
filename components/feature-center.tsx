@@ -8,9 +8,20 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import Link from 'next/link';
 import {FEATURE_CATEGORIES, FEATURES, featureHref, type FeatureAudience} from '@/lib/features-catalog';
 
-export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = '', initialFeature = ''}:
+export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat: initialCatRaw = 'all', initialQ: initialQRaw = '', initialFeature: initialFeatureRaw = ''}:
   {audience: FeatureAudience | 'all'; slug?: string; initialCat?: string;
    initialQ?: string; initialFeature?: string}) {
+  /* ?q=a&q=b arrives as string[] despite the type (shared/crafted
+     link): q.trim crashed Features ERROR 500 (next45 probe).
+     Non-text props fall back, never crash the index. */
+  /* " Seller " fell through to 'all': a seller saw all 25 categories
+     incl. 200 owner-only features (next50 probe). Normalise first. */
+  const audNorm = typeof audienceRaw === 'string' ? audienceRaw.trim().toLowerCase() : '';
+  const audience = audNorm === 'seller' || audNorm === 'owner' ? audNorm : 'all';
+  const slug = typeof slugRaw === 'string' && slugRaw.trim() ? slugRaw.trim() : undefined;
+  const initialCat = typeof initialCatRaw === 'string' ? initialCatRaw.trim().toLowerCase() : 'all';
+  const initialQ = typeof initialQRaw === 'string' ? initialQRaw : '';
+  const initialFeature = typeof initialFeatureRaw === 'string' ? initialFeatureRaw.trim().toLowerCase() : '';
   const cats = FEATURE_CATEGORIES.filter(c => audience === 'all' || c.audience === audience);
   const all = FEATURES.filter(f => audience === 'all' || f.audience === audience);
   const deepCat = FEATURES.find(f => f.id === initialFeature)?.category;
@@ -52,14 +63,16 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pinKey]);
+  const [pinNote, setPinNote] = useState('');
   const togglePin = (id: string) => {
     if (pinnedOnly && pins.includes(id)) setKept(k => k.includes(id) ? k : [...k, id]);
     else setKept(k => k.filter(x => x !== id));
-    setPins(prev => {
-    const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
-    try { localStorage.setItem(pinKey, JSON.stringify(next)); } catch { /* ignore */ }
-    return next;
-    });
+    const next = pins.includes(id) ? pins.filter(x => x !== id) : [...pins, id];
+    setPins(next);
+    /* Storage full/blocked silently ate the pin: it showed ★ now and
+       was gone next visit. Say it only lasts this visit. */
+    try { localStorage.setItem(pinKey, JSON.stringify(next)); setPinNote(''); }
+    catch { setPinNote('Pin save nahi ho saka — ye sirf is visit ke liye rahega.'); }
   };
 
   useEffect(() => { setLimit(40); }, [q, cat, pinnedOnly]);
@@ -76,19 +89,37 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     activate: ['theme', 'live'], delivery: ['shipping', 'delivery', 'cod'],
     courier: ['shipping'], sms: ['notification', 'whatsapp'],
     bill: ['billing', 'invoice'], plan: ['billing', 'plan'],
-    customer: ['customer'], buyer: ['customer'], photo: ['image', 'media'],
+    customer: ['customer'], buyer: ['customer'], photo: ['product image', 'gallery', 'image'],
     picture: ['image', 'media'], colour: ['color', 'colour', 'option', 'variant'],
     color: ['color', 'colour', 'option', 'variant'], shop: ['store'], website: ['store', 'domain'],
     deal: ['discount', 'offer'], inventory: ['stock', 'inventory'],
     homepage: ['homepage', 'theme'], urdu: ['language'], rtl: ['language'],
-    tasveer: ['image', 'media'], rang: ['color', 'colour'],
+    /* next46: tasveer/photo led with variant rows through the
+       Variants & Media category label. Name words only. */
+    tasveer: ['product image', 'gallery', 'image'], rang: ['color', 'colour'],
+    pata: ['address'], fees: ['billing plan', 'compare growth and pro', 'fee'],
     qeemat: ['price'], dukaan: ['store'], grahak: ['customer'],
     paisa: ['payment'], paisay: ['payment'], order: ['order'],
     slider: ['hero', 'slideshow'], instagram: ['social'], facebook: ['social', 'pixel'],
     tiktok: ['social', 'pixel'], barcode: ['sku', 'label'], print: ['print'], favicon: ['logo'],
     chat: ['whatsapp', 'support'], sticky: ['header', 'announcement'],
     wapis: ['return', 'refund'], wapsi: ['return', 'refund'],
-    munafa: ['analytics', 'report'], kharcha: ['billing', 'invoice'],
+    munafa: ['analytics', 'report'],
+    /* kharcha (expenses) mapped to plan invoices — wrong rows, and
+       no expense row exists; honest no-match beats invented lead. */
+    chhupana: ['hide', 'archive', 'status'], chupana: ['hide', 'archive', 'status'],
+    banda: ['staff'],
+    /* next51 Roman probe empties: wapas (not just wapis), ginna,
+       biranga, upar/neechay, khata, naukri, nikalna, qr, naqsha,
+       message/cancel were killer words though rows exist. */
+    wapas: ['return', 'refund'], ginna: ['stock', 'inventory'],
+    biranga: ['colour', 'color'], upar: ['header', 'menu', 'announcement'],
+    neechay: ['footer'], neeche: ['footer'], hissa: ['section', 'footer', 'header'],
+    khata: ['account', 'payment', 'billing'], naukri: ['staff', 'invite'],
+    nikalna: ['payout', 'payment'], qr: ['whatsapp', 'payment'],
+    naqsha: ['address', 'location'],
+    message: ['message', 'notification', 'whatsapp', 'email'],
+    cancel: ['cancel', 'refund'], 
     muft: ['free'], daam: ['price'], gahak: ['customer'],
     video: ['video'], location: ['location', 'address'],
     address: ['address'], password: ['password'], otp: ['otp'],
@@ -126,7 +157,18 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
        features, price only; no invented difference). Pakistan alone
        found nothing; plan payment from Pakistan is not connected. */
     farq: ['compare growth and pro', 'compare plans'],
+    /* next45: "mehnga plan konsa", "parcel kahan hai", "dukaan
+       chalu karna" found nothing though the rows exist. */
+    mehnga: ['compare growth and pro', 'compare plans'],
+    parcel: ['track a parcel', 'tracking'],
+    chalu: ['reopen the store', 'pause the store'],
     pakistan: ['ask support about paying', 'billing plan'],
+    /* next47 Roman probe: naam/background/button/saman/hisaab/band
+       found nothing or led wrong (variant rows for store colour). */
+    background: ['background', 'colour', 'color'],
+    button: ['button', 'accent', 'colour', 'color'],
+    kitaab: ['report'], bikne: ['best-selling', 'fast-moving'],
+    zyada: ['best-selling', 'fast-moving'],
     trial: ['trial'],
     /* next1 probe: real features behind everyday words that found
        nothing — currency converter, language switcher, vacation /
@@ -255,7 +297,9 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     late: ['shipping', 'tracking', 'delivery'],
     delay: ['shipping', 'tracking', 'delivery'],
     band: ['pause', 'cancel subscription', 'delete the store'],
-    cash: ['cash', 'cod'],
+    /* 'cod' substring matched discount CODE rows for "cash lena
+       hai" (next49 probe) — COD phrases only, like cod above. */
+    cash: ['cash on delivery', 'cod fee', 'cod vs', 'for cod'],
     decline: ['failed', 'declined'],
     shopping: ['cart', 'checkout'],
     owner: ['owner', 'staff', 'role'],
@@ -303,7 +347,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
        nothing — "sasta" (sasti mapped), "dukan" (dukaan mapped),
        "mehnga" (price), "bazaar" (store), "thok" (wholesale rows
        exist), "parchoon" (retail price rows). */
-    sasta: ['discount', 'sale'], mehnga: ['price'],
+    sasta: ['discount', 'sale'],
     dukan: ['store'], bazaar: ['store', 'collection'],
     thok: ['wholesale', 'price list'],
     parchoon: ['price list', 'product price'],
@@ -438,6 +482,22 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     prodcut: ['product'], ordar: ['order'], reciept: ['invoice', 'receipt'],
     adress: ['address'], pasword: ['password'],
     ecommerce: ['set store name', 'upload store logo', 'see store status'],
+    /* next49 Roman probe: naraz/ginna/likhni/chota/footer-number
+       found nothing, rate-kam/naya-order led wrong. */
+    naraz: ['support ticket', 'return'],
+    likhni: ['edit return policy', 'policy pages', 'page'],
+    policy: ['policy pages', 'edit return policy', 'edit refund policy'],
+    chota: ['size', 'option'], choti: ['size', 'option'],
+    footer: ['footer', 'set store phone', 'set support phone'],
+    /* next52 Roman probe (30 fresh queries, 13 empty): halat/waqt/
+       saaf/offer/rokna/kaam found nothing though rows exist;
+       dukaan ki timing stays honest no-match (no opening-hours row). */
+    halat: ['change order status', 'see all orders'],
+    waqt: ['delivery estimate', 'delivery'],
+    saaf: ['product image', 'gallery', 'image'],
+    offer: ['discount', 'announce a sale', 'offer'],
+    rokna: ['deactivate staff', 'remove a staff'],
+    kaam: ['invite a staff', 'staff'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */
@@ -449,6 +509,11 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
      (order inside preorder/reorder) — the tracking rows were buried. */
   const PHRASES: Record<string, string[]> = {
     'track order': ['tracking', 'track a parcel'],
+    /* kam/naya/aya are filler (STOP), so only the exact raw
+       phrase can carry these meanings (next49 probe). */
+    'naya order aya': ['choose order notifications', 'see all orders'],
+    'rate kam karna': ['set product price', 'discount'],
+    'grahak naraz hai': ['support ticket', 'reply to a support ticket'],
     'order tracking': ['tracking', 'track a parcel'],
     'track my order': ['tracking', 'track a parcel'],
     'whatsapp order': ['whatsapp'], 'order on whatsapp': ['whatsapp'],
@@ -598,7 +663,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     'change plan': ['billing plan', 'compare plans', 'pay subscription'],
     'cart page': ['cart'], 'checkout page': ['checkout'],
     'report download': ['export a report', 'report'],
-    'facebook page': ['social links'], 'facebook page link': ['social links'],
+    'facebook page link': ['social links'],
     'bulk price': ['wholesale', 'price list'],
     'bulk price change': ['wholesale', 'price list'],
     /* next31 phrases: word-wise AND killed these though the row is
@@ -763,6 +828,216 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
        "pakistan se pay" found nothing. */
     'plan khatam': ['trial', 'billing plan', 'pay subscription'],
     'pakistan se pay': ['ask support about paying', 'billing plan'],
+    /* next43 probe: Roman plan/theme words found nothing or the
+       wrong rows — "muft mahina"/"bill bharna" empty, "live karna"
+       led by delivery, "draft banana" by product drafts, "plan
+       lena hai" by selling-plan rows, "backup wapis" empty. */
+    'muft mahina': ['trial', 'free-first-month'],
+    'bill bharna': ['pay subscription', 'billing plan'],
+    'live karna': ['make a theme live', 'customize the live theme'],
+    'draft banana': ['theme draft'],
+    'plan lena': ['billing plan', 'compare plans', 'pay subscription'],
+    'plan lena hai': ['billing plan', 'compare plans', 'pay subscription'],
+    'backup wapis': ['restore a theme snapshot', 'snapshot'],
+    /* next44 probe: "plan khareedna" led by selling-plan rows,
+       "sasta plan"/"dukaan band ho jayegi" found NOTHING,
+       "bill dekhna" led by order invoices, "design badalna hai"
+       by campaign email, "customize karna" buried Customize.
+       Sasta/mehnga: identical features, price only — compare rows,
+       no invented difference. */
+    'plan khareedna': ['see billing plan', 'compare plans', 'pay subscription'],
+    'sasta plan': ['compare growth and pro', 'compare plans'],
+    'mehnga plan': ['compare growth and pro', 'compare plans'],
+    'bill dekhna': ['see billing invoices', 'download billing invoice', 'see billing plan'],
+    'design badalna': ['customize the live theme', 'make a theme live', 'pick a theme'],
+    'design badalna hai': ['customize the live theme', 'make a theme live', 'pick a theme'],
+    'customize karna': ['customize the live theme', 'make a theme live'],
+    'dukaan band ho jayegi': ['pause the store', 'trial', 'see billing plan'],
+    /* next45 Roman phrases that found nothing / led wrong:
+       monthly price, reopen, money deducted, PK wallet plan
+       payment (not connected — support/billing, never payment
+       history), trial end, mobile theme, customer SMS, late
+       delivery, store name, account email. */
+    'plan mahina': ['compare growth and pro', 'see billing plan'],
+    'dukaan chalu': ['reopen the store', 'pause the store'],
+    'store shuru': ['reopen the store', 'pause the store'],
+    'paisa kat': ['see payment history', 'see billing plan'],
+    'easypaisa plan': ['ask support about paying', 'see billing plan'],
+    'bank plan payment': ['ask support about paying', 'see billing plan'],
+    'free trial khatam': ['see trial days left', 'see trial status'],
+    'mobile theme': ['preview storefront on mobile', 'customize the live theme'],
+    'customer sms': ['whatsapp', 'notification'],
+    'delivery late': ['track a parcel', 'tracking'],
+    'email badalna': ['set store email', 'set support email', 'set notification email'],
+    'email badalna hai': ['set store email', 'set support email', 'set notification email'],
+    'bill batao': ['see billing plan', 'see billing invoices'],
+    'card chalega': ['card payments', 'payment provider'],
+    'dukaan delete': ['delete the store'],
+    'payment ho gayi': ['see payment history', 'see billing plan'],
+    /* next46 probe (30 fresh Roman queries; 9 empty, discount/
+       delivery/photo wrong-lead): plan fees, font size, customer
+       pata, sale timing, growth plan, bill copy, payment confirm. */
+    'plan ki fees': ['compare growth and pro', 'see billing plan'],
+    'mahinay ki fees': ['compare growth and pro', 'see billing plan'],
+    'dukaan ki fees': ['compare growth and pro', 'see billing plan'],
+    'fees kitni': ['compare growth and pro', 'see billing plan'],
+    'font size': ['set store fonts'],
+    'delivery charges': ['shipping rate', 'shipping zone', 'free-shipping'],
+    'growth plan': ['compare growth and pro', 'see billing plan'],
+    'bill copy': ['download billing invoice', 'see billing invoices'],
+    'bill ki copy': ['download billing invoice', 'see billing invoices'],
+    'payment confirm': ['see payment history', 'see billing plan'],
+    'discount lagana': ['create discount code', 'create automatic discount'],
+    'discount lagana hai': ['create discount code', 'create automatic discount'],
+    'coupon banana': ['create discount code', 'create automatic discount'],
+    /* "coupon khatam" found nothing (next50 probe): khatam alone
+       maps to stock, so the expiry intent needs its own phrase. */
+    'coupon khatam': ['discount expiry', 'expiry'],
+    'discount khatam': ['discount expiry', 'expiry'],
+    'voucher khatam': ['discount expiry', 'expiry'],
+    'promo khatam': ['discount expiry', 'expiry'],
+    /* next47: phrase-level Roman/English intents word-wise AND
+       missed or led wrong. Advance-payment/udhaar stay honest
+       no-match (no such row). */
+    'dukaan band': ['pause the store'], 'store band': ['pause the store'],
+    'facebook page': ['facebook', 'social links'],
+    'search mein ana': ['set store seo'],
+    'search mein aana': ['set store seo'],
+    'google par dukaan': ['set store seo'],
+    'mobile par dukaan': ['preview storefront on mobile'],
+    'color badalna': ['set store colours', 'colour'],
+    'colour badalna': ['set store colours', 'colour'],
+    'sab se zyada bikne wala': ['best-selling', 'fast-moving'],
+    'zyada bikne wala': ['best-selling', 'fast-moving'],
+    'hisaab kitaab': ['sales report', 'orders report'],
+    'khatam honay wala saman': ['out-of-stock', 'low-stock'],
+    'background rang': ['set store colours'],
+    'button ka rang': ['set store colours'],
+    'store ka naam': ['set store name'], 'dukaan ka naam': ['set store name'],
+    'store naam': ['set store name'], 'dukaan naam': ['set store name'],
+    'color badalna hai': ['set store colours'],
+    'colour badalna hai': ['set store colours'],
+    /* next48 probe (20 fresh Roman queries; 5 empty, phone/password
+       wrong-first): hide product, refund money, add a person,
+       monthly earning, sale end, store phone, forgotten password. */
+    'product chhupana': ['set product status', 'hide a variant'],
+    'paisay wapas': ['issue a refund', 'refund a payment'],
+    'paisa wapas': ['issue a refund', 'refund a payment'],
+    'dusra banda': ['invite a staff member', 'staff'],
+    'dusra banda add': ['invite a staff member', 'staff'],
+    'mahine ki kamai': ['sales report', 'orders report'],
+    'sale khatam': ['discount expiry', 'countdown end'],
+    'phone number badalna': ['set store phone'],
+    'password bhool': ['reset forgotten password', 'change account password'],
+    'login nahi ho raha': ['reset forgotten password', 'set login email'],
+    /* next51 Roman probe (30 fresh queries; 12 empty): store name,
+       customer message, cancel/refund, header/footer in plain
+       words, account/staff, reopen, payout, bank, QR, map. */
+    'dukaan ka naam badalna': ['set store name'],
+    'grahak ko message': ['message a customer', 'notify customer'],
+    'grahak message': ['message a customer', 'notify customer'],
+    'order cancel': ['cancel an order'],
+    'payment wapas': ['issue a refund', 'refund a payment'],
+    'stock ginna': ['stock', 'inventory'],
+    'rang biranga': ['set store colours', 'colour'],
+    'upar wala menu': ['edit navigation menu', 'edit header'],
+    'neechay wala hissa': ['edit footer'],
+    'khata kholna': ['customer account', 'account'],
+    'naukri wala banda': ['invite a staff member', 'staff'],
+    'chutti par jana': ['pause the store'],
+    'dukaan kholni': ['reopen the store', 'pause the store'],
+    'dukaan kholni hai': ['reopen the store', 'pause the store'],
+    'saman wapas': ['return', 'refund'],
+    'paisay nikalna': ['payout'],
+    'bank khata': ['payment', 'billing plan'],
+    'qr code': ['whatsapp', 'payment'],
+    'naqsha lagana': ['set store address', 'address'],
+    /* next52: word-wise AND empties / wrong leads — rate list,
+       mahina khatam, muft plan, saman list, mobile order,
+       delivery banda (led by OTP), cheez wapas. */
+    'rate list': ['price list'],
+    'mahina khatam': ['trial', 'billing plan'],
+    'muft plan': ['trial', 'compare plans'],
+    'saman list': ['search products'],
+    'mobile order': ['add whatsapp button', 'set whatsapp number', 'see all orders'],
+    'delivery banda': ['courier', 'shipping'],
+    'cheez wapas': ['open a return', 'approve a return', 'return'],
+    /* next53 Roman probe (30 fresh queries; 6 empty, 5 wrong-lead):
+       bill timing, add/sell a product, raise price, delivery cost,
+       free-month end found nothing; plan band led by Pause, backup
+       lena by Restore, invoice dekhna by order invoices, plan
+       badalna by selling plans, section hatana by Add section. */
+    'bill ayega': ['see billing invoices', 'see billing plan'],
+    'bill kab ayega': ['see billing invoices', 'see billing plan'],
+    'nayi cheez dalni': ['add a product'],
+    'nayi cheez dalni hai': ['add a product'],
+    'cheez dalni': ['add a product'],
+    'cheez bechni': ['add a product', 'set product price'],
+    'cheez bechni hai': ['add a product', 'set product price'],
+    'qeemat barhani': ['set product price', 'set compare-at price'],
+    'qeemat barhani hai': ['set product price', 'set compare-at price'],
+    'delivery kharcha': ['shipping rate', 'shipping zone', 'free-shipping'],
+    'muft mahina khatam': ['see trial days left', 'see trial status'],
+    'muft mahina kab khatam': ['see trial days left', 'see trial status'],
+    'plan band': ['cancel subscription', 'see billing plan'],
+    backup: ['export store', 'snapshot'],
+    'invoice dekhna': ['see billing invoices', 'download billing invoice'],
+    'invoice dekhna hai': ['see billing invoices', 'download billing invoice'],
+    'plan badalna': ['see billing plan', 'compare plans', 'pay subscription'],
+    'plan badalna hai': ['see billing plan', 'compare plans', 'pay subscription'],
+    'section hatana': ['remove a homepage section', 'hide a section'],
+    'section hatana hai': ['remove a homepage section', 'hide a section'],
+    'order bhejna': ['mark order fulfilled', 'mark parcel dispatched', 'book courier'],
+    'order bhejna hai': ['mark order fulfilled', 'mark parcel dispatched', 'book courier'],
+    /* next54 Roman probe (30 fresh queries; 11 empty, 4 wrong-lead):
+       COD off, udhaar khata, gift pack, colour option, photo zoom,
+       product video, English off, sell on Facebook/TikTok live,
+       hide phone number, OTP off found nothing though rows exist;
+       home delivery led by requires-shipping, late order by the
+       address row, map location by shipping address, email-a-
+       customer by Edit customer email. Guarantee/warranty stay
+       honest no-match (no such row, next15). */
+    'cash on delivery band': ['enable cash on delivery', 'cash on delivery'],
+    'cash on delivery band karna': ['enable cash on delivery', 'cash on delivery'],
+    udhaar: ['refund as store credit', 'see gift card ledger'],
+    'udhaar khata': ['refund as store credit', 'see gift card ledger'],
+    'gift pack': ['enable gift wrap', 'create a gift card'],
+    'gift pack karna': ['enable gift wrap', 'create a gift card'],
+    'rang option': ['set image for each colour', 'add product option'],
+    'photo zoom': ['build product gallery', 'upload product image'],
+    'photo zoom karna': ['build product gallery', 'upload product image'],
+    'video lagana': ['edit video section', 'edit video embed'],
+    'video product': ['edit video section', 'edit video embed'],
+    'angrezi band': ['add a store language', 'set default language'],
+    'angrezi band karna': ['add a store language', 'set default language'],
+    'facebook bechna': ['add store social links', 'add meta pixel'],
+    'tiktok live': ['add store social links', 'add tiktok pixel'],
+    'number chupana': ['set whatsapp number', 'add whatsapp button'],
+    'phone number chupana': ['set whatsapp number', 'add whatsapp button'],
+    'otp band': ['log in with otp code', 'require otp for staff'],
+    'otp band karna': ['log in with otp code', 'require otp for staff'],
+    'ghar par delivery': ['add a shipping rate', 'enable cash on delivery'],
+    'order late': ['see unfulfilled orders', 'track a parcel'],
+    'map location': ['add pickup location', 'set pickup address'],
+    'email grahak': ['email a customer segment', 'message a customer'],
+    /* next55 Roman probe (30 fresh queries; 3 empty, 6 wrong-lead):
+       pause-for-days, product missing from search, abandoned cart
+       found nothing; coupon/sale/logo/photo/password/call led by
+       used-on-order/final-sale/checkout-logo/variant-image/change-
+       password/edit-phone instead of the row the seller wants. */
+    'dukaan band kuch': ['pause the store', 'reopen the store'],
+    'band kuch': ['pause the store', 'reopen the store'],
+    'search product ata': ['edit product seo', 'set product status', 'search products'],
+    'product ata': ['edit product seo', 'set product status'],
+    'cart chhod': ['see abandoned carts', 'recover an abandoned cart'],
+    'cart chhod diya customer': ['see abandoned carts', 'recover an abandoned cart'],
+    'cart chhod diya customer ne': ['see abandoned carts', 'recover an abandoned cart'],
+    chhod: ['see abandoned carts', 'recover an abandoned cart'],
+    coupon: ['create discount code', 'create automatic discount'],
+    sale: ['announce a sale', 'create automatic discount', 'create discount code'],
+    logo: ['upload store logo', 'replace store logo'],
+    photo: ['replace main product image', 'upload product image', 'build product gallery'],
+    'call customer': ['edit customer phone', 'message a customer'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known
@@ -826,7 +1101,29 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
     /* next35: "seo settings" / "checkout settings" / "theme
        settings" found nothing though the rows exist — settings is
        where sellers think the control lives, not a feature word. */
-    'settings', 'setting']);
+    'settings', 'setting',
+    /* next43: imperative Roman verbs were killer words — "theme
+       badlo", "rang badlo", "font badlo", "theme lagao",
+       "invoice bhejo" all found nothing. */
+    'badlo', 'lagao', 'bhejo', 'bharna',
+    /* next45 filler killers: "theme dikhao", "bill batao",
+       "payment ho gayi", "card chalega", "dukaan delete karni",
+       "trial kitne din", "hafte ki report", "parcel kahan",
+       "mehnga plan konsa", "trial kab khatam hoga". */
+    'dikhao', 'batao', 'gayi', 'hoga', 'hogi', 'chalega', 'chalegi',
+    'karni', 'karne', 'din', 'hafte', 'hafta', 'kahan', 'konsa', 'konsi',
+    /* next46 filler killers: "font size bara", "sale kab lagegi",
+       "growth plan kaisa hai", "tasveer lagani hai". */
+    'bara', 'bari', 'lagegi', 'lagega', 'kaisa', 'kaisi', 'lagani',
+    'hui', 'hua',
+    /* next47 filler verbs: "qeemat badalni", "tasveer hatani",
+       "facebook page jorna" — the verb was the killer word. */
+    'badalni', 'badalnaa', 'hatani', 'jorna', 'jodna', 'ana', 'aana', 'dusra', 'dusri',
+    'honay', 'hone', 'sab',
+    /* next51: "chutti par jana", "dukaan kholni hai" — verb forms. */
+    'jana', 'kholni', 'kholne',
+    /* next52: "cheez wapas bhejni", "offer deni hai" — verb forms. */
+    'bhejni', 'deni']);
   const rawWords = normQ.split(/[\s-]+/).filter(Boolean);
   const keptWords = rawWords.filter(w => !STOP.has(w));
   /* Phrase lookup ran on the raw query, so a filler word killed the
@@ -907,7 +1204,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
           placeholder="Search…" title="Search — e.g. discount, shipping, theme"
           /* Cap like initialQ (80): a pasted paragraph rode into
              the URL sync below on every keystroke. */
-          value={q} onChange={e => { setQ(e.target.value.slice(0, 80)); setHighlight(''); }}
+          value={q} onChange={e => { setQ(e.target.value.slice(0, 80)); setHighlight(''); setKept([]); }}
           style={{flex: '2 1 100px', minWidth: 0, minHeight: 48, margin: 0, fontSize: 16}} />
         {q && <button type="button" className="btn secondary" aria-label="Clear search"
           /* Clearing unmounts this button: keyboard focus fell to
@@ -915,7 +1212,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
           onClick={() => { setQ(''); setHighlight(''); setTimeout(() => searchRef.current?.focus(), 50); }}
           style={{minHeight: 48, minWidth: 48, flex: 'none', padding: '0 12px'}}>✕</button>}
         <select className="input" aria-label="Feature category" title="Category" value={cat}
-          onChange={e => { setCat(e.target.value); setHighlight(''); }}
+          onChange={e => { setCat(e.target.value); setHighlight(''); setKept([]); }}
           style={{flex: '1 1 88px', minWidth: 0, minHeight: 48, margin: 0, fontSize: 16}}>
           {/* "All", not "All categories": at 390px the one-row toolbar
               truncated it to "All cat". Full words are in the open list. */}
@@ -929,6 +1226,7 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
           ★ Pinned ({pins.length})
         </button>
       </div>
+      {pinNote && <p role="alert" style={{fontSize: 12.5, margin: '0 2px 10px', color: '#b45309', fontWeight: 650}}>{pinNote}</p>}
       <p className="muted" role="status" style={{fontSize: 12.5, margin: '0 2px 10px'}}>
         {/* Just-unpinned kept rows are in `visible` but not pinned:
             counting them said "1 of 800" beside "★ Pinned (0)".
@@ -1014,7 +1312,9 @@ export function FeatureCenter({audience, slug, initialCat = 'all', initialQ = ''
             Show more · {visible.length - shown.length} left</button>)}
           {/* Way back: expanding to hundreds left a phone seller with
               no collapse — only scrolling all the way up. */}
-          {limit > 40 && (
+          {/* Deep-linked row past 40: shown stays deepIdx+1 whatever
+              limit says, so Show fewer collapsed nothing and vanished. */}
+          {limit > 40 && deepIdx < 40 && (
           <button type="button" id="feature-show-fewer" className="btn secondary" style={{minHeight: 48}}
             onClick={() => { setLimit(40);
               window.scrollTo({top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});

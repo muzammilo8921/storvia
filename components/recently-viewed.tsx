@@ -95,7 +95,7 @@ export function RecentlyViewed({ slug, currentId, currency, accent, wishlist, re
               History saaf karein
             </button>}
       </div>
-      {stale&&<p className="muted" role="status" style={{margin:'0 0 12px'}}>Internet nahi mila — yeh purani dekhi hui cheezein hain, qeemat badal sakti hai. Product khol kar qeemat confirm kar lein.</p>}
+      {stale&&<p className="muted" role="status" style={{margin:'0 0 12px'}}>Internet nahi mila — yeh purani dekhi hui cheezein hain, qeemat aur stock badal sakte hain (stock khatam bhi ho sakta hai). Product khol kar qeemat aur stock confirm kar lein.</p>}
       <div className="grid grid4">
         {items.map(p => (
           <div key={p.id} style={{ position: 'relative' }}>

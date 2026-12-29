@@ -85,12 +85,19 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
  const closeRef=useRef<HTMLButtonElement>(null);
  const wasOpen=useRef(false);
  const suppressFocusReturn=useRef(false);
- const slots=primary.slice(0,4);
+ // dec29-next53: a duplicate primary href ate a slot (Apps vanished,
+ // Orders twice) and corrupt badges read "Products, -2" / "More, NaN
+ // alerts". Dedupe by href before slicing; badges are whole counts > 0.
+ const cleanBadge=(n?:number)=>typeof n==='number'&&Number.isFinite(n)&&n>0?Math.floor(n):undefined;
+ const cleanItem=(i:PanelNavItem):PanelNavItem=>({...i,badge:cleanBadge(i.badge)});
+ const seenPrimary=new Set<string>();
+ const slots=primary.filter(i=>{if(seenPrimary.has(i.href))return false;
+  seenPrimary.add(i.href);return true;}).slice(0,4).map(cleanItem);
  const primaryHrefs=new Set(slots.map(i=>i.href));
  const seen=new Set<string>();
  const more=moreGroups.map(g=>({title:g.title,items:g.items.filter(i=>{
   if(primaryHrefs.has(i.href)||seen.has(i.href))return false;
-  seen.add(i.href);return true;})})).filter(g=>g.items.length);
+  seen.add(i.href);return true;}).map(cleanItem)})).filter(g=>g.items.length);
  // Longest-prefix wins (analytics/funnel beats analytics): exactly one
  // tile/slot is ever highlighted, mirroring the desktop sidebars.
  const allItems=[...slots,...more.flatMap(g=>g.items)];

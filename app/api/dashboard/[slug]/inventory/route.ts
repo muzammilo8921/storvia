@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';
 import {inventoryRows,inventorySummary,parseAdjustment} from '@/lib/inventory';
@@ -44,9 +45,9 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
 }
 const Body=z.object({productId:z.string().min(1).max(100),variantId:z.string().max(100).optional().nullable(),
  locationId:z.string().max(100).optional().nullable(),reason:z.string().max(40).optional(),
- note:z.string().max(500).optional(),expectedStock:z.coerce.number().int().min(0).optional(),
- lowStockThreshold:z.coerce.number().int().min(0).max(100000).optional().nullable(),
- setTo:z.coerce.number().int().optional(),delta:z.coerce.number().int().optional()});
+ note:z.string().max(500).optional(),expectedStock:strictNumber(z.number().int().min(0).optional()),
+ lowStockThreshold:strictNumber(z.number().int().min(0).max(100000).optional().nullable()),
+ setTo:strictNumber(z.number().int().optional()),delta:strictNumber(z.number().int().optional())});
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  if(!ctx)return NextResponse.json({error:'Not allowed'},{status:403});

@@ -9,26 +9,39 @@ import {PhoneInput,CountrySelect} from './country-select';
 import {currencySymbol} from '@/lib/countries';
 import {shopperError,reorderReasonRoman} from '@/lib/shopper-error';
 import {addLimitFor} from '@/lib/cart-pool';
+import {minorToMajor,currencyExponent} from '@/lib/markets'; // dec29-next53: refund minor units, /100 JPY/KWD par ghalat tha
 /** Storefront customer account (complete100/087): email-OTP sign-in/register,
  * order history with items/status, loyalty points, editable profile/address. */
 type Item={id:string;productId?:string|null;title:string;variant:string;variantOptions?:string[];price:number;quantity:number};
 type Wish={productId:string;title:string;price:number;priceRange?:boolean;savedPrice:number;image:string;stock:number;variantId?:string;variantTitle?:string;kind?:string;requiresShipping?:boolean;weightKg?:number;maxQuantity?:number;preorderReleaseAt?:string|null;preorderDepositPercent?:number|null};
-type Download={orderItemId:string;orderNumber:string;title:string;fileName:string;downloadsUsed:number;downloadLimit:number;remaining:number|null;expiresAt:string|null;expired:boolean;canDownload:boolean};
-type Order={id:string;number:string;status:string;paymentMethod:string;paymentStatus?:string;currency?:string;total:number;discount:number;shipping:number;shippingDiscount?:number;tax?:number;discountCode?:string|null;preorderBalance?:number;preorderReleaseAt?:string|null;createdAt:string;items:Item[];promoDiscount?:number;giftCardAmount?:number;loyaltyDiscount?:number;loyaltyPointsRedeemed?:number;codFee?:number;tip?:number;giftWrap?:boolean;giftWrapFee?:number;taxLabel?:string;taxRate?:number;taxInclusive?:boolean};
+type Download={orderItemId:string;orderNumber:string;title:string;fileName:string;downloadsUsed:number;downloadLimit:number;remaining:number|null;expiresAt:string|null;expired:boolean;revoked?:boolean;canDownload:boolean};
+type Order={id:string;number:string;status:string;paymentMethod:string;paymentStatus?:string;currency?:string;total:number;discount:number;shipping:number;shippingDiscount?:number;tax?:number;discountCode?:string|null;preorderBalance?:number;preorderReleaseAt?:string|null;createdAt:string;items:Item[];promoDiscount?:number;giftCardAmount?:number;loyaltyDiscount?:number;loyaltyPointsRedeemed?:number;codFee?:number;tip?:number;giftWrap?:boolean;giftWrapFee?:number;taxLabel?:string;taxRate?:number;taxInclusive?:boolean;noShip?:boolean};
 type Customer={name:string;email:string;phone:string;address:string;city:string;points:number};
 type Address={id:string;label:string;name:string;phone:string;line:string;city:string;country:string;isDefault:boolean;landmark?:string};
-const STATUS:Record<string,string>={pending:'Order mil gaya (Pending)',confirmed:'Confirm ho gaya',processing:'Pack ho raha hai',shipped:'Parcel nikal gaya (Shipped)',delivered:'Mil gaya (Delivered)',cancelled:'Cancel ho gaya',refunded:'Paisay wapas (Refunded)',partially_refunded:'Kuch paisay wapas hue',returned:'Wapas ho gaya'};
+const STATUS:Record<string,string>={pending:'Order mil gaya (Pending)',confirmed:'Confirm ho gaya',processing:'Pack ho raha hai',ready_for_pickup:'Pickup ke liye tayyar hai',shipped:'Parcel nikal gaya (Shipped)',delivered:'Mil gaya (Delivered)',cancelled:'Cancel ho gaya',refunded:'Paisay wapas (Refunded)',partially_refunded:'Kuch paisay wapas hue',returned:'Wapas ho gaya',awaiting_payment:'Payment ka intezar hai',failed:'Payment nahi hui',draft:'Order confirm nahi hua'};
+// dec29-next43: account lists draft/awaiting/failed orders too, and an
+// online order can sit at status pending with paymentStatus
+// awaiting_payment/failed — pill read raw English or 'Order mil gaya'
+// for an unpaid order (confirmation/track already derive this state).
+const orderState=(o:Order)=>{const ps=String(o.paymentStatus||'pending');
+ return o.status==='cancelled'||ps==='cancelled'?'cancelled':o.status==='failed'||ps==='failed'?'failed'
+ :ps==='awaiting_payment'||o.status==='awaiting_payment'?'awaiting_payment':o.status==='draft'?'draft'
+ :o.status==='refunded'||ps==='refunded'?'refunded':ps==='partially_refunded'&&o.status!=='delivered'?'partially_refunded':o.status};
+const PAY_LABEL:Record<string,string>={cod:'Cash on Delivery (parcel/pickup par cash)',bank_transfer:'Bank transfer',bank:'Bank transfer',card:'Card (online payment)',wallet:'Wallet (online payment)'};
+const payLabel=(m:string,noShip?:boolean)=>noShip&&String(m||'').toLowerCase()==='cod'?'Cash — store ko dene hain':PAY_LABEL[String(m||'').toLowerCase()]||String(m||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+// dec29-next49: download/membership-only order par parcel wording jhoot thi.
+const statusLabel=(o:Order)=>o.noShip&&orderState(o)==='shipped'?'Bhej diya gaya hai':o.noShip&&orderState(o)==='processing'?'Tayyar ho raha hai':STATUS[orderState(o)]||o.status;
 const RETURN_KIND:Record<string,string>={return:'Return — cheez wapas',exchange:'Exchange — doosri cheez / size',refund_only:'Sirf refund',cancel_request:'Order cancel'};
 const RETURN_STATUS:Record<string,string>={requested:'Request bhej di — store check karega',approved:'Manzoor ho gayi',declined:'Manzoor nahi hui',in_transit:'Parcel wapas ja raha hai',received:'Store ko parcel mil gaya',inspected:'Check ho raha hai',completed:'Mukammal ho gaya',cancelled:'Cancel ho gayi'};
 const REFUND_METHOD:Record<string,string>={provider:'Online payment wapas',cod_payout:'COD refund',bank:'Bank transfer',wallet:'JazzCash / EasyPaisa',store_credit:'Store credit',gift_card:'Gift card',manual:'Store khud dega'};
-const REFUND_STATUS:Record<string,string>={pending:'abhi baqi hai',processing:'ho raha hai',completed:'mil gaya',failed:'nahi ho saka — store se pooch lein'};
+const REFUND_STATUS:Record<string,string>={pending:'abhi baqi hai',processing:'ho raha hai',completed:'mil gaya',paid:'mil gaya',cancelled:'cancel ho gaya',failed:'nahi ho saka — store se pooch lein'};
 
 export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyaltyEnabled,whatsappNumber=''}:{slug:string;storeName:string;currency:string;wishlistEnabled?:boolean;loyaltyEnabled?:boolean;whatsappNumber?:string}){
  const api=`/api/s/${slug}/account`;
  const [loading,setLoading]=useState(true);
  const [customer,setCustomer]=useState<Customer|null>(null);
  const [orders,setOrders]=useState<Order[]>([]);
- const [stats,setStats]=useState({orders:0,spent:0,points:0});
+ const [stats,setStats]=useState<any>({orders:0,spent:0,points:0});
  const [step,setStep]=useState<'email'|'code'>('email');
  const [email,setEmail]=useState('');const [name,setName]=useState('');const [code,setCode]=useState('');
  const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
@@ -50,7 +63,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
  // Per-order currency: an order keeps the market currency it was placed in
  // (o.currency from the API), even if the store default later differs.
  // Store-currency money() remains for wishlist/stats (current catalog).
- const money=(n:number,cur?:string)=>{const c=cur?currencySymbol(cur):currency;return /^(rs|pkr)$/i.test(String(c||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${c} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:2})}`};
+ const money=(n:number,cur?:string)=>{const c=cur?currencySymbol(cur):currency;return /^(rs|pkr)$/i.test(String(c||'').trim())?`Rs ${Math.round(Number(n||0)).toLocaleString()}`:`${c} ${Number(n||0).toLocaleString(undefined,{maximumFractionDigits:currencyExponent(c)})}`};
  const apply=(d:any)=>{setCustomer(d.customer);setAddresses(d.addresses||[]);setOrders(d.orders||[]);setStats(d.stats||{orders:0,spent:0,points:d.customer?.points||0});
   setWishlistState(d.wishlist||[]);setDownloads(d.downloads||[]);setReturns(d.returns||[]);setReturnOptions(d.returnOptions);
   if(d.ordersPage)setOrdersPage(d.ordersPage);if(d.statusCounts)setStatusCounts(d.statusCounts);
@@ -151,11 +164,11 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       <input id="acct-email" className="input" type="email" required placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false}/>
       {emailTypoFix(email)&&<p role="status" style={{margin:0,fontSize:14}}>Kya aapka matlab <button type="button" style={{background:'none',border:0,padding:'10px 2px',minHeight:52,color:'#4d7c0f',fontWeight:800,cursor:'pointer',textDecoration:'underline'}} onClick={()=>setEmail(emailTypoFix(email))}>{emailTypoFix(email)}</button> tha?</p>}
       <button className="btn" style={{minHeight:56,fontSize:16}} disabled={busy}>{busy?'Code bhej rahe hain…':'Email par code bhejein'}</button>
-      <p className="muted" style={{margin:0,fontSize:14}}>Account sirf email se banta hai. Email nahi hai? COD order email ke baghair ho sakta hai, aur tracking order number + mobile number se hogi — account zaroori nahi.</p>
+      <p className="muted" style={{margin:0,fontSize:14}}>Account sirf email se banta hai. Email nahi hai? Aam cheezon ka COD order email ke baghair ho sakta hai (download / membership / subscription ke liye email chahiye hoga), aur tracking order number + mobile number se hogi — account zaroori nahi.</p>
       <div style={{borderTop:'1px solid #f0eef7',paddingTop:12,display:'grid',gap:10}}>
        <b>Email nahi hai? Account ke baghair bhi ho jayega:</b>
        <Link className="btn secondary" style={{minHeight:52,justifyContent:'center'}} href={`/s/${slug}/track`}>Order track karein — order number + mobile number</Link>
-       <Link className="btn secondary" style={{minHeight:52,justifyContent:'center'}} href={`/s/${slug}/shop`}>Shopping karein — COD par email zaroori nahi</Link>
+       <Link className="btn secondary" style={{minHeight:52,justifyContent:'center'}} href={`/s/${slug}/shop`}>Shopping karein — aam cheezon par COD email ke baghair (download / membership / subscription ke liye email chahiye hoga)</Link>
       </div>
      </form>
    : <form onSubmit={verify} style={{display:'grid',gap:12}}>
@@ -188,7 +201,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    </div>
   </div>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(160px,100%),1fr))',gap:16}}>
-   {[['Orders',String(stats.orders)],['Kul kharcha (total spent)',money(stats.spent)],...(loyaltyEnabled?[['Loyalty points',String(stats.points)]]:[])].map(([k,v],i)=>
+   {[['Orders',String(stats.orders)],['Kul kharcha (total spent)',Array.isArray(stats.spentByCurrency)&&stats.spentByCurrency.length?stats.spentByCurrency.map((x:any)=>money(x.amount,x.currency)).join(' + '):money(stats.spent)],...(loyaltyEnabled?[['Loyalty points',String(stats.points)]]:[])].map(([k,v],i)=>
     <div key={k} className={`${styles.card} ${styles.stat}`} style={{'--i':i+1} as React.CSSProperties}><div className="muted">{k}</div><div className={styles.statValue}>{v}</div></div>)}
   </div>
   {msg&&<p role="status" aria-live="polite" style={{margin:0}}>{msg} <Link href={`/s/${slug}/cart`} style={{display:'inline-flex',alignItems:'center',minHeight:52,fontWeight:700}}>Cart dekhein</Link></p>}
@@ -233,7 +246,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    <div style={{display:'grid',gap:14}}>
     {visibleOrders.map((o,i)=><article key={o.id} className={styles.order} style={{'--i':i} as React.CSSProperties}>
      <div className="row between" style={{flexWrap:'wrap',gap:8}}>
-      <b>#{o.number}</b><span className={`pill ${styles.pill}`} data-status={o.status}>{STATUS[o.status]||o.status}</span>
+      <b>#{o.number}</b><span className={`pill ${styles.pill}`} data-status={orderState(o)}>{statusLabel(o)}</span>
       <span className="muted">{new Date(o.createdAt).toLocaleDateString()}</span>
       <b>{money(o.total,o.currency)}</b>
      </div>
@@ -241,7 +254,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       {o.items.map(i=><li key={i.id} style={{overflowWrap:'anywhere'}}>{i.title}{i.variant?` (${i.variant})`:''} × {i.quantity} — {money(i.price*i.quantity,o.currency)}</li>)}
      </ul>
      <p className="muted" style={{margin:0}}>
-      Payment: {o.paymentMethod==='cod'?'Cash on Delivery (parcel milne par)':o.paymentMethod.toUpperCase()}{o.shipping?` · Delivery ${money(o.shipping,o.currency)}${o.shippingDiscount?` (code se ${money(o.shippingDiscount,o.currency)} kam)`:''}`:o.shippingDiscount?` · Delivery muft (code se ${money(o.shippingDiscount,o.currency)} bach gaye)`:' · Delivery muft'}{o.tax?` · ${o.taxLabel||'Tax'}${o.taxRate?` (${o.taxRate}%)`:''} ${money(o.tax,o.currency)}${o.taxInclusive?' (qeemat mein shamil)':''}`:''}
+      Payment: {payLabel(o.paymentMethod,o.noShip)}{o.noShip?' · Delivery nahi hai (download / membership)':o.shipping?` · Delivery ${money(o.shipping,o.currency)}${o.shippingDiscount?` (code se ${money(o.shippingDiscount,o.currency)} kam)`:''}`:o.shippingDiscount?` · Shipping charges nahi lage (code se ${money(o.shippingDiscount,o.currency)} bach gaye)`:' · Shipping charges nahi lage'}{o.tax?` · ${o.taxLabel||'Tax'}${o.taxRate?` (${o.taxRate}%)`:''} ${money(o.tax,o.currency)}${o.taxInclusive?' (qeemat mein shamil)':''}`:''}
       {/* dec28-next35: split tenders + extras — discount bundled promo+gift
           and loyalty/COD fee/tip/wrap were missing, lines never summed. */}
       {(o.promoDiscount||0)>0?` · Discount${o.discountCode?` (${o.discountCode})`:''} −${money(o.promoDiscount!,o.currency)}`:''}
@@ -252,17 +265,21 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       {o.giftWrap?` · Gift wrap ${o.giftWrapFee?money(o.giftWrapFee,o.currency):'muft'}`:''}
       {(o.tip||0)>0?` · Tip ${money(o.tip!,o.currency)}`:''}
       {` · Kul (total) ${money(o.total,o.currency)}`}
-      {o.preorderBalance&&o.preorderBalance>0&&!['cancelled','refunded','returned'].includes(o.status)?` · Pre-order ke baaki ${money(o.preorderBalance,o.currency)} release par dene honge${o.preorderReleaseAt?` (${new Date(o.preorderReleaseAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})})`:''} — ye baaki rakam upar walay total mein shamil nahi hai`:''}
+      {o.preorderBalance&&o.preorderBalance>0&&!['cancelled','refunded','returned','failed','draft'].includes(orderState(o))?` · Pre-order ke baaki ${money(o.preorderBalance,o.currency)} release par dene honge${o.preorderReleaseAt?` (${new Date(o.preorderReleaseAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})})`:''} — ye baaki rakam upar walay total mein shamil nahi hai`:''}
       {' · '}<Link href={`/s/${slug}/track?order=${encodeURIComponent(o.number)}`} aria-label={`Order ${o.number} track karein`} style={{display:'inline-flex',alignItems:'center',minHeight:52,fontWeight:700}}>Order track karein</Link>
      </p>
+     {orderState(o)==='awaiting_payment'&&<p role="status" style={{margin:'8px 0 0',fontWeight:600}}>Payment abhi confirm nahi hui — order tabhi pakka hoga jab payment clear hogi. Paisay kat chuke hain to dobara pay na karein; kuch minute baad track karein, pending payment wahi se mukammal ho sakti hai.</p>}
+     {orderState(o)==='failed'&&<p role="status" style={{margin:'8px 0 0',fontWeight:600}}>Payment nahi hui, is liye ye order confirm nahi hai aur {o.noShip?'download / membership nahi milegi':'parcel nahi aayega'}. Paisay kat gaye hon to dobara pay na karein — pehle store ko payment screenshot dikhayein (card number kabhi na bhejein).</p>}
+     {orderState(o)==='draft'&&<p role="status" style={{margin:'8px 0 0',fontWeight:600}}>Ye order abhi confirm nahi hua — {o.noShip?'download / membership ki':'parcel ki'} umeed na rakhein. Confirmation chahiye thi to store se rabta karein.</p>}
+     {((o as any).refundedMinor>0)&&<p role="status" style={{margin:'8px 0 0',fontWeight:600}}>Is order ke {money(minorToMajor((o as any).refundedMinor,o.currency||'PKR'),o.currency)} wapas hue hain{orderState(o)==='partially_refunded'||String((o as any).paymentStatus||'')==='partially_refunded'?' — baaki order waisa hi hai':''}.</p>}
      <div className="row" style={{gap:8,marginTop:10,flexWrap:'wrap'}}>
       <button type="button" className="btn small" style={{minHeight:52}} disabled={reordering===o.id} onClick={()=>reorder(o)}>
        {reordering===o.id?'Cart mein dal rahe hain…':'Dobara khareedein (Buy again)'}</button>
       <Link className={`btn small ${styles.ghost}`} style={{minHeight:52}} href={`/s/${slug}/cart`}>Cart dekhein</Link>
      </div>
-     <CustomerReturn slug={slug} number={o.number} email={customer.email} status={o.status}
+     <CustomerReturn slug={slug} number={o.number} email={customer.email} status={orderState(o)} rawStatus={o.status}
       items={o.items.map(i=>({...i,productId:i.productId||undefined}))} options={returnOptions}
-      initialCases={returns.filter((c:any)=>c.orderId===o.id)}/>
+      initialCases={returns.filter((c:any)=>c.orderId===o.id)} noShip={o.noShip}/>
     </article>)}
    {ordersPage.hasMore&&<button type="button" className={`btn ${styles.ghost}`} disabled={busy}
      onClick={()=>fetchOrders(ordersPage.page+1,true)}>
@@ -284,7 +301,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    </div>
   </section>}
   {downloads.length>0&&<section className={styles.card} style={{'--i':5} as React.CSSProperties}>
-   <h2 style={{marginTop:0}}>Downloads (download ki hui files)</h2>
+   <h2 style={{marginTop:0}}>Downloads (aapki files)</h2>
    <div style={{display:'grid',gap:10}}>
     {downloads.map(d=><div key={d.orderItemId} className="row between" style={{gap:10,flexWrap:'wrap'}}>
      <span style={{minWidth:0,overflowWrap:'anywhere'}}><b>{d.fileName}</b><br/><span className="muted">{d.title} · order #{d.orderNumber}
@@ -292,7 +309,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
       {d.expiresAt?` · ${d.expired?'khatam ho gaya':'aakhri tareekh'} ${new Date(d.expiresAt).toLocaleDateString()}`:''}</span></span>
      {d.canDownload
       ?<a className="btn small" style={{minHeight:52}} href={`/api/s/${slug}/account/download?item=${encodeURIComponent(d.orderItemId)}`}>Download karein</a>
-      :<span className="pill">{d.expired?'Waqt khatam ho gaya':'Download limit poori ho gayi'}</span>}
+      :<span className="pill" style={{whiteSpace:'normal',textAlign:'center',maxWidth:'100%'}}>{d.revoked?'Download band hai — store se pooch lein':d.expired?'Waqt khatam ho gaya':'Download limit poori ho gayi'}</span>}
     </div>)}
    </div>
   </section>}
@@ -304,7 +321,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
      {c.instructions?<><br/><span className="muted">{c.instructions}</span></>:null}
      {c.declineReason?<><br/><span className="muted">{c.declineReason}</span></>:null}
      {(c.refunds||[]).map((r:any,i:number)=><span key={i}><br/><span className="muted">
-      Refund {money((r.amountMinor||0)/100,r.currency)} · {REFUND_METHOD[r.method]||String(r.method).replace('_',' ')} · {REFUND_STATUS[r.status]||r.status}
+      Refund {money(minorToMajor(r.amountMinor||0,r.currency||'PKR'),r.currency)} · {REFUND_METHOD[r.method]||String(r.method).replace('_',' ')} · {REFUND_STATUS[r.status]||r.status}
       {r.storeCreditCode?` · code ${r.storeCreditCode} (checkout ke ek hi code box mein likhein)`:''}</span></span>)}
     </p>)}
    </div>
@@ -331,7 +348,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
     <div className="form-grid">
      {(['label','name','city'] as const).map(k=><label key={k}>{{label:'Naam (masalan: Ghar)',name:'Poora naam',city:'City (shehar)'}[k]}
       <input className="input" value={addrForm[k]||''} onChange={e=>setAddrForm({...addrForm,[k]:e.target.value})}/></label>)}
-     <div style={{minWidth:0}}><label>Phone (rider isi par call karega)</label><PhoneInput value={addrForm.phone||''} onChange={v=>setAddrForm({...addrForm,phone:v})}/>
+     <div style={{minWidth:0}}><label>Phone (store / rider isi par call karega)</label><PhoneInput value={addrForm.phone||''} onChange={v=>setAddrForm({...addrForm,phone:v})}/>
       {addrForm.phone&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>{phoneReadback(addrForm.phone).warn||<>Number check kar lein: <b dir="ltr">{phoneReadback(addrForm.phone).display}</b></>}</p>}</div>
      <div><label>Mulk (country)</label><CountrySelect valueMode="name" value={addrForm.country||'Pakistan'} onChange={v=>setAddrForm({...addrForm,country:v})}/></div>
     </div>
@@ -349,7 +366,7 @@ export function CustomerAccount({slug,storeName,currency,wishlistEnabled,loyalty
    <h2 style={{marginTop:0}}>Profile aur delivery address</h2>
    <form onSubmit={saveProfile} className="form-grid" style={{display:'grid',gap:12}}>
     <label>Poora naam<input className="input" required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} autoComplete="name"/></label>
-    <div style={{minWidth:0}}><label>Phone (rider isi par call karega)</label><PhoneInput value={form.phone} onChange={v=>setForm({...form,phone:v})}/>
+    <div style={{minWidth:0}}><label>Phone (store / rider isi par call karega)</label><PhoneInput value={form.phone} onChange={v=>setForm({...form,phone:v})}/>
      {form.phone&&<p role="status" style={{margin:'6px 0 0',fontSize:14}}>{phoneReadback(form.phone).warn||<>Number check kar lein: <b dir="ltr">{phoneReadback(form.phone).display}</b></>}</p>}</div>
     <label>Address (ghar, gali, area)<input className="input" value={form.address} onChange={e=>setForm({...form,address:e.target.value})} autoComplete="street-address"/></label>
     <label>City (shehar)<input className="input" value={form.city} onChange={e=>setForm({...form,city:e.target.value})} autoComplete="address-level2"/></label>
