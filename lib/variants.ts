@@ -161,3 +161,20 @@ export function pickDefaultVariant<T extends VariantLike>(variants: T[] | undefi
   return active.find((v) => v.isDefault && isPurchasable(v))
     || active.find((v) => isPurchasable(v)) || active[0] || variants[0];
 }
+
+/** dec29-next67: resolve an order item's variant TITLE snapshot to the
+ *  variant row, fail-closed. Exact title match wins; an empty snapshot
+ *  resolves only when the product has exactly one variant (checkout
+ *  stores '' then). An unknown/renamed/legacy-empty title on a
+ *  multi-variant product returns null = identity unknown: callers must
+ *  NOT grant variant-scoped assets or move the product.stock mirror
+ *  (the variant sum) in its place. No variants at all also returns
+ *  null; callers distinguish that via variants.length === 0. */
+export function resolveVariantByTitle<T extends { title: string }>(
+  variants: T[] | undefined | null, title: unknown,
+): T | null {
+  const list = variants || [];
+  const t = typeof title === 'string' ? title : '';
+  if (t) return list.find((v) => v.title === t) || null;
+  return list.length === 1 ? list[0] : null;
+}

@@ -7,6 +7,7 @@
 // the customer's city or country matches (case-insensitive).
 import {canonicalCountryCode} from './countries';
 import {parseStrictNumber,badNumericValue,isOnValue} from './validation';
+import {canonicalPlaceKey} from './place-identity'; // dec30-next90
 export type TaxRegionRate={region:string;rate:number};
 export type TaxSettings={
  taxPercent:number;taxEnabled:boolean;taxLabel:string;taxInclusive:boolean;
@@ -44,7 +45,9 @@ export function validateTaxSettings(t:TaxSettings):string|null{
   return 'Tax is on but the rate is 0%. Set a tax rate or turn tax off.';
  const seen=new Set<string>();
  // "Pakistan" and "PK" are the same region — canonical key catches both.
- for(const r of t.taxRegionRates){const k=canonicalCountryCode(r.region)||r.region.toLowerCase();
+ // dec30-next90: "Lahore" and "Lahore." are one region too; a second
+ // spelling at 0% made the applied rate spelling-dependent.
+ for(const r of t.taxRegionRates){const k=canonicalCountryCode(r.region)||canonicalPlaceKey(r.region)||r.region.toLowerCase();
   if(seen.has(k))return `Duplicate tax region "${r.region}".`;seen.add(k);}
  return null;
 }
@@ -73,7 +76,11 @@ export function computeTax(raw:Record<string,any>,
  // Country is matched only against the country field — a province named
  // like a country (Georgia) never triggers that country's rate.
  for(const place of[opts.city,opts.province]){
-  const hit=place&&t.taxRegionRates.find(r=>r.region.toLowerCase()===String(place).trim().toLowerCase());
+  // dec30-next90: canonical place identity — "Lahore." / zero-width /
+  // "Lahore, Punjab" spellings paid the base rate instead of the
+  // seller's Lahore region rate. Empty canonical key matches nothing.
+  const key=canonicalPlaceKey(place||'');
+  const hit=key?t.taxRegionRates.find(r=>canonicalPlaceKey(r.region)===key):undefined;
   if(hit){rate=hit.rate;region=hit.region;break;}
  }
  if(!region){

@@ -1,0 +1,26 @@
+/* next129 adaa — panel anchor landing + focus (reel tokens: 8pt, glass).
+   Imported by seller + owner panel layouts only; no public/storefront.
+   Settings deep links (#gen-email, #settings-orders-returns, …) landed
+   under the sticky panel chrome / with no visible target on mobile. */
+.dash [id^="gen-"],
+.dash [id^="settings-"],
+.dash [id^="app-"] {
+  scroll-margin-top: 96px;
+}
+.dash [id^="gen-"]:target,
+.dash [id^="settings-"]:target {
+  outline: 2px solid rgba(132, 204, 22, 0.55);
+  outline-offset: 4px;
+  border-radius: 16px;
+}
+/* Long user text in pills/cells (slugs, emails) wraps, never hscrolls. */
+.dash .pill {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .dash [id^="gen-"],
+  .dash [id^="settings-"],
+  .dash [id^="app-"] {
+    scroll-margin-top: 80px;
+  }
+}

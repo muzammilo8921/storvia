@@ -1,3 +1,4 @@
+import {latinDigits} from './text-fold';
 // Theme editor: colors & fonts (agent 47). Single source of truth used by the
 // dashboard editor, the theme API validation, and the storefront layout.
 export type FontOption={label:string;value:string;google?:string;kind:'sans'|'serif'|'display'|'mono'};
@@ -38,10 +39,24 @@ export const COLOR_PALETTES:{name:string;colors:Record<string,string>}[]=[
  {name:'Mono Minimal',colors:{primary:'#0a0a0a',accent:'#0a0a0a',buttonText:'#ffffff',background:'#ffffff',surface:'#fafafa',text:'#111111',muted:'#737373'}},
  {name:'Sand Atelier',colors:{primary:'#3e3428',accent:'#a67c2e',buttonText:'#ffffff',background:'#faf6ee',surface:'#fffdf7',text:'#2b2318',muted:'#8a7a63'}},
 ];
-export const isHexColor=(v:any)=>typeof v==='string'&&/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v.trim());
+/* Pasted colours (next89 probe): palette sites / design tools hand
+   over "65a30d" (no #), "#6a3", "65a30dff" (alpha) and
+   "rgb(101, 163, 13)" — all read invalid and reset to the fallback
+   on blur, losing the colour the seller meant. Accept and
+   normalise to #rrggbb; anything else still falls back. */
+export const parseColor=(v:any):string|null=>{
+ if(typeof v!=='string')return null;
+ /* Urdu-keyboard digits (#۶۵a۳۰d) read invalid and reset (next90). */
+ const t=latinDigits(v).trim().toLowerCase();
+ const rgb=/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*[\d.]+%?)?\s*\)$/.exec(t);
+ if(rgb){const p=rgb.slice(1).map(Number);if(p.some(n=>n>255))return null;
+  return '#'+p.map(n=>n.toString(16).padStart(2,'0')).join('');}
+ const m=/^#?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(t);if(!m)return null;
+ let h=m[1];if(h.length===3)h=h.split('').map(c=>c+c).join('');
+ return '#'+h.slice(0,6);};
+export const isHexColor=(v:any)=>parseColor(v)!==null;
 export function normalizeHex(v:any,fallback:string):string{
- if(!isHexColor(v))return fallback;let h=String(v).trim().toLowerCase();
- if(h.length===4)h='#'+h[1]+h[1]+h[2]+h[2]+h[3]+h[3];return h;
+ return parseColor(v)||fallback;
 }
 function luminance(hex:string){const h=normalizeHex(hex,'#000000');const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(x=>x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4));return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2]}
 export function contrastRatio(a:string,b:string){const [l1,l2]=[luminance(a),luminance(b)].sort((x,y)=>y-x);return Math.round(((l1+0.05)/(l2+0.05))*100)/100}
@@ -49,7 +64,18 @@ export const isKnownFont=(v:any)=>FONT_OPTIONS.some(f=>f.value===v);
 /** Owner custom themes may carry a free-text font stack; allow safe stacks, block CSS injection. */
 export const isSafeFont=(v:any)=>typeof v==='string'&&v.length<=120&&/^[A-Za-z0-9 ,\'"-]+$/.test(v);
 export function googleFontsHref(...fontValues:(string|undefined|null)[]):string|null{
- const families=[...new Set(fontValues.map(v=>FONT_OPTIONS.find(f=>f.value===v)?.google).filter(Boolean))] as string[];
+ /* Exact-stack match only meant the Elegant/Dark Luxe presets
+    ("'Playfair Display', Georgia, 'Times New Roman', serif" — one
+    fallback more than the FONT_OPTIONS value) never loaded their
+    serif anywhere: live, Customize and the themes list all fell
+    back to Georgia, so the atelier identity the seller picked was
+    not the one shoppers got (next130 probe). Match the stack's
+    FIRST family against the known labels too; only whitelisted
+    families ever reach the URL, so a corrupt stack loads nothing. */
+ const firstFamily=(v:any)=>typeof v==='string'&&v.length<=160
+  ?v.split(',')[0].trim().replace(/^['"]|['"]$/g,'').trim().toLowerCase():'';
+ const families=[...new Set(fontValues.map(v=>FONT_OPTIONS.find(f=>
+  f.value===v||f.label.toLowerCase()===firstFamily(v))?.google).filter(Boolean))] as string[];
  return families.length?`https://fonts.googleapis.com/css2?${families.map(f=>'family='+f).join('&')}&display=swap`:null;
 }
 const clamp=(v:any,min:number,max:number,fb:number)=>{const n=typeof v==='boolean'||v==null||v===''||typeof v==='object'?NaN:Number(v);return Number.isFinite(n)?Math.min(max,Math.max(min,Math.round(n))):fb}; /* true->1 radius/size */

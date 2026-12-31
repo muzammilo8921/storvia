@@ -6,6 +6,7 @@ import { getStoreFunnel, clampFunnelDays } from '@/lib/analytics-funnel';
 import { money } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Analytics funnel'}; // dec30-next99 own tab title (was layout default)
 
 /** Analytics funnel: real first-party events (visit → product → cart →
  *  checkout → purchase) with session conversion and drop-off. */
@@ -47,7 +48,7 @@ export default async function Page({
   return (
     <div>
       <style>{`@keyframes svFunnelGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}.sv-funnel-fill{transform-origin:left;animation:svFunnelGrow .7s ease both}@media (prefers-reduced-motion:reduce){.sv-funnel-fill{animation:none}}`}</style>
-      <p className="muted"><Link href={`/dashboard/${storeSlug}/analytics`}>← Analytics</Link></p>
+      <p className="muted"><Link href={`/dashboard/${storeSlug}/analytics`} className="panel-back">← Analytics</Link></p>
       <h1>Analytics funnel</h1>
       <p className="muted">
         {ctx.store.name} · last {days} days vs previous {days} days · {f.timezone} · amounts in {currency} unless labelled · real visitor sessions, no demo data.

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import styles from './trust-badges.module.css';
+import {isPublicHttpUrl,isSafeInternalPath} from '@/lib/url-guard'; // dec30-next84
 
 /**
  * Trust badges (improve100 r3-095). Light white frosted glass, server
@@ -37,20 +38,22 @@ const icon = {
   ),
 };
 
-export function TrustBadges({codEnabled, bankTransferEnabled, trackHref, compact}: {
+export function TrustBadges({codEnabled, bankTransferEnabled, trackHref, compact: rawCompact}: {
   codEnabled?: boolean;
   bankTransferEnabled?: boolean;
   /** e.g. `/s/${slug}/track` — renders a real link badge when given. */
   trackHref?: string;
   compact?: boolean;
 }) {
+  const compact=rawCompact===true; // dec30-next84: compact:'false' sub-line chhupa deta tha
   const badges: {key: string; icon: React.ReactNode; title: string; sub: string; href?: string}[] = [];
   // Compact pill hides the Roman sub-line, so its title itself must be Roman
   // (a bare English "Bank transfer" tells a COD shopper nothing).
-  if (codEnabled) badges.push({key: 'cod', icon: icon.cash, title: compact ? 'COD — paisay baad mein dein' : 'Cash on Delivery (COD)', sub: 'Parcel / pickup / store confirm par cash dein'}); // dec29-next50: pickup/digital cart par parcel ka waada nahi
-  if (bankTransferEnabled) badges.push({key: 'bank', icon: icon.bank, title: compact ? 'Bank se pay karein' : 'Bank transfer (bank se bhejein)', sub: 'Apne bank app se pay karein'});
-  badges.push({key: 'nocard', icon: icon.lock, title: 'Card details nahi chahiyein', sub: 'Checkout card number kabhi nahi maangta'});
-  if (trackHref) badges.push({key: 'track', icon: icon.track, title: 'Order track karein', sub: 'Order ke baad yahan halat dekhein', href: trackHref});
+  if (codEnabled===true) badges.push({key: 'cod', icon: icon.cash, title: compact ? 'COD — paisay baad mein dein' : 'Cash on Delivery (COD)', sub: 'Parcel / pickup / store confirm par cash dein'}); // dec29-next50: pickup/digital cart par parcel ka waada nahi
+  if (bankTransferEnabled===true) badges.push({key: 'bank', icon: icon.bank, title: compact ? 'Bank se pay karein' : 'Bank transfer (bank se bhejein)', sub: 'Apne bank app se pay karein'});
+  badges.push({key: 'nocard', icon: icon.lock, title: 'Is page par card number nahi', sub: 'Card payment chunein to agli secure screen par hoga — yahan card number kabhi na likhein'}); // dec29-next68: online card wale store par "card details nahi chahiyein" jhoot tha
+  const safeTrack=typeof trackHref==='string'&&(isSafeInternalPath(trackHref.trim())||isPublicHttpUrl(trackHref.trim()))?trackHref.trim():undefined; // dec30-next84: /\\evil aur user:pass@evil tappable thay
+  if (safeTrack) badges.push({key: 'track', icon: icon.track, title: 'Order track karein', sub: 'Order ke baad yahan halat dekhein', href: safeTrack});
   if (!badges.length) return null;
   return (
     <ul className={`${styles.row}${compact ? ` ${styles.compact}` : ''}`} aria-label="Payment aur order ki maloomat">

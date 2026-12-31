@@ -3,7 +3,7 @@
 // merchant previews is exactly what customers see. Input is escaped first;
 // only the small formatting subset below can produce HTML.
 import {escapeHtml} from './utils';
-import {isPublicHttpUrl,isSafeInternalPath} from './url-guard';
+import {isPublicHttpUrl,isSafeInternalPath,isSafeActionLink} from './url-guard';
 
 export const PAGE_BODY_MAX=50000; // matches dashboard API pages schema
 export const PAGE_TITLE_MAX=120;
@@ -20,7 +20,7 @@ function inline(s:string):string{
   out=out.replace(/!\[([^\]]{0,200})\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g,
     (_m,alt,url)=>okUrl(url)?`<img src="${url.replace(/"/g,'%22')}" alt="${alt}" loading="lazy" decoding="async" style="max-width:100%;border-radius:14px;display:block;margin:14px auto">`:alt);
   out=out.replace(/\[([^\]]{1,120})\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+|tel:[^\s)]+|\/[^\s)]*)\)/g,
-    (_m,text,url)=>/^(mailto:|tel:)/i.test(url)||okUrl(url)
+    (_m,text,url)=>(/^(mailto:|tel:)/i.test(url)&&isSafeActionLink(url.replace(/&amp;/g,'&')))||okUrl(url) // dec29-next64: no bcc/header mailto
       ?`<a href="${url.replace(/"/g,'%22')}"${url.startsWith('http')?' target="_blank" rel="noopener noreferrer"':''}>${text}</a>`:text);
   out=out.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
   out=out.replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<em>$2</em>');

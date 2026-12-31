@@ -1,14 +1,16 @@
 import {NextResponse} from 'next/server';
+import {logEvent} from '@/lib/observability'; // dec31-next143
 import {readJsonCapped} from '@/lib/capped-body';
 import {sendStoreTemplate} from '@/lib/email-templates';
-import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';import {slugify} from '@/lib/utils';import {parseVariants,variantPriceRange,totalVariantStock} from '@/lib/variants';import {isValidProductImageUrl} from '@/lib/product-images';import {notifyBackInStockSafe} from '@/lib/back-in-stock';
+import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/lib/auth';import {slugify} from '@/lib/utils';import {parseVariants,variantPriceRange,totalVariantStock,resolveVariantByTitle} from '@/lib/variants';import {isValidProductImageUrl} from '@/lib/product-images';import {notifyBackInStockSafe} from '@/lib/back-in-stock';
 import {reverseOrderLoyalty,reapplyOrderLoyalty,awardOrderLoyaltyEarn} from '@/lib/loyalty';
 import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';
 import {normalizeCode,withDiscountScope,discountFromForm,discountToForm} from '@/lib/discounts';import {normalizeGiftCode} from '@/lib/gift-cards';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {canManageStaff,inviteExpiry} from '@/lib/staff-roles';
-import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';import {sanitizeHtml} from '@/lib/sanitize';import {normalizeTags,htmlToText,parseIdList,normalizeIdList} from '@/lib/products';
+import {emitWebhook,orderWebhookData,productWebhookData,refundWebhookData} from '@/lib/webhooks-out';import {sanitizeHtml} from '@/lib/sanitize';import {normalizeTags,htmlToText,parseIdList,normalizeIdList} from '@/lib/products';
 import {normalizeTags as normalizeCustomerTags} from '@/lib/customer-segments';
 import {appendOrderTimeline,canOrderTransition} from '@/lib/order-detail';
+import {maskedActorIdentity} from '@/lib/whatsapp-otp-shared'; // dec31-next118
 import {collectedMinorOf,toMinor,toMajor} from '@/lib/returns';
 import {normalizeTags as normalizePostTags} from '@/lib/content';
 import {prepareOptionsMedia,syncVariants,skuConflict,barcodeConflict,parseOptions} from '@/lib/product-variants-server';
@@ -77,7 +79,10 @@ async function moveOrderStock(tx:any,storeId:string,order:any,dir:1|-1){
    }
    continue;
   }
-  const variant=prod.variants.find((v:any)=>v.title===item.variant)||(prod.variants.length===1?prod.variants[0]:null);
+  const variant:any =resolveVariantByTitle(prod.variants,item.variant); // dec29-next67
+  // dec29-next67: unresolved title on a variant product — restock skips
+  // (never inflate the mirror), re-decrement fails closed (never pool).
+  if(!variant&&prod.variants.length){if(dir===-1)throw new Error('STOCK:'+item.title);continue;}
   if(dir===1){
    if(variant)await tx.variant.update({where:{id:variant.id},data:{stock:{increment:item.quantity}}});
    else await tx.product.update({where:{id:prod.id},data:{stock:{increment:item.quantity}}});
@@ -100,9 +105,13 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
  if(!writable.ok)return err(writable.error,writable.status);
  if(['giftcards','discounts','customers','subscribers'].includes(resource)&&!admin)return err('Owner/admin only.',403);
  if(resource==='staff'&&!isOwnerAdmin(ctx.role))return err('Owner/admin only.',403);
- const model=models[resource];if(!model)return err('Unknown',404);
+ // dec30-next78: models/FIELDS['constructor'] resolve via the prototype
+ // chain to functions; the unknown-resource 404 passed and iterating
+ // the allowlist crashed (500). Own table entries only.
+ const model=Object.prototype.hasOwnProperty.call(models,resource)?models[resource]:undefined;if(!model)return err('Unknown',404);
  const body=(await readJsonCapped(req,2097152))??{};
- const allowed=admin?FIELDS[resource]:(STAFF_FIELDS[resource]||[]);
+ const allowed=admin?(Object.prototype.hasOwnProperty.call(FIELDS,resource)?FIELDS[resource]:[])
+  :(Object.prototype.hasOwnProperty.call(STAFF_FIELDS,resource)?STAFF_FIELDS[resource]:[]);
  if(!admin&&!allowed.length)return err('Owner/admin only.',403);
  const data:any={};for(const k of allowed)if(k in body)data[k]=body[k];
  // Staff sending only forbidden fields (e.g. price) is a permission error,
@@ -247,7 +256,12 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      // Terminal money states never move via PATCH; refund/return route owns them.
      if(['refunded','returned','partially_refunded'].includes(existing.status))return err(`This order is ${existing.status} and cannot change status via PATCH.`);
      if(!canOrderTransition(existing.status,data.status,admin))return err(`Cannot move order from ${existing.status} to ${data.status}.`,409);
-     const dueOnCancel=data.status==='cancelled'?Math.max(0,collectedMinorOf(existing)-(existing.refundedMinor||0)):0;
+     // dec31-next133: prepaid portion with no gift card behind it is
+     // exchange credit (returned goods) — already collected value even
+     // while a balance is pending, so cancelling owes it back in cash.
+     const prepaidCreditOf=(o:any)=>!o.giftCardCode&&!o.orderGiftCards?.length
+       ?Math.max(0,Math.floor(Number(o.giftCardMinor)||0)-(o.giftRefundedMinor||0)):0;
+     const dueOnCancel=data.status==='cancelled'?Math.max(0,Math.max(collectedMinorOf(existing),prepaidCreditOf(existing))-(existing.refundedMinor||0)):0;
      if(dueOnCancel>0&&!admin)return err('Owner/admin only to cancel a paid order (refund due).',403);
      if(existing.status==='cancelled'){
        // No .catch(()=>null): a failed refund lookup read as "no refund"
@@ -262,6 +276,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
      // Cancelling a shipped/delivered order is RTO/return handling: owner/admin.
      if(to==='cancelled'&&['shipped','delivered'].includes(from)&&!admin)return err('Owner/admin only to cancel a shipped order (RTO).',403);
      const {status:_s,...rest}=data;
+     let cancelRefund:any=null; // dec31-next148: refund.created after commit
      const updated=await prisma.$transaction(async(tx:any)=>{
        // Reactivation re-consumes the discount use below: reset
        // discountRestored or a later full refund skips restoring it.
@@ -303,12 +318,17 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
            if(existing.giftCardCode&&giftBack>0){const card=await tx.giftCard.findFirst({where:{storeId:ctx.store.id,code:existing.giftCardCode}});
              if(!card)giftRestoredMinor=0;
              if(card){await tx.giftCard.update({where:{id:card.id},data:{balance:{increment:giftBack}}});
-               await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:giftBack,balanceAfter:Math.round((card.balance+giftBack)*100)/100,reason:'cancel_restore',note:existing.number}});}}}
+               await tx.giftCardLedger.create({data:{storeId:ctx.store.id,giftCardId:card.id,orderId:id,delta:giftBack,balanceAfter:Math.round((card.balance+giftBack)*100)/100,reason:'cancel_restore',note:existing.number}});}}
+           // dec31-next133: no gift code = nothing was restored (exchange
+           // credit); counting it restored trapped the credit and marked
+           // the order refunded with no refund row. Cash due covers it.
+           else giftRestoredMinor=0;}
          await reverseOrderLoyalty(existing,tx);
-         const collectedMinor=collectedMinorOf(existing);
+         const prepaidCreditMinor=prepaidCreditOf(existing);
+         const collectedMinor=Math.max(collectedMinorOf(existing),prepaidCreditMinor);
          const due=Math.max(0,collectedMinor-(existing.refundedMinor||0)-giftRestoredMinor);
          if(due>0){
-           await tx.refund.create({data:{storeId:ctx.store.id,orderId:id,number:'RF-CANCEL-'+existing.number,amountMinor:due,currency:existing.currency||'PKR',method:existing.paymentMethod==='cod'?'cod_payout':'manual',status:'pending',idempotencyKey:`cancel:${id}:${existing.refundedMinor||0}`,reason:'Paid order cancelled — refund due',actorEmail:ctx.user.email}});
+           cancelRefund=await tx.refund.create({data:{storeId:ctx.store.id,orderId:id,number:'RF-CANCEL-'+existing.number,amountMinor:due,currency:existing.currency||'PKR',method:existing.paymentMethod==='cod'?'cod_payout':'manual',status:'pending',idempotencyKey:`cancel:${id}:${existing.refundedMinor||0}`,reason:'Paid order cancelled — refund due',actorEmail:maskedActorIdentity(ctx.user.email)}});
          }
          // Account the gift leg in refundedMinor too (a fully
          // gift-paid cancelled order is refunded, not still 'paid').
@@ -399,6 +419,7 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
     }
      const key:any=({confirmed:'order_confirmation',ready_for_pickup:'order_ready_pickup',shipped:'order_shipped',delivered:'order_delivered',cancelled:'order_cancelled'} as any)[to];
      emitWebhook(ctx.store.id,'order.updated',orderWebhookData({...updated,items:existing.items})).catch(()=>{});
+     if(cancelRefund)emitWebhook(ctx.store.id,'refund.created',refundWebhookData(cancelRefund,existing.number)).catch(()=>{}); // dec31-next148
      const notifOff=key==='order_confirmation'&&!notificationsFromSettings(ctx.store.settings).orderConfirmation;
      if(key&&existing.email&&!notifOff){const {latestBooking,trackingInfoText}=await import('@/lib/notifications-center');const booking=to==='shipped'?await latestBooking(existing.id):null;sendStoreTemplate(ctx.store,key,existing.email,{customer_name:existing.name,order_number:existing.number,order_total:`${existing.currency||'Rs'} ${existing.total}`,payment_method:existing.paymentMethod,tracking_info:trackingInfoText(booking)},{idempotencyKey:to==='shipped'?`order:${id}:shipped:${booking?.trackingNumber||''}`:`order:${id}:status:${to}`}).catch(()=>{});}
      return NextResponse.json({ok:true,data:dto(resource,updated,admin),...(activationWarning?{warning:activationWarning}:{})});
@@ -452,15 +473,23 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string,re
          await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}});
          await ensureWebhookCreatedByColumn();
          await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}});
-       }catch(e:any){console.error('[staff] revoke on demote/suspend failed:',id,e?.code||'',e instanceof Error?e.message:e);
+       }catch(e:any){logEvent('error','staff.revoke_demote_failed',{refId:id,err:e?.code||'',message:e instanceof Error?e.message:String(e)});
          return err('Could not revoke this staff member\'s API keys/webhooks, so nothing was changed. Try again.',502);}
      }
+     // dec29-next72: staff writes pin the row as authorized (role/
+     // status/email, same pin DELETE already used) — an admin who read
+     // a plain staffer could otherwise suspend/demote them after the
+     // owner promoted them to admin mid-request, and a stale write
+     // could overwrite a concurrent suspension. Miss = 409 refresh.
      const wr=await (prisma as any)[model].updateMany({where:{id,storeId:ctx.store.id,
+       ...(resource==='staff'?{role:existing.role,status:existing.status,email:existing.email}:{}),
        ...(!admin&&resource==='products'?{status:'draft'}:{}),
        ...(!admin&&['pages','posts'].includes(resource)?{published:false}:{})},data});
      if(!admin&&['products','pages','posts'].includes(resource)&&wr.count===0)
        return err('Staff can edit drafts only. This was just published — ask an owner/admin.',403);
-     if(wr.count===0)return err('Not found',404);
+     if(wr.count===0)return resource==='staff'
+       ?err('That staff member just changed. Refresh and try again.',409)
+       :err('Not found',404);
    }
    if(resource==='products'&&data.slug&&existing.slug&&data.slug!==existing.slug){
      // Old URL keeps working via redirect; new slug is canonical, so drop any
@@ -506,7 +535,7 @@ async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string,r
  if(!isOwnerAdmin(ctx.role))return err('Owner/admin only.',403);
  const writable=assertStoreWritable(ctx.store as any);
  if(!writable.ok)return err(writable.error,writable.status);
- const model=models[resource];if(!model)return err('Unknown',404);
+ const model=Object.prototype.hasOwnProperty.call(models,resource)?models[resource]:undefined;if(!model)return err('Unknown',404);
  const existing=await (prisma as any)[model].findFirst({where:{id,storeId:ctx.store.id}});
  if(!existing)return err('Not found',404);
  if(resource==='subscribers'&&existing.status!=='subscribed'&&existing.status!=='pending')
@@ -526,7 +555,7 @@ async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string,r
      await (prisma as any).apiKey.updateMany({where:{storeId:ctx.store.id,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}});
      await ensureWebhookCreatedByColumn();
      await (prisma as any).webhookSubscription.deleteMany({where:{storeId:ctx.store.id,createdBy:existing.email}});
-   }catch(e:any){console.error('[staff] revoke on remove failed:',id,e?.code||'',e instanceof Error?e.message:e);
+   }catch(e:any){logEvent('error','staff.revoke_remove_failed',{refId:id,err:e?.code||'',message:e instanceof Error?e.message:String(e)});
      return err('Could not revoke this staff member\'s API keys/webhooks, so they were not removed. Try again.',502);}
  }
  // Pin the checked condition in the delete itself: an unsubscribe

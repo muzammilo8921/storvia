@@ -21,7 +21,7 @@ const Body=z.object({
  endsAt:z.string().max(40).optional().default(''),
  expiredText:z.string().max(160).optional().default(''),
  link:z.string().max(500).optional().default(''),
- evergreen:z.boolean().optional().default(true),
+ evergreen:z.boolean().optional().default(false), // dec31-next146 legacy, forced off below
 });
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);const __pw=assertStoreWritable((ctx as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
@@ -34,7 +34,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!parsed.success)return NextResponse.json({error:'Invalid countdown settings.'},{status:400});
  const d=parsed.data;
  const config={message:d.message.trim(),endsAt:d.endsAt.trim(),
-  expiredText:d.expiredText.trim(),link:d.link.trim(),evergreen:d.evergreen};
+  expiredText:d.expiredText.trim(),link:d.link.trim(),evergreen:false}; // dec31-next146: no invented daily deadline
  const invalid=validateCountdown({...config,
   message:config.message||'x',expiredText:config.expiredText||'x'});
  if(invalid)return NextResponse.json({error:invalid},{status:400});

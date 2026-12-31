@@ -1,0 +1,50 @@
+/* next133 zohaib — public pages + mobile visual QA.
+   1) Docs/blog header clipped its last nav pill at 641-767px
+      (tablet portrait / 200% zoom): the one-row header is
+      logo 24..64 + auth 72..296 + nav from x=304, but the nav
+      needs 432-493px, so "Theme guide" ended at x=797 on a
+      641px screen and x=736 at 700-735px — cut off at the right
+      edge with no side-scroll to reach it (overflow is clipped).
+      It only fits with its 24px margin from 768px. Extend the
+      phone two-row header (logo + auth, nav centred on its own
+      row, wordmark back) through 767px; 768px+ is unchanged.
+   2) Owner login was the only public page failing text
+      contrast: kicker #65a30d = 3.08:1 and placeholders
+      #7c8770 = 3.76:1 at 13/16px (need 4.5:1), while seller
+      auth placeholders already use #5b6650 = 5.96:1 and home
+      eyebrows #3f6212. Align owner login to that palette; the
+      muted alt line joins it too (its #6b7a52 dips under 4.5:1
+      on the tinted glass), and "Set up owner" takes the same
+      link colour/weight as its Forgot/Seller siblings instead
+      of inheriting the muted line. */
+
+/* --- 1) Docs/blog header: two rows at 641-767 --- */
+@media (min-width: 641px) and (max-width: 767px) {
+  .header.sv-docs-header.sv-docs-header .header-in {
+    flex-wrap: wrap !important;
+    height: auto !important;
+    row-gap: var(--sp-1, 8px);
+    padding-block: var(--sp-1, 8px);
+  }
+  .header.sv-docs-header.sv-docs-header .logo span {
+    display: inline !important;
+  }
+  .header.sv-docs-header.sv-docs-header .sv-docs-auth {
+    margin-left: auto;
+  }
+  .header.sv-docs-header.sv-docs-header .nav.sv-docs-nav {
+    order: 3 !important;
+    width: 100% !important;
+    flex-wrap: nowrap;
+    justify-content: center;
+  }
+}
+
+/* --- 2) Owner login contrast / hierarchy --- */
+.ol-wrap .ol-kicker { color: #3f6212; }
+.ol-wrap .ol-input::placeholder { color: #5b6650; opacity: 1; }
+.ol-wrap .ol-alt { color: #5b6650; }
+.ol-wrap .ol-alt button {
+  color: #4d7c0f !important;
+  font-weight: 800 !important;
+}

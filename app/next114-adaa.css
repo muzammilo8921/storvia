@@ -1,0 +1,157 @@
+/* next114 Adaa — roll next113 tokens onto remaining panel surfaces.
+   Seller: products/orders/customers/analytics/apps/settings.
+   Owner: overview/stores/users/plans/themes/settings.
+   Scoped to .dash .main only (the two panel layouts are the only .dash
+   users; storefront/auth/home untouched). Seller dashboard home
+   (.seller-overview) already on these tokens in design-system.css —
+   values below match it, so overlap is a no-op, not a restyle.
+   Coordinator: import AFTER design-system.css in app/layout.tsx
+   (layout.tsx not edited here per assignment).
+   Rules: hierarchy (28 number/title > 20 card title > 16 body >
+   13 quiet label), 8pt grid, layered glass, ambient glow behind
+   KPI numbers, one-row full-width filters, no hscroll, minimal text.
+   Doubled .dash.dash/.main.main beats inline <style> blocks in panel
+   components (owner overview, owner themes) at equal intent. */
+
+/* ===== base rhythm ===== */
+.dash.dash .main.main{font-size:var(--fs-3);line-height:1.6;
+  padding-top:var(--sp-4);padding-inline:var(--sp-4)}
+.dash.dash .main.main h1{font-size:var(--fs-1);line-height:1.15;
+  letter-spacing:-.02em;margin:0 0 var(--sp-1)}
+.dash.dash .main.main h1+p.muted,.dash.dash .main.main h1+div>p.muted:first-child{
+  font-size:var(--fs-3);margin:0 0 var(--sp-3)}
+.dash.dash .main.main h2{font-size:var(--fs-2);line-height:1.25;margin:var(--sp-4) 0 var(--sp-2)}
+.dash.dash .main.main h3{font-size:var(--fs-2);line-height:1.25;margin:0 0 var(--sp-2)}
+.dash.dash .main.main p{font-size:var(--fs-3);line-height:1.6}
+.dash.dash .main.main .muted{font-size:var(--fs-4);line-height:1.5}
+.dash.dash .main.main label{font-size:var(--fs-4);margin:var(--sp-2) 0 var(--sp-1)}
+.dash.dash .main.main .error,.dash.dash .main.main .success{
+  font-size:var(--fs-4);padding:var(--sp-2);border-radius:var(--r-2);margin:var(--sp-2) 0}
+
+/* ===== controls: 16 body, 8pt padding, thumb floors kept ===== */
+.dash.dash .main.main .btn{font-size:var(--fs-3);gap:var(--sp-1);
+  padding:var(--sp-2) var(--sp-3);min-height:48px}
+.dash.dash .main.main .btn.small{font-size:var(--fs-4);
+  padding:var(--sp-1) var(--sp-2);min-height:44px}
+.dash.dash .main.main .input,.dash.dash .main.main select.input,
+.dash.dash .main.main textarea.input{font-size:var(--fs-3);
+  padding:var(--sp-1) var(--sp-2);min-height:48px;border-radius:var(--r-2)}
+.dash.dash .main.main textarea.input{min-height:0}
+.dash.dash .main.main .pill{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.dash.dash .main.main .row{gap:var(--sp-1)}
+.dash.dash .main.main .card>p.muted,.dash.dash .main.main .card>div>p.muted{
+  margin:0 0 var(--sp-2)}
+
+/* ===== layered glass: card base, KPI/stat raised, chips floating ===== */
+.dash.dash .main.main .card{padding:var(--sp-3);border-radius:var(--r-3);
+  background:var(--glass-1);border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.dash.dash .main.main .grid,.dash.dash .main.main .grid3,
+.dash.dash .main.main .grid4,.dash.dash .main.main .form-grid{gap:var(--sp-2)}
+.dash.dash .main.main .kpis{position:relative;gap:var(--sp-2);margin:var(--sp-3) 0}
+/* ambient light behind the numbers, never over text */
+.dash.dash .main.main .kpis::before,.dash.dash .main.main .ov-answers::before{
+  content:"";position:absolute;inset:calc(var(--sp-3) * -1);pointer-events:none;
+  background:var(--glow-lime),var(--glow-gold)}
+.dash.dash .main.main .kpis>*,.dash.dash .main.main .ov-answers>*{position:relative;z-index:1}
+/* !important padding: ui-arrange.css pins .kpi 14px!important */
+.dash.dash .main.main .kpi,.dash.dash .main.main .owner-store-stat,
+.dash.dash .main.main .ou-stat{padding:var(--sp-3)!important;border-radius:var(--r-3);
+  background:var(--glass-2);border:1px solid var(--glass-line);box-shadow:var(--depth-2)}
+/* main number dominant, label quiet */
+.dash.dash .main.main .kpi b,.dash.dash .main.main .owner-store-stat b,
+.dash.dash .main.main .ou-stat b{font-size:var(--fs-1);line-height:1.1;margin-top:var(--sp-1)}
+.dash.dash .main.main .kpi .muted,.dash.dash .main.main .kpi span,
+.dash.dash .main.main .kpi p{font-size:var(--fs-4)}
+.dash.dash .main.main .price{font-size:var(--fs-1);line-height:1.1}
+.dash.dash .main.main .bars{gap:var(--sp-1)}
+.dash.dash .main.main .bar-wrap{font-size:var(--fs-4)}
+
+/* ===== tables: quiet 13 head, 16 body, 8pt cells ===== */
+.dash.dash .main.main th{font-size:var(--fs-4);padding:var(--sp-2) var(--sp-1)}
+.dash.dash .main.main td{font-size:var(--fs-3);padding:var(--sp-2) var(--sp-1)}
+
+/* ===== filters: one row, full width (wrap only when space runs out) ===== */
+/* !important padding: ui-arrange.css pins filter cards 14px!important;
+   same :has shapes so unclassed filter cards land on-grid too */
+.dash.dash .main.main .sv-filter-row,
+.dash.dash .main.main form.card:has(>input.input):not(:has(label,textarea,h2,h3)),
+.dash.dash .main.main div.card:has(>input.input):has(>.sv-select-wrap,>select.input):not(:has(label,textarea,h2,h3,table)){
+  display:flex;align-items:center;
+  width:100%;box-sizing:border-box;gap:var(--sp-1);flex-wrap:wrap;
+  padding:var(--sp-2)!important;border-radius:var(--r-3);
+  background:var(--glass-1);border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.dash.dash .main.main .sv-filter-row>*{min-width:0;margin:0}
+.dash.dash .main.main [role="tablist"],.dash.dash .main.main .chips,
+.dash.dash .main.main .pill-row{gap:var(--sp-1);flex-wrap:wrap;max-width:100%}
+
+/* ===== settings: left-tab shell on tokens (both panels) ===== */
+.dash.dash .main.main .set-shell{gap:var(--sp-3)}
+.dash.dash .main.main .set-side{padding:var(--sp-2);border-radius:var(--r-3);
+  background:var(--glass-1);border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.dash.dash .main.main .set-side h2{font-size:var(--fs-2);margin:0 var(--sp-1) var(--sp-1)}
+.dash.dash .main.main .set-group{font-size:var(--fs-4);margin:var(--sp-2) var(--sp-1) var(--sp-1)}
+.dash.dash .main.main .set-link{font-size:var(--fs-3);gap:var(--sp-1);
+  padding:var(--sp-1) var(--sp-2);min-height:48px;border-radius:var(--r-2)}
+.dash.dash .main.main .set-link .n{font-size:var(--fs-4)}
+.dash.dash .main.main .set-search{margin:0 0 var(--sp-1)}
+.dash.dash .main.main .set-main h1+p.muted{margin:0 0 var(--sp-2)}
+
+/* ===== owner overview: answers + actions on tokens ===== */
+.dash.dash .main.main .ov-answers{position:relative;gap:var(--sp-2);margin:var(--sp-2) 0 var(--sp-3)}
+.dash.dash .main.main .ov-answer{padding:var(--sp-2);border-radius:var(--r-3);
+  background:var(--glass-2);border:1px solid var(--glass-line);box-shadow:var(--depth-2)}
+.dash.dash .main.main .ov-answer b{font-size:var(--fs-1);line-height:1.1}
+.dash.dash .main.main .ov-answer span{font-size:var(--fs-4)}
+.dash.dash .main.main .ov-actions{gap:var(--sp-1);margin:var(--sp-2) 0 var(--sp-3)}
+.dash.dash .main.main .ov-action{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);
+  min-height:48px;background:var(--glass-3);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-1)}
+.dash.dash .main.main .ov-quick{gap:var(--sp-1)}
+.dash.dash .main.main .ov-quick a{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);min-height:44px}
+.dash.dash .main.main .ov-ownerchip{font-size:var(--fs-4);gap:var(--sp-1);
+  padding:var(--sp-1) var(--sp-2);min-height:32px}
+.dash.dash .main.main .ov-cardhead{gap:var(--sp-2)}
+.dash.dash .main.main .ov-link,.dash.dash .main.main .ov-viewall{font-size:var(--fs-3)}
+.dash.dash .main.main .ov-bottom{gap:var(--sp-2);margin-top:var(--sp-3)}
+.dash.dash .main.main .ov-setup{margin-top:var(--sp-3)}
+.dash.dash .main.main .ov-setup-row{font-size:var(--fs-3);gap:var(--sp-2);
+  padding:var(--sp-2) var(--sp-1);min-height:48px}
+.dash.dash .main.main .ov-bottom th,.dash.dash .main.main .ov-bottom td{
+  padding:var(--sp-2) var(--sp-1)}
+.dash.dash .main.main .ov-bottom .pill{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+
+/* ===== owner themes glass ===== */
+.dash.dash .main.main .ot-glass{padding:var(--sp-3);border-radius:var(--r-3);
+  background:var(--glass-1);border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.dash.dash .main.main .ot-btn{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);min-height:44px}
+
+/* ===== phone: same scale, tighter 8pt steps, no hscroll ===== */
+@media(max-width:1024px){
+  .dash.dash .main.main{padding-top:var(--sp-3);padding-inline:var(--sp-3)}
+}
+@media(max-width:700px){
+  /* record-card cells: font on scale; no-hscroll.css !important 2px
+     cell padding kept (card-row internal, same exception as next113) */
+  .dash.dash .main.main td{font-size:var(--fs-3)}
+  .dash.dash .main.main td:first-child{font-size:var(--fs-3)}
+  .dash.dash .main.main td[data-label]:not([colspan])::before{
+    font-size:var(--fs-4);margin:var(--sp-1) 0 0}
+  .dash.dash .main.main .sv-compare-table th,
+  .dash.dash .main.main .sv-compare-table td{font-size:var(--fs-4);padding:var(--sp-1)}
+}
+@media(max-width:640px){
+  .dash.dash .main.main{padding-top:var(--sp-2);padding-inline:var(--sp-2)}
+  .dash.dash .main.main .card,.dash.dash .main.main .ot-glass{padding:var(--sp-2)}
+  .dash.dash .main.main .kpi,.dash.dash .main.main .owner-store-stat,
+  .dash.dash .main.main .ou-stat{padding:var(--sp-2)!important}
+  /* 2-up KPI cards at 390: number steps to 20 (on scale) so
+     "Rs 84,250" never clips, same fix as next113 hero preview */
+  .dash.dash .main.main .kpi b,.dash.dash .main.main .owner-store-stat b,
+  .dash.dash .main.main .ou-stat b,.dash.dash .main.main .ov-answer b{
+    font-size:var(--fs-2);overflow-wrap:anywhere}
+  .dash.dash .main.main .set-side{padding:var(--sp-2)}
+  .dash.dash .main.main .set-link{font-size:var(--fs-4)}
+}
+@media(max-width:360px){
+  .dash.dash .main.main{padding-inline:var(--sp-1)}
+}

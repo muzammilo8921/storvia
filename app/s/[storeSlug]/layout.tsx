@@ -5,6 +5,7 @@ import './themes-distinct.css';
 import Link from 'next/link';import {notFound} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';import {CartCount} from '@/components/storefront';import {PixelScripts} from '@/components/pixels';import {FunnelTracker} from '@/components/funnel-tracker';import {publicPixelSettings} from '@/lib/pixel-ids';import {TikTokPixelConnect} from '@/components/tiktok-pixel';import {hasApp} from '@/lib/apps';import {googleFontsHref,sanitizeColorsFonts} from '@/lib/theme-editor';import {AnnouncementBar} from '@/components/announcement-bar';import {CountdownBar} from '@/components/countdown-timer';import {countdownConfig} from '@/lib/countdown';
 import {StoreHeader,StoreFooter} from '@/components/store-chrome';import {WhatsAppButton} from '@/components/whatsapp-button';import {whatsappConfig} from '@/lib/whatsapp';
+import {InAppBrowserNote} from '@/components/in-app-browser-note'; // dec31-next110
 import {JsonLd} from '@/components/json-ld';import {storeMetadata,storeJsonLd} from '@/lib/seo';
 import {getPlanAccess,planRecordFromStore} from '@/lib/plan-state';import {marketsFromSettings,countryName} from '@/lib/markets';import {parseCheckoutSettings} from '@/lib/checkout-settings';import {isOwnerEmail} from '@/lib/owner-role';
 import {cookies} from 'next/headers';
@@ -88,7 +89,7 @@ export default async function Layout({children,params}:{children:React.ReactNode
    <a href={`/s/${storeSlug}/preview?exit=1`} style={{color:'#bef264',textDecoration:'underline',display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 6px'}}>Exit preview</a></div>}
   {hasApp(store as any,'countdown')&&(()=>{const c=safe(()=>countdownConfig(settings),null);return c?<CountdownBar message={c.message} endsAt={c.endsAt} evergreen={c.evergreen} expiredText={c.expiredText} link={c.link||`/s/${storeSlug}/shop`} background={t.accent}/>:null})()}
   <StoreHeader menuTargets={menuTargets} locale={locale} languages={languages} markets={marketList} slug={storeSlug} storeName={store.name} theme={t} wishlistEnabled={hasApp(store as any,'wishlist')} freeOver={hasApp(store as any,'freeshipping')?(Number(settings.freeShippingOver)||0):undefined} codEnabled={!!settings.codEnabled} bankTransferEnabled={!!(settings as any).bankTransferEnabled} showCartNote={showCartNote} minOrderAmount={Number(settings.minOrderAmount||0)}/>
-  <main className="container" style={{paddingTop:28,paddingBottom:20}}>{children}</main>
+  <main className="container" style={{paddingTop:28,paddingBottom:20}}><InAppBrowserNote codEnabled={settings.codEnabled===true||settings.codEnabled==='true'}/>{children}</main>
   {hasApp(store as any,'whatsapp')&&(()=>{const c=safe(()=>whatsappConfig(settings),null);return c?<WhatsAppButton config={c} storeName={store.name}/>:null})()}
   <StoreFooter menuTargets={menuTargets} locale={locale} contactEmail={contactEmail} slug={storeSlug} store={store} theme={t} settings={settings} pages={pages} wishlistEnabled={hasApp(store as any,'wishlist')}/>
  </div>

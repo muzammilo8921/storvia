@@ -14,7 +14,7 @@ const STATUSES = ['open', 'pending', 'resolved', 'closed'];
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 const CATEGORIES = ['billing', 'store', 'orders', 'themes', 'apps', 'account', 'other'];
 const badge = (s: string) => ({
-  display: 'inline-block', padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700,
+  display: 'inline-block', padding: '2px 10px', borderRadius: 999, fontSize: 13, fontWeight: 700,
   color: s === 'urgent' || s === 'open' ? '#991b1b' : s === 'resolved' ? '#065f46' : s === 'pending' ? '#92400e' : '#334155',
   background: s === 'urgent' || s === 'open' ? '#fee2e2' : s === 'resolved' ? '#d1fae5' : s === 'pending' ? '#fef3c7' : '#e2e8f0',
 } as React.CSSProperties);
@@ -25,8 +25,35 @@ const when = (d: string) => { const t = new Date(d); if (isNaN(t.getTime())) ret
   if (diff === 0) return `today, ${time}`; if (diff === 1) return `yesterday, ${time}`;
   return `${t.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'})}, ${time}`; };
 const plain = (v: string) => String(v || '').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
+// Corrupt rows (null ticket, object subject, "many" counts) crashed the
+// whole panel; a 200 ok:false list rendered as real tickets. Normalise
+// every load/echo and treat ok:false / missing echo as unconfirmed.
+const sStr = (v: any) => typeof v === 'string' ? v : '';
+const sCount = (v: any) => Number.isFinite(Number(v)) && Number(v) > 0 ? Math.min(1e9, Math.floor(Number(v))) : 0;
+const normTicket = (t: any) => {
+  if (!t || typeof t !== 'object' || (typeof t.id !== 'string' && typeof t.id !== 'number')) return null;
+  return {...t, id: String(t.id), subject: sStr(t.subject) || '(no subject)',
+    status: STATUSES.includes(t.status) ? t.status : 'open',
+    priority: PRIORITIES.includes(t.priority) ? t.priority : 'normal',
+    category: CATEGORIES.includes(t.category) ? t.category : 'other',
+    storeSlug: sStr(t.storeSlug), userName: sStr(t.userName), userEmail: sStr(t.userEmail),
+    assignedTo: sStr(t.assignedTo), internalNote: sStr(t.internalNote),
+    createdAt: sStr(t.createdAt), lastReplyAt: sStr(t.lastReplyAt),
+    _count: {messages: sCount(t._count?.messages)}};
+};
+const normMsgs = (ms: any) => { const seen = new Set<string>();
+  return (Array.isArray(ms) ? ms : [])
+  .filter((m: any) => m && typeof m === 'object' && (typeof m.id === 'string' || typeof m.id === 'number')
+    && !seen.has(String(m.id)) && !!seen.add(String(m.id)))
+  .map((m: any) => ({...m, id: String(m.id), body: sStr(m.body),
+    authorRole: sStr(m.authorRole), authorEmail: sStr(m.authorEmail),
+    internal: !!m.internal, createdAt: sStr(m.createdAt)})); };
 
-export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; stores?: {slug: string; name: string}[]}) {
+export function SupportTickets({mode, stores: storesRaw = []}: {mode: 'owner' | 'user'; stores?: {slug: string; name: string}[]}) {
+  const stores = (() => { const seen = new Set<string>();
+    return (Array.isArray(storesRaw) ? storesRaw : [])
+      .filter((x: any) => x && typeof x.slug === 'string' && x.slug && !seen.has(x.slug) && !!seen.add(x.slug))
+      .map((x: any) => ({slug: x.slug, name: typeof x.name === 'string' && x.name ? x.name : x.slug})); })();
   const owner = mode === 'owner';
   const confirmDialog = useConfirm();
   const [rows, setRows] = useState<Ticket[]>([]);
@@ -75,15 +102,23 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     if (seq !== loadSeq.current) return; // a newer search/filter already answered
     setLoading(false);
     if (!r) { setErrZone('load'); setErr(NETWORK_ERROR('Loading tickets')); return; }
-    if (!r.ok) { setErrZone('load'); setErr(humanError({status: r.status, server: j.error, action: 'Loading tickets',
+    // List API sends no ok; a present ok:'false' still rendered ghost tickets.
+    if (!r.ok || (j.ok !== undefined && j.ok !== true)) { setErrZone('load'); setErr(humanError({status: r.status,
+      server: typeof j.error === 'string' ? j.error : undefined, action: 'Loading tickets',
       dataSafe: 'Your tickets are unchanged.'})); return; }
     if (!Array.isArray(j.tickets)) { setErrZone('load');
       setErr('Loading tickets could not be confirmed — try again.'); return; }
-    setRows(j.tickets); if (j.stats) setStats(j.stats); setErr('');
-    if (typeof j.pages === 'number') setPages(j.pages);
-    if (typeof j.total === 'number') setTotal(j.total);
+    const seen = new Set<string>();
+    const cleanRows = j.tickets.map(normTicket).filter((t: any) => t && !seen.has(t.id) && seen.add(t.id));
+    setRows(cleanRows);
+    if (j.stats && typeof j.stats === 'object') setStats(Object.fromEntries(
+      ['open','pending','resolved','closed','urgent','total'].map(k => [k, sCount(j.stats[k])])));
+    setErr('');
+    const tot = sCount(j.total);
+    if (Number.isFinite(j.pages) && j.pages > 0) setPages(Math.max(1, Math.min(Math.floor(j.pages), Math.max(1, Math.ceil(tot / 50)))));
+    setTotal(tot);
     // Page emptied out (tickets resolved/closed elsewhere): fall back to last real page.
-    if (owner && page > 1 && !(j.tickets || []).length && j.total > 0) setPage(j.pages || 1);
+    if (owner && page > 1 && !cleanRows.length && sCount(j.total) > 0) setPage(sCount(j.pages) || 1);
   }, [owner, q, status, priority, category, page]);
   useEffect(() => { load(); }, [load]);
 
@@ -101,11 +136,14 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     const r = await fetch(`/api/support/${t.id}`).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
     if (seq !== openSeq.current) return; // a newer ticket tap already won
-    if (!r || !r.ok || j.ok === false || !j.ticket) { const m = !r ? NETWORK_ERROR('Opening the ticket')
-      : humanError({status: r.status, server: j.error, action: 'Opening the ticket', dataSafe: 'The ticket is unchanged.'});
+    const ticket = normTicket(j.ticket);
+    if (!r || !r.ok || (j.ok !== undefined && j.ok !== true) || !ticket || ticket.id !== String(t.id)) {
+      const m = !r ? NETWORK_ERROR('Opening the ticket')
+      : humanError({status: r.status, server: typeof j.error === 'string' ? j.error : undefined,
+        action: 'Opening the ticket', dataSafe: 'The ticket is unchanged.'});
       setErrZone('list'); setErr(m); return; }
     const draft = fresh ? undefined : drafts[t.id];
-    setSel(j.ticket); setMsgs(j.messages || []);
+    setSel(ticket); setMsgs(normMsgs(j.messages));
     setReply(draft?.reply || ''); setInternal(draft?.internal || false);
   };
   // Error shows once, in the card that was tapped — it used to be a
@@ -116,7 +154,9 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     setBusy(true); setErr(''); setErrZone(zone);
     try {
       const r = await fn(); const j = await r.json().catch(() => ({}));
-      if (!r.ok || j.ok === false) { setErr(humanError({status: r.status, server: j.error, action: 'That change',
+      // ok:'false' + ticket echo toasted "Reply sent." and ate the draft.
+      if (r.ok && j.ok !== true) { setErr('That change could not be confirmed — nothing here was updated. Check before sending again.'); return null; }
+      if (!r.ok) { setErr(humanError({status: r.status, server: typeof j.error === 'string' ? j.error : undefined, action: 'That change',
         dataSafe: 'Nothing was sent or changed.'})); return null; }
       return j;
     } catch {
@@ -132,14 +172,20 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({body: sentReply, internal: sentInternal}),
     }));
-    if (j) {
+    if (j && (!normTicket(j.ticket) || normTicket(j.ticket).id !== sentId
+        || j.message?.body !== sentReply)) {
+      // 200 with no/other-ticket echo (or a different message body) read
+      // as "Reply sent.", cleared the draft and opened the other ticket.
+      setErrZone('ticket');
+      setErr('Sending could not be confirmed — your reply is kept. Check the ticket before sending again.');
+    } else if (j) {
       toast.success(sentInternal ? 'Internal note saved — the customer never sees it.' : 'Reply sent.');
       // A next reply typed during the send was cleared as if sent.
       const newer = replyRef.current !== sentReply || internalRef.current !== sentInternal;
       if (!newer) {
         setDrafts(d => { const n = {...d}; delete n[sentId]; return n; });
         setReply(''); setInternal(false); await open(j.ticket, true);
-      } else if (j.ticket) { setSel(j.ticket); }
+      } else if (j.ticket) { setSel(normTicket(j.ticket)); }
       await load();
     }
   };
@@ -148,7 +194,20 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     const j = await act(() => fetch(`/api/support/${sel.id}`, {
       method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data),
     }), zone);
-    if (j) { if (successMsg) toast.success(successMsg); setSel(j.ticket); await load(); }
+    if (j) {
+      const ticket = normTicket(j.ticket);
+      // Echo must carry the values just sent: a stale echo (status still
+      // open, assignedTo someone else) toasted "Assigned to …" / "marked
+      // closed" over an unchanged ticket and ate the typing.
+      const fieldOk = Object.entries(data).every(([k, v]) =>
+        String(ticket?.[k] ?? '') === String(v).trim());
+      if (!ticket || ticket.id !== sel.id || !fieldOk) {
+        setErrZone(zone);
+        setErr('That change could not be confirmed — nothing here was updated. Try again.');
+        return;
+      }
+      if (successMsg) toast.success(successMsg); setSel(ticket); await load();
+    }
   };
   const closeTicket = async () => {
     if (!sel || confirmLock.current) return;
@@ -165,11 +224,18 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     const j = await act(() => fetch('/api/support', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(sent),
     }), 'create');
-    if (j) { toast.success('Ticket sent — Storvia support will reply right here.');
+    const echo = j ? normTicket(j.ticket) : null;
+    if (j && (!echo || echo.subject !== sent.subject.trim() || echo.category !== sent.category
+        || echo.priority !== sent.priority)) { // storeSlug may legitimately drop server-side
+      // Echo naming another ticket toasted sent, cleared the typing
+      // and opened that ticket (next86 probe).
+      setErrZone('create');
+      setErr('Sending could not be confirmed — your ticket text is kept. Check the list before sending again.');
+    } else if (j) { toast.success('Ticket sent — Storvia support will reply right here.');
       // Next ticket typed during the send was cleared as if sent.
       setForm(cur => cur.subject === sent.subject && cur.body === sent.body
         ? {...cur, subject: '', body: ''} : cur);
-      await load(); if (j.ticket) await open(j.ticket); }
+      await load(); if (echo) await open(echo); }
   };
 
   return <div>
@@ -187,7 +253,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
         .map(([label, v, go]) => <button key={label} type="button" onClick={go} aria-label={`Show ${label.toLowerCase()} tickets`}
           className="card" style={{padding: 14, textAlign: 'left', cursor: 'pointer', font: 'inherit', minHeight: 44}}>
           <span className="muted" style={{fontSize: 13, display: 'block'}}>{label} ›</span>
-          <span style={{fontSize: 26, fontWeight: 800, display: 'block'}}>{v as number}</span></button>)}
+          <span style={{fontSize: 28, fontWeight: 800, display: 'block'}}>{v as number}</span></button>)}
     </div>}
 
     {!owner && <div className="card" style={{padding: 18, marginBottom: 18}}>
@@ -220,7 +286,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
     </div>}
 
     {owner && <div className="card sv-filter-row" style={{padding: 14, marginBottom: 16}}>
-      <input className="input" placeholder="Search…" value={q} onChange={e => filter(setQ)(e.target.value)} aria-label="Search tickets"/>
+      <input dir="auto" className="input" placeholder="Search…" value={q} onChange={e => filter(setQ)(e.target.value)} aria-label="Search tickets"/>
       {[['Status', status, setStatus, STATUSES], ['Priority', priority, setPriority, PRIORITIES], ['Category', category, setCategory, CATEGORIES]]
         .map(([label, v, set, opts]: any) => <CustomSelect key={label} className="input" value={v} onChange={e => filter(set)(e.target.value)} aria-label={label}>
           <option value="">All {label.toLowerCase()}</option>
@@ -261,13 +327,13 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
               marginLeft: m.authorRole === 'OWNER' ? 32 : 0, marginRight: m.authorRole === 'OWNER' ? 0 : 32,
             }}>
               <b style={{fontSize: 13}}>{m.internal ? 'Internal note · ' : ''}{m.authorRole === 'OWNER' ? 'Storvia support' : m.authorEmail}</b>
-              <span className="muted" style={{fontSize: 12}}> · {when(m.createdAt)}</span>
+              <span className="muted" style={{fontSize: 13}}> · {when(m.createdAt)}</span>
               <div style={{marginTop: 4}}>{m.body}</div>
             </div>)}
           </div>
           <textarea className="input" rows={3} style={{width: '100%'}} aria-label={internal ? 'Internal note' : 'Write a reply'} placeholder={internal ? 'Internal note (customer never sees this)…' : 'Write a reply… (Ctrl+Enter to send)'}
             value={reply} onChange={e => { setReply(e.target.value); saveDraft(e.target.value, internal); if (errZone === 'ticket') setErr(''); }} maxLength={5000}
-            onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !busy && reply.trim()) sendReply(); }}/>
+            onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !(e.nativeEvent as any).isComposing && !busy && reply.trim()) sendReply(); }}/>
           {zoneErr('ticket')}
           <div style={{display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 10}}>
             <button className="btn" style={{minHeight: 44}} disabled={busy || !reply.trim()} onClick={sendReply}>{internal ? 'Save internal note' : sel.status === 'closed' && !owner ? 'Send reply — reopens ticket' : 'Send reply'}</button>
@@ -276,7 +342,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
               : 'This ticket is closed — sending a reply reopens it for support.'}</span>}
             {owner && <label style={{display: 'flex', gap: 6, alignItems: 'center', minHeight: 44, cursor: 'pointer'}}>
               <input type="checkbox" style={{width:20,height:20}} checked={internal} onChange={e => { setInternal(e.target.checked); saveDraft(reply, e.target.checked); }}/> Internal note</label>}
-            {reply.trim() && <span className="muted" style={{fontSize: 12}}>Draft kept for this ticket if you switch away.</span>}
+            {reply.trim() && <span className="muted" style={{fontSize: 13}}>Draft kept for this ticket if you switch away.</span>}
             {!owner && (sel.status !== 'closed'
               ? <button className="btn secondary" style={{minHeight: 44}} disabled={busy} onClick={closeTicket}>Close ticket</button>
               : <button className="btn secondary" style={{minHeight: 44}} disabled={busy} onClick={() => patch({status: 'open'}, 'Ticket reopened.')}>Reopen</button>)}
@@ -302,7 +368,7 @@ export function SupportTickets({mode, stores = []}: {mode: 'owner' | 'user'; sto
                 {PRIORITIES.map(p => <option key={p} value={p}>{plain(p)}</option>)}</CustomSelect></label>
             </div>
             <div style={{display: 'flex', gap: 8, flexWrap: 'wrap'}}>
-              <input className="input" style={{flex: '1 1 200px'}} aria-label="Assigned to (name or email)" placeholder="Assigned to (name/email)"
+              <input className="input" style={{flex: '1 1 200px'}} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Assigned to (name or email)" placeholder="Assigned to (name/email)"
                 value={assigned} onChange={e => { setAssigned(e.target.value); if (errZone === 'owner') setErr(''); }}/>
               <button type="button" className="btn secondary small" style={{minHeight: 44}}
                 disabled={busy || assigned === (sel.assignedTo || '')}

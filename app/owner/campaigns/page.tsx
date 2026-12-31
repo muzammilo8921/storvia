@@ -5,6 +5,7 @@ import { AUDIENCES, audienceCounts, loadCampaigns, publicCampaign } from '@/lib/
 import { NewsletterCampaigns } from '@/components/newsletter-campaigns';
 
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Newsletter campaigns'}; // dec30-next99 own tab title (was layout default)
 export default async function Page() {
   const owner = await requireOwner();
   if (!owner) redirect('/dashboard');

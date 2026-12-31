@@ -1,6 +1,5 @@
-import {NextResponse} from 'next/server';
-import bcrypt from 'bcryptjs';
-import {sharedRateLimited} from './auth-guard';
+import type {NextResponse} from 'next/server';
+import {passwordReauthError} from './password-reauth';
 
 /**
  * Password reauth for sensitive theme mutations (publish/activate,
@@ -10,19 +9,10 @@ import {sharedRateLimited} from './auth-guard';
  * added platform owners reauth with their own password, exactly like
  * owner settings; this never restricts themes to the primary owner.
  * Returns a ready error response, or null when reauth passes.
+ * dec31-next121: delegates to the shared lib/password-reauth gate
+ * (same 'theme-reauth' rate bucket as before).
  */
 export async function themeReauthError(
  req:Request,user:any,password:unknown):Promise<NextResponse|null>{
- if(typeof password!=='string'||!password||password.length>200)
-  return NextResponse.json(
-   {error:'Enter your password to confirm.',code:'reauth_required'},
-   {status:401});
- if(await sharedRateLimited(req,'theme-reauth',String(user?.id||user?.email||''),20,3600_000))
-  return NextResponse.json(
-   {error:'Too many attempts. Try again later.'},{status:429});
- const ok=!!user?.passwordHash
-  &&await bcrypt.compare(password,user.passwordHash).catch(()=>false);
- return ok?null:NextResponse.json(
-  {error:'Enter your password to confirm.',code:'reauth_required'},
-  {status:401});
+ return passwordReauthError(req,user,password,'theme-reauth');
 }

@@ -1,0 +1,54 @@
+/* next145 zohaib — theme-preview modal was a slit on small/short screens.
+   Measured before: 280x653 head 289px + foot 126px left a 120px stage
+   (the "preview" showed only the mock's top bar; the close X wrapped to
+   its own row and Prev/Next wrapped arrow-over-word at 62px tall);
+   320x700 head 233 / stage 237; landscape 844x390 stage 109px.
+   390x844 (stage 433) and 1440x900 were fine and are untouched.
+   Fix: on narrow (<=360px) or short (<=500px tall) viewports only,
+   compact the modal chrome — smaller title, one-row device+X tools,
+   tighter stage/foot spacing, nowrap Prev/Next — so the leftover
+   height goes to the preview itself. Tap targets stay >=48px.
+   No copy, pricing, OTP/POS/WhatsApp change. */
+
+@media (max-width: 360px), (max-height: 500px) {
+  .sv-home .sv-tmodal.sv-tmodal {
+    padding: 12px;
+  }
+  .sv-home .sv-tmodal.sv-tmodal .sv-tmodal-head {
+    gap: 8px;
+  }
+  .sv-home .sv-tmodal.sv-tmodal .sv-tmodal-head h3 {
+    font-size: 22px;
+    line-height: 1.15;
+  }
+  .sv-home .sv-tmodal.sv-tmodal .sv-tmodal-head p {
+    font-size: 13px;
+    margin-top: 2px;
+  }
+  .sv-home .sv-tmodal.sv-tmodal .sv-tmodal-sample {
+    font-size: 12.5px;
+  }
+  /* Device pill + close stay on one row instead of X wrapping below. */
+  .sv-home .sv-tmodal.sv-tmodal .sv-tmodal-tools {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .sv-home .sv-tmodal.sv-tmodal .sv-tdevice button {
+    padding: 0 11px;
+  }
+  .sv-home .sv-tmodal.sv-tmodal .sv-tmodal-stage {
+    margin-top: 10px;
+    padding: 6px;
+  }
+  .sv-home .sv-tmodal.sv-tmodal .sv-tmodal-stage.mobile .sv-tmodal-frame {
+    border-width: 6px;
+  }
+  .sv-home .sv-tmodal.sv-tmodal .sv-tmodal-foot {
+    margin-top: 10px;
+    gap: 8px;
+  }
+  .sv-home .sv-tmodal.sv-tmodal .sv-tmodal-foot .sv-btn {
+    white-space: nowrap;
+    padding-inline: 10px;
+  }
+}

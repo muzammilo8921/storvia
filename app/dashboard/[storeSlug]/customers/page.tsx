@@ -9,6 +9,7 @@ import { parseSegmentDef, evaluateSegment, segmentStats } from '@/lib/customer-s
 import type { CustomerRow } from '@/lib/customers-list';
 
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Customers'}; // dec30-next99 own tab title (was layout default)
 
 export default async function Page({ params }: { params: Promise<{ storeSlug: string }> }) {
   const { storeSlug } = await params;
@@ -36,7 +37,7 @@ export default async function Page({ params }: { params: Promise<{ storeSlug: st
       <h1>Customers</h1>
       <CustomersList slug={storeSlug} rows={rows} currency={currency} segments={segments}
         canExport={['owner', 'admin'].includes(ctx.role)} />
-      {hasApp(ctx.store as any, 'loyalty') && <LoyaltyPanel slug={storeSlug} currency={currency} />}
+      {hasApp(ctx.store as any, 'loyalty') && <LoyaltyPanel slug={storeSlug} currency={currency} canManage={['owner', 'admin'].includes(ctx.role)} />}
     </div>
   );
 }

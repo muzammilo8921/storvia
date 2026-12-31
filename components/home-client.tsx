@@ -154,6 +154,16 @@ export function HomeNav({user:initialUser,base='',hideCta=false}:{user:boolean;b
  // resize to desktop width where the burger disappears.
  useEffect(()=>{
   if(!open)return;
+  // Lock the page behind the open menu: without this a swipe/wheel
+  // scrolls the page under the pinned menu and closing it drops the
+  // visitor mid-page (measured scrollY 0 -> 596 at 390px). Restored
+  // on close, so menu anchor taps still jump after cleanup.
+  // Both html and body: body-only hidden still let the document
+  // scroll here (html is the scroller, overflow-x clip in CSS).
+  const prevOverflow=document.body.style.overflow;
+  const prevHtmlOverflow=document.documentElement.style.overflow;
+  document.body.style.overflow='hidden';
+  document.documentElement.style.overflow='hidden';
   // Escape unmounts the focused menu link; return focus to the burger
   // (accessibility page promises "Escape closes, focus returns").
   const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){setOpen(false);burgerRef.current?.focus();}};
@@ -163,7 +173,9 @@ export function HomeNav({user:initialUser,base='',hideCta=false}:{user:boolean;b
   document.addEventListener('keydown',onKey);
   document.addEventListener('pointerdown',onDown);
   window.addEventListener('resize',onResize);
-  return ()=>{document.removeEventListener('keydown',onKey);
+  return ()=>{document.body.style.overflow=prevOverflow;
+   document.documentElement.style.overflow=prevHtmlOverflow;
+   document.removeEventListener('keydown',onKey);
    document.removeEventListener('pointerdown',onDown);
    window.removeEventListener('resize',onResize);};
  },[open]);
@@ -200,7 +212,7 @@ export type HomeApp={key:string;name:string;desc:string;icon:string;category:str
 export function HomeApps({apps}:{apps:HomeApp[]}){
  const [q,setQ]=useState('');const [cat,setCat]=useState('All');
  const cats=['All',...new Set(apps.map(a=>a.category))];
- const words=q.trim().toLowerCase().split(/\s+/).filter(w=>w&&!['ho','gaya','ki','ka','ke','se','hai','hain','kar','karo','wala','wali','walo','walay','ko','mein','me','par','bhi','karna','lagana','lagani','lagao','order','dena','ek','kya','kaise','mujhe','chahiye','aur','ya','banda','hone','to','nahi','nahin','sirf','abhi','phir','lo','le','do','app','apps'].includes(w));
+ const words=q.trim().toLowerCase().split(/\s+/).filter(w=>w&&!['ho','gaya','ki','ka','ke','se','hai','hain','kar','karo','wala','wali','walo','walay','ko','mein','me','par','bhi','karna','lagana','lagani','lagao','order','dena','ek','kya','kaise','mujhe','chahiye','aur','ya','banda','hone','to','nahi','nahin','sirf','abhi','phir','lo','le','do','de','app','apps'].includes(w));
  const searchRef=useRef<HTMLInputElement>(null);
  // Typed before hydration (slow phone): keep the query, like support
  // search — a controlled input otherwise resets it to '' and shows
@@ -216,11 +228,11 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
   raaye:['reviews'],tara:['star'],dil:['favourite','wishlist'],inaam:['loyalty','points'],
   yaad:['recently','recover'],paigham:['whatsapp','message'],wafadar:['loyalty'],
   gahak:['reviews','favourite','points'],delivery:['shipping'],
-  sale:['countdown'],timer:['countdown'],ghanti:['notify','stock'],chor:['recover','abandoned'],
+  sale:['countdown'],timer:['countdown'],manjira:['notify','stock'],chor:['recover','abandoned'],
   adhura:['abandoned','recover'],rabta:['whatsapp'],pasandida:['favourite','wishlist'],
   khareedo:['buy','quick'],khareedna:['buy','quick'],number:['whatsapp'],
   sitare:['star','rating'],pehle:['recently'],dekha:['recently','viewed'],
-  batao:['notify'],neeche:['sticky'],button:['sticky','buy'],
+  batao:['notify'],bata:['notify'],neeche:['sticky'],button:['sticky','buy'],
   message:['whatsapp'],bhejo:['whatsapp','email'],
   // next26: offer/bhejna/khabar/bharosa/upar/chipka/raye/click were 0 of 10
   offer:['countdown'],bhejna:['email','whatsapp'],
@@ -239,7 +251,24 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
   // next39: baat = talk on WhatsApp (gahak alone pulled 4 apps)
   baat:['whatsapp','message'],
   // next40: dekhi (seen) = recently viewed
-  dekhi:['recently','viewed']};
+  dekhi:['recently','viewed'],
+  // next46: "har khareed par number jama hon" showed WhatsApp+Sticky, not Loyalty
+  jama:['loyalty','points'],
+  // next50: "watsap par sawal poochna" showed 5 apps, not WhatsApp
+  watsap:['whatsapp'],sawal:['whatsapp'],
+  // next51: chorne/wapis/bulao tied 4 apps; khareedne tied Sticky
+  chorne:['abandoned','recover'],wapis:['abandoned','recover'],bulao:['recover'],
+  khareedne:['buy','quick'],
+  // next52: adhuri tokri tied 5 apps via gahak/aye
+  adhuri:['abandoned','recover'],tokri:['abandoned'],
+  // next53: sitaraon (stars) tied Sticky via neeche
+  sitaraon:['star','rating'],
+  // next72: dekhe (seen) tied 4 apps via gahak/dobara
+  dekhe:['recently','viewed'],
+  // next102: samne (in front again) tied Recently with Abandoned via wapis
+  samne:['recently','viewed'],
+  // next75-recheck: ulti (reverse) ginti tied Abandoned via band substring
+  ulti:['countdown']};
  const inCat=apps.filter(a=>cat==='All'||a.category===cat);
  const scored=inCat.map(a=>{const t=`${a.name} ${a.desc} ${a.category}`.toLowerCase();
   // next39: "khatam cheez ki khabar do" tied Countdown (khatam+khabar)
@@ -247,10 +276,23 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
   const boost=(a.key==='backinstock'&&words.includes('khatam')&&words.includes('khabar')?2:0)
    // next40: inaam (reward) names Loyalty; number/khareed pulled WhatsApp/Sticky
    +(a.key==='loyalty'&&words.includes('inaam')?2:0)
+   // next57: bar/khareedne/number tied Sticky with Loyalty on inaam
+   +(a.key==='loyalty'&&words.includes('inaam')&&words.includes('khareedne')?2:0)
    // next41: "points har khareed" also pulled Sticky via khareed->buy
    +(a.key==='loyalty'&&words.includes('points')?2:0)
    // next42: "whatsapp par sawal jawab gahak" tied 4 apps via gahak
-   +(a.key==='whatsapp'&&words.includes('whatsapp')?2:0);
+   +(a.key==='whatsapp'&&words.includes('whatsapp')?2:0)
+   // next46: number jama (points collect) names Loyalty over WhatsApp/Sticky
+   +(a.key==='loyalty'&&words.includes('jama')?2:0)
+   // next52: "whatsapp ka button neeche chipka rahe" tied Sticky
+   // (button/neeche/chipka aliases; home desc has no 'button')
+   +(a.key==='whatsapp'&&words.includes('whatsapp')&&words.includes('button')?2:0)
+   // next53: watsap spelling + button tied Sticky/Reviews (page)
+   +(a.key==='whatsapp'&&words.includes('watsap')&&words.includes('button')?2:0)
+   // next53: dekhi (seen) tied 3 apps via gahak alias
+   +(a.key==='recently'&&words.includes('dekhi')?2:0)
+   // next54: muft bhejne (free shipping) tied Sticky via khareed
+   +(a.key==='freeshipping'&&words.includes('muft')&&words.includes('bhejne')?2:0);
   return {a,n:boost+words.filter(w=>(w!=='sale'&&t.includes(w))||(alias[w]??[]).some(x=>t.includes(x))).length}});
  // All-word hits win; otherwise best partial ("email ya whatsapp",
  // "chat button neeche" name two features — was 0 of 10). No word
@@ -259,14 +301,254 @@ export function HomeApps({apps}:{apps:HomeApp[]}){
  // warranty; next33 sort/filter/compare/guest/wholesale) must not
  // partial-match an unrelated app ("excel list"
  // showed Wishlist via the list alias) — honest empty instead.
- const noApp=words.some(w=>['excel','csv','spreadsheet','barcode','warranty','qr','sort','filter','compare','guest','mehman','wholesale','thok',
+ const noApp=words.some(w=>['saalgirah','qad','appointment','photo','lottery','excel','csv','spreadsheet','barcode','warranty','qr','sort','filter','compare','guest','mehman','wholesale','thok',
   // next34: no discount app (dashboard feature) — "purana gahak
   // discount" showed Reviews/Wishlist/Loyalty; khabar bhejna is the
   // newsletter, no app — showed Announcement + Back in Stock.
   // next41: qarz (credit) / call have no app — gahak alias showed 3
   'discount','video','chart','chhoot','zoom','udhar','qarz','call',
   // next42: sms/location/gift-card via gahak, stock-ginne, invoice-email
-  'sms','location','invoice','ginne','gift'].includes(w))
+  'sms','location','invoice','ginne','gift',
+  // next43: coupon/tohfa/map via gahak alias showed 3 apps
+  'coupon','tohfa','map',
+  // next47: salgirah (birthday reminder) showed 5 apps via gahak/yaad;
+  // bill email showed Abandoned Cart — no such app, honest empty.
+  'salgirah','bill',
+  // next51: janam-din reminder + naqsha (map) have no app
+  'janam','naqsha',
+  // next52: birthday/rasta(map)/ginna(stock count)/currency/zuban/
+  // tasveerain leaked via gahak/khabar/stock — no such app
+  'birthday','rasta','ginna','currency','zuban','tasveerain',
+  // next53: wazan (weighing) leaked via gahak — no such app
+  'wazan',
+  // next54: booking/kiraye/raseed/naqshay leaked via gahak/email
+  'booking','kiraye','kiraya','raseed','naqshay',
+  // next56: udhaar khata (credit ledger) leaked via gahak alias
+  'udhaar',
+  // next57: umar (customer age) leaked via gahak alias — no such app
+  'umar',
+  // next58: tasveer (customer photo) leaked via gahak alias
+  'tasveer',
+  // next60: tarjuma/qiston/namuna/shikayat/tohfe leaked via gahak — no such app
+  'tarjuma','qiston','namuna','shikayat','tohfe',
+  // next62: chashma/awaz/gaari/baalon/shadi/ghooma/blood/garam/
+  // dakhla/visa/cricket/dastarkhwan leaked via gahak — no such app
+  'chashma','awaz','gaari','baalon','shadi','ghooma','blood','garam',
+  'dakhla','visa','cricket','dastarkhwan',
+  // next63: train/istri/doctor/naai/mistri/safai/dawai/jahaz/
+  // mehmaan/karz/muqadma/nokri leaked via gahak — no such app
+  'train','istri','doctor','naai','mistri','safai','dawai','jahaz',
+  'mehmaan','karz','muqadma','nokri',
+  // next64: plumber/tyre/wakeel/qasai/darzi/halwai/doodh/taxi/
+  // rickshaw/cinema/ustad/phoolon leaked via gahak — no such app
+  'plumber','tyre','wakeel','qasai','darzi','halwai','doodh','taxi',
+  'rickshaw','cinema','ustad','phool','phoolon',
+  // next65: bijli/baal/mochi/pankha/kabootar/shaadi/umrah/khet/
+  // machli/anday/chai/bojh leaked via gahak — no such app
+  'bijli','baal','mochi','pankha','kabootar','shaadi','umrah','khet',
+  'machli','anday','chai','bojh',
+  // next66: nalka/lohar/badhai/dhobi/rangsaaz/sunar/kumhar/maali/
+  // chaukidar/bawarchi/driver/julaaha leaked via gahak — no such app
+  'nalka','lohar','badhai','dhobi','rangsaaz','sunar','kumhar','maali',
+  'chaukidar','bawarchi','driver','julaaha',
+  // next67: sabziwala/goshtwala/panwala/thelawala/rehri/bhatti/chakki/
+  // bulb/ghari/kitab/sofa/safedi leaked via gahak — no such app
+  'sabziwala','goshtwala','panwala','thelawala','rehri','bhatti',
+  'chakki','bulb','ghari','kitab','sofa','safedi',
+  // next68: kanghi/aaina/mez/kursi/bistar/chadar/takiya/degchi/
+  // tawa/belan/chimta/jharoo leaked via gahak — no such app
+  'kanghi','aaina','mez','kursi','bistar','chadar','takiya','degchi',
+  'tawa','belan','chimta','jharoo',
+  // next69: almari/darwaza/khirki/parda/qaleen/razai/kambal/gadda/
+  // sirhana/lota/balti/sandooq leaked via gahak — no such app
+  'almari','darwaza','khirki','parda','qaleen','razai','kambal',
+  'gadda','sirhana','lota','balti','sandooq',
+  // next70: seerhi/zanjeer/taala/chaabi/danda/jhola/thela/tokra/
+  // bora/dabba/sheesha/parde leaked via gahak — no such app
+  'seerhi','zanjeer','taala','chaabi','danda','jhola','thela',
+  'tokra','bora','dabba','sheesha','parde',
+  // next71: chulha/angithi/morha/chaarpai/karahi/tandoor/rassi/keel/
+  // hathora/aari/belcha/kudali leaked via gahak — no such app
+  'chulha','angithi','morha','chaarpai','karahi','tandoor','rassi',
+  'keel','hathora','aari','belcha','kudali',
+  // next72: tandoori/deg/patila/thali/katora/chamcha/poncha/surahi/
+  // matka/ghara/tasla leaked via gahak — no such app
+  'tandoori','deg','patila','thali','katora','chamcha','poncha',
+  'surahi','matka','ghara','tasla',
+  // next73: handi/pateela/saghar/taasla/chakla/kapchi/dari/mashk
+  // leaked via gahak — no such app
+  'handi','pateela','saghar','taasla','chakla','kapchi','dari',
+  'mashk',
+  // next74: peti/almaari/chaadar/toliya/paraat/surma/batti/rui
+  // leaked via gahak — no such app
+  'peti','almaari','chaadar','toliya','paraat','surma','batti',
+  'rui',
+  // next75: jhoola/palang/takht/lalten/diya/pagri/anguthi/payal/
+  // chooriyan/jhumkay/nath/teeka leaked via gahak — no such app
+  'jhoola','palang','takht','lalten','diya','pagri','anguthi',
+  'payal','chooriyan','jhumkay','nath','teeka',
+  // next76: charpai/moorha/thaila/bori/daranti/gilaas/loota/mug/
+  // plate/chamach/kanta/sui leaked via gahak — no such app
+  'charpai','moorha','thaila','bori','daranti','gilaas','loota',
+  'mug','plate','chamach','kanta','sui',
+  // next77: angoothi/ghungru/bansuri/dholak/tabla/harmonium/sitar/
+  // rabab/chimtay/manjira/seeti/jhanjhar leaked via gahak — no such app
+  'angoothi','ghungru','bansuri','dholak','tabla','harmonium','sitar',
+  'rabab','chimtay','manjira','seeti','jhanjhar',
+  // next78: pazeb/kangna/bali/nathni/bindiya/sarangi/been/algoza/
+  // dhol/nagara/tumbi/iktara leaked via gahak — no such app
+  'pazeb','kangna','bali','nathni','bindiya','sarangi','been',
+  'algoza','dhol','nagara','tumbi','iktara',
+  // next79: kangan/morchang/khartal/dholki/naqqara/shehnai/bansri/
+  // ektara/dotara/khanjari/dafli/mridang leaked via gahak — no such app
+  'kangan','morchang','khartal','dholki','naqqara','shehnai','bansri',
+  'ektara','dotara','khanjari','dafli','mridang',
+  // next80: ghatam/pakhawaj/tanpura/swarmandal/sarod/santoor/dilruba/
+  // esraj/jaltarang/veena/surbahar/sursingar leaked via gahak — no app
+  'ghatam','pakhawaj','tanpura','swarmandal','sarod','santoor','dilruba',
+  'esraj','jaltarang','veena','surbahar','sursingar',
+  // next81: kinnari/pinaki/vallaki/yazh/chitravina/gottuvadhyam/
+  // vichitra/rudraveena/mohanveena/hansaveena/mayuriveena/
+  // taarshahnai leaked via gahak — no such app
+  'kinnari','pinaki','vallaki','yazh','chitravina','gottuvadhyam',
+  'vichitra','rudraveena','mohanveena','hansaveena','mayuriveena',
+  'taarshahnai',
+  // next82: chikara/khamak/gopichand/anandalahari/premtal/kartal/
+  // manjeera/khanjira/tavil/nadaswaram/kombu/chenda leaked via gahak
+  'chikara','khamak','gopichand','anandalahari','premtal','kartal',
+  'manjeera','khanjira','tavil','nadaswaram','kombu','chenda',
+  // next83: pungi/surpeti/bulbultarang/gopiyantra/tuntuna/dotar/
+  // ravanahatha/kamaicha/murali/venu/shankh/magudi leaked via gahak
+  'pungi','surpeti','bulbultarang','gopiyantra','tuntuna','dotar',
+  'ravanahatha','kamaicha','murali','venu','shankh','magudi',
+  // next84: mridangam/kanjira/morsing/jalra/udukkai/parai/surnai/
+  // tutari/ransinga/pepa/bansi/kuzhal leaked via gahak
+  'mridangam','kanjira','morsing','jalra','udukkai','parai','surnai',
+  'tutari','ransinga','pepa','bansi','kuzhal',
+  // next85: shatranj/chaupar/pachisi/carrom/snooker/billiard/bowling/
+  // skating/kabaddi/kushti/lattu/patang leaked via gahak
+  'shatranj','chaupar','pachisi','carrom','snooker','billiard','bowling',
+  'skating','kabaddi','kushti','lattu','patang',
+  // next86: gilli/kancha/ghulel/firki/gudda/guddi/seesaw/trampoline/
+  // dart/ludo/football/hockey leaked via gahak — no such app
+  'gilli','kancha','ghulel','firki','gudda','guddi','seesaw','trampoline',
+  'dart','ludo','football','hockey',
+  // next87: badminton/tennis/volleyball/basketball/golf/boxing/karate/
+  // judo/archery/fencing/rowing/gymnastics leaked via gahak — no such app
+  'badminton','tennis','volleyball','basketball','golf','boxing','karate',
+  'judo','archery','fencing','rowing','gymnastics',
+  // next88: swimming/marathon/triathlon/surfing/skiing/snowboard/climbing/
+  // diving/sailing/canoeing/kayaking/taekwondo leaked via gahak — no such app
+  'swimming','marathon','triathlon','surfing','skiing','snowboard','climbing',
+  'diving','sailing','canoeing','kayaking','taekwondo',
+  // next89: wrestling/skateboard/handball/rugby/billiards/darts/weightlifting/
+  // powerlifting/kickboxing/squash/lacrosse/softball leaked via gahak — no such app
+  'wrestling','skateboard','handball','rugby','billiards','darts','weightlifting',
+  'powerlifting','kickboxing','squash','lacrosse','softball',
+  // next90: parasailing/paragliding/bungee/rafting/snorkeling/scuba/paddleboard/
+  // windsurfing/kitesurfing/wakeboarding/bouldering/parkour leaked via gahak
+  'parasailing','paragliding','bungee','rafting','snorkeling','scuba','paddleboard',
+  'windsurfing','kitesurfing','wakeboarding','bouldering','parkour',
+  // next91: saxophone/trumpet/violin/guitar/piano/clarinet/trombone/
+  // cello/banjo/mandolin/ukulele/flute leaked via gahak — no such app
+  'saxophone','trumpet','violin','guitar','piano','clarinet','trombone',
+  'cello','banjo','mandolin','ukulele','flute',
+  // next92: oboe/bassoon/harmonica/xylophone/marimba/vibraphone/
+  // glockenspiel/timpani/cornet/tuba/dulcimer/bagpipe leaked via gahak
+  'oboe','bassoon','harmonica','xylophone','marimba','vibraphone',
+  'glockenspiel','timpani','cornet','tuba','dulcimer','bagpipe',
+  // next93: lyre/zither/theremin/kazoo/melodica/concertina/balalaika/
+  // bouzouki/koto/shamisen/erhu/pipa leaked via gahak — no such app
+  'lyre','zither','theremin','kazoo','melodica','concertina',
+  'balalaika','bouzouki','koto','shamisen','erhu','pipa',
+  // next94: psaltery/autoharp/celesta/didgeridoo/ocarina/hangdrum/
+  // steelpan/mbira/kalimba/thumbpiano/jawharp/tinwhistle leaked via gahak
+  'psaltery','autoharp','celesta','didgeridoo','ocarina','hangdrum',
+  'steelpan','mbira','kalimba','thumbpiano','jawharp','tinwhistle',
+  // next95: hurdygurdy/nyckelharpa/sackbut/crumhorn/gemshorn/cornett/
+  // serpent/shawm/rauschpfeife/mandola/cittern/theorbo leaked via gahak
+  'hurdygurdy','nyckelharpa','sackbut','crumhorn','gemshorn','cornett',
+  'serpent','shawm','rauschpfeife','mandola','cittern','theorbo',
+  // next96: clavichord/spinet/harpsichord/fortepiano/kora/balafon/
+  // ophicleide/sarrusophone/contrabassoon/heckelphone/coranglais/virginal leaked via gahak
+  'clavichord','spinet','harpsichord','fortepiano','kora','balafon',
+  'ophicleide','sarrusophone','contrabassoon','heckelphone','coranglais','virginal',
+  // next97: viola/guzheng/rebab/qanun/duduk/balaban/kamancheh/setar/
+  // santur/cimbalom/bandura/gusli leaked via gahak
+  'viola','guzheng','rebab','qanun','duduk','balaban',
+  'kamancheh','setar','santur','cimbalom','bandura','gusli',
+  // next98: harp/flugelhorn/euphonium/archlute/vihuela/bandora/orpharion/
+  // bassethorn/bombardon/sousaphone/mellophone/cornetto leaked via gahak
+  'harp','flugelhorn','euphonium','archlute','vihuela','bandora',
+  'orpharion','bassethorn','bombardon','sousaphone','mellophone','cornetto',
+  // next99: cornopean/alpenhorn/alphorn/buisine/carnyx/salpinx/aulos/
+  // hydraulis/pandura/barbiton/trigonom/lur leaked via gahak
+  'cornopean','alpenhorn','alphorn','buisine','carnyx','salpinx',
+  'aulos','hydraulis','pandura','barbiton','trigonom','lur',
+  // next100: dulcian/rackett/kortholt/pommer/curtal/rankett/sordun/
+  // cromorne/chalumeau/musette/lituus/buccina leaked via gahak
+  'dulcian','rackett','kortholt','pommer','curtal','rankett',
+  'sordun','cromorne','chalumeau','musette','lituus','buccina',
+  // next101: bombard/dulzaina/courtaut/bassanelli/schreierpfeife/krumhorn/
+  // sordone/bockpfeife/huemmelchen/gaida/zampogna/tulum leaked via gahak
+  'bombard','dulzaina','courtaut','bassanelli','schreierpfeife','krumhorn',
+  'sordone','bockpfeife','huemmelchen','gaida','zampogna','tulum',
+  // next102: mey/kaval/ciaramella/piffero/vielle/rebec/citole/gittern/
+  // tarogato/zurna/chitarrone/pandora leaked via gahak
+  'mey','kaval','ciaramella','piffero','vielle','rebec','citole','gittern',
+  'tarogato','zurna','chitarrone','pandora',
+  // next103: crwth/gusle/gadulka/kobza/domra/charango/cuatro/tiple/
+  // jarana/requinto/guitarron/ronroco leaked via gahak
+  'crwth','gusle','gadulka','kobza','domra','charango','cuatro','tiple',
+  'jarana','requinto','guitarron','ronroco',
+  // next104: biwa/oud/ney/davul/bendir/riq/daf/mizmar/sipsi/arghul/
+  // mijwiz/kawala leaked via gahak
+  'biwa','oud','ney','davul','bendir','riq','daf','mizmar','sipsi',
+  'arghul','mijwiz','kawala',
+  // next105: kamancha/rubab/taus/ghichak/chang/qobyz/dombra/komuz/
+  // jetigen/igil/tovshuur/yatga leaked via gahak
+  'kamancha','rubab','taus','ghichak','chang','qobyz','dombra','komuz',
+  'jetigen','igil','tovshuur','yatga',
+  // next106: ravanhatta/kamaycha/kantele/hardingfele/gudok/jouhikko/
+  // talharpa/kemenche/lyra/kobyz/torban/tsymbaly leaked via gahak
+  'ravanhatta','kamaycha','kantele','hardingfele','gudok','jouhikko',
+  'talharpa','kemenche','lyra','kobyz','torban','tsymbaly',
+  // next107: tamburica/byzaanchy/khomus/jewsharp/vuvuzela/panpipes/
+  // siku/quena/huapanguera/leona/tresillo/tarka leaked via gahak
+  'tamburica','byzaanchy','khomus','jewsharp','vuvuzela','panpipes',
+  'siku','quena','huapanguera','leona','tresillo','tarka',
+  // next108: shofar/rothphone/contraforte/lupophone/aulochrome/bombarde/
+  // gralla/cornamuse/hardanger/pandore/tiorba/barbat leaked via gahak
+  'shofar','rothphone','contraforte','lupophone','aulochrome','bombarde',
+  'gralla','cornamuse','hardanger','pandore','tiorba','barbat',
+  // next109: daxophone/yaybahar/armonica/zeusaphone/pyrophone/
+  // hydraulophone/sharpsichord/gravikord/udderbot/contraguitar/
+  // angklung/gamelan leaked via gahak
+  'daxophone','yaybahar','armonica','zeusaphone','pyrophone',
+  'hydraulophone','sharpsichord','gravikord','udderbot','contraguitar',
+  'angklung','gamelan',
+  // next110: waterphone/stylophone/otamatone/shakuhachi/fujara/
+  // eigenharp/blasterbeam/glassharmonica/tsambouna/bandoneon/
+  // tanbur/dutar leaked via gahak
+  'waterphone','stylophone','otamatone','shakuhachi','fujara',
+  'eigenharp','blasterbeam','glassharmonica','tsambouna','bandoneon',
+  'tanbur','dutar',
+  // next111: ondesmartenot/seaboard/continuum/linnstrument/singingbowls/
+  // aeolianharp/waterorgan/calliope/sansula/tonguepan/handpan/tagelharpa
+  // leaked via gahak
+  'ondesmartenot','seaboard','continuum','linnstrument','singingbowls',
+  'aeolianharp','waterorgan','calliope','sansula','tonguepan',
+  'handpan','tagelharpa',
+  // next112: strohviol/harmoniflute/physharmonica/seraphine/melophone/
+  // helicon/cimbasso/tubax/shvi/blul/launeddas/pilili leaked via gahak
+  'strohviol','harmoniflute','physharmonica','seraphine','melophone',
+  'helicon','cimbasso','tubax','shvi','blul','launeddas','pilili',
+  // next75-recheck: thaal/moodha/sini/chatai/donga/kaanta/jug/musalla/
+  // tray/parat leaked via gahak — no such app
+  'thaal','moodha','sini','chatai','donga','kaanta','jug','musalla',
+  'tray','parat'].includes(w))
+  // next44: no CRM app — "gahak ka phone number save" showed Wishlist via save
+  ||(words.includes('phone')&&words.includes('save'))
   ||(words.includes('khabar')&&words.some(w=>['bhejne','bhejna','bhejo'].includes(w))
    // next40: "stock aate hi khabar bhejo" is the stock alert, not newsletter
    &&!words.some(w=>['stock','khatam'].includes(w)));

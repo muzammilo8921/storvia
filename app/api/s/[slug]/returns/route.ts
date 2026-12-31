@@ -5,9 +5,11 @@ import { prisma } from '@/lib/prisma';
 import { sharedRateLimited } from '@/lib/auth-guard';
 import { trustedClientIp } from '@/lib/auth-edge';
 import { getStore } from '@/lib/store';
-import { orderNumberCandidates } from '@/lib/order-tracking';
+import { orderNumberCandidates, pickOrderCandidate } from '@/lib/order-tracking';
 import { createReturnCase, ReturnError } from '@/lib/returns-server';
 import {jsonRoute} from '@/lib/api-error';
+import {canonicalEmailIdentity} from '@/lib/email-identity';
+import {foldPhoneDigits} from '@/lib/phone-identity';
 export const dynamic = 'force-dynamic';
 // Customer self-serve returns (jan: track page, order + email/phone verify).
 // Same error whether number or contact is wrong — no enumeration.
@@ -18,7 +20,10 @@ const Line = z.object({ orderItemId: z.string().min(1), qty: z.number().int().mi
 const Body = z.object({
   number: z.string().min(3).max(64),
   email: z.string().email().max(254).optional(),
-  phone: z.string().min(7).max(30).optional(),
+  // dec31-next143: order wala phone 40 tak save hota hai (next142) —
+  // yahan 30 par wahi number return request ko generic error mein
+  // phansa deta tha. Had checkout wali hi rakhein.
+  phone: z.string().min(7).max(40).optional(),
   kind: z.enum(['return', 'exchange', 'refund_only', 'cancel_request']).default('return'),
   outcome: z.enum(['refund', 'store_credit', 'exchange']).default('refund'),
   reasonCode: z.string().max(40).optional().default('other'),
@@ -30,7 +35,7 @@ const Body = z.object({
 async function verifiedOrder(req: Request, slug: string, number: string, email?: string, phone?: string) {
   const store = await getStore(slug).catch(() => null);
   if (!store) return { error: NextResponse.json({ error: 'Store not found' }, { status: 404 }) };
-  const digits = (s: string) => s.replace(/\D/g, '').slice(-10);
+  const digits = (s: string) => foldPhoneDigits(s).replace(/\D/g, '').slice(-10);
   // Durable shared limits (the old in-memory per-instance bucket reset
   // per server and phone-format rotation — 03xx/+923xx/923xx — minted
   // fresh buckets). Identity is normalized; identity+IP is strict, the
@@ -40,7 +45,7 @@ async function verifiedOrder(req: Request, slug: string, number: string, email?:
   // the order match is email OR phone — rotating a@gmail.com. / .. /
   // ... minted fresh rate buckets while guessing the phone leg.
   const normEmail = (e: string) => e.toLowerCase().trim().replace(/\.+$/, '');
-  const identity = email ? normEmail(email) : 'phone:' + digits(phone || '');
+  const identity = email ? canonicalEmailIdentity(email) : 'phone:' + digits(phone || ''); // dec29-next57: alias rotations share the bucket
   if (await sharedRateLimited(req, 'returns:' + slug, identity + '|' + trustedClientIp(req.headers), 10, 15 * 60_000)
     || await sharedRateLimited(null, 'returns-id:' + slug, identity, 50, 15 * 60_000))
     return { error: NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429, headers: { 'Retry-After': '900' } }) };
@@ -53,9 +58,11 @@ async function verifiedOrder(req: Request, slug: string, number: string, email?:
     include: { items: true, returnCases: { include: { lines: true, refunds: true }, orderBy: { createdAt: 'desc' } } },
     take: 10,
   });
-  const order: any = candidates.find(o =>
-    (email && normEmail(String(o.email || '')) === normEmail(email))
-    || (phone && digits(o.phone || '') && digits(o.phone) === digits(phone)));
+  // dec30-next81: exact typed spelling wins; an email proof for one
+  // candidate plus a phone proof for another is ambiguity, not proof.
+  const order: any = pickOrderCandidate(candidates, number, (o: any) =>
+    !!(email && normEmail(String(o.email || '')) === normEmail(email))
+    || !!(phone && digits(o.phone || '') && digits(o.phone) === digits(phone)));
   const ok = !!order;
   if (!ok) return { error: NextResponse.json(
     { error: 'Order not found. Check the order number and the email/phone you used at checkout.' }, { status: 404 }) };

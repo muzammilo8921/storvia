@@ -80,7 +80,11 @@
 .device{margin:0 auto;transition:max-width .5s cubic-bezier(.22,1,.36,1)}
 .deviceDesktop{max-width:1180px}
 .deviceMobile{max-width:390px}
-.frame{border-radius:22px;overflow:hidden;background:#fff;border:1px solid rgba(255,255,255,.95);
+/* overflow:clip (not hidden): hidden makes the frame a scroll
+   container, so a sticky preview header (next132) could never
+   stick within the canvas; clip keeps the rounded-corner crop
+   without creating one. Hidden stays as the old-browser fallback. */
+.frame{border-radius:22px;overflow:hidden;overflow:clip;background:#fff;border:1px solid rgba(255,255,255,.95);
  box-shadow:0 30px 70px rgba(28,42,18,.2),0 4px 18px rgba(28,42,18,.1);transition:border-radius .4s}
 .deviceMobile .frame{border-radius:34px;border:6px solid #1c2a12}
 .previewBar{display:flex;align-items:center;gap:8px;max-width:1180px;margin:0 auto 12px;font-size:12.5px;color:#5b6b4a;font-weight:600}
@@ -319,8 +323,10 @@ textarea.input{resize:vertical;line-height:1.55}
  .rowActions{order:3;width:100%;justify-content:flex-end}
  .inspector::before{content:'';display:block;width:44px;height:5px;border-radius:999px;
   background:rgba(101,163,13,.4);margin:0 auto 10px}
- .inspector .inspHead{position:sticky;top:-14px;z-index:2;padding:10px 0 6px;
-  background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(255,255,255,.88))}
+ /* next108: translucent sticky head let scrolled field labels ghost
+    through the subtitle (unreadable overlap). Opaque + full-bleed. */
+ .inspector .inspHead{position:sticky;top:-14px;z-index:2;
+  margin:0 -16px;padding:10px 16px 6px;background:#fff}
  .renameInput{border-color:rgba(163,230,53,.6);background:rgba(255,255,255,.9)}
 }
 
@@ -398,10 +404,12 @@ textarea.input{resize:vertical;line-height:1.55}
 /* jan held2: mobile password joins Save/Make Live on ONE bottom bar row
    (was a full-width field floating a row above them over the preview). */
 @media(max-width:760px){
- .pwInput{left:10px;right:auto;width:calc(100vw - 252px);min-width:86px;
+ /* Landscape notch: keep the bar clear of safe-area left/right. */
+ .pwInput{left:max(10px,env(safe-area-inset-left,0px));right:auto;
+  width:calc(100vw - 252px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));min-width:86px;
   bottom:calc(10px + env(safe-area-inset-bottom));height:48px}
- .saveBtn{right:120px;width:108px;height:48px;padding:0 6px;white-space:nowrap}
- .publishBtn{right:10px;width:102px;height:48px;padding:0 6px;white-space:nowrap}
+ .saveBtn{right:calc(120px + env(safe-area-inset-right,0px));width:108px;height:48px;padding:0 6px;white-space:nowrap}
+ .publishBtn{right:max(10px,env(safe-area-inset-right,0px));width:102px;height:48px;padding:0 6px;white-space:nowrap}
  .canvas{padding-bottom:86px}
  .toastBar{bottom:calc(66px + env(safe-area-inset-bottom))}
 }
@@ -480,4 +488,355 @@ textarea.input{resize:vertical;line-height:1.55}
  .row.rowSel .rowActions{position:static;transform:none;order:3;width:100%;
   justify-content:flex-end;visibility:visible;opacity:1;pointer-events:auto;
   background:transparent;border:0;box-shadow:none;padding:0}
+}
+
+/* next89: printing from the editor trapped the preview behind the
+   fixed topbar/rail/inspector chrome. Print the canvas only. */
+@media print{
+ .root{position:static}
+ .topbar,.rail,.inspector,.toastBar,.railScrim{display:none!important}
+}
+
+/* next133 jan: opening the inspector collapsed the preview canvas.
+   .inspector width:min(332px,100%) inside the auto grid column made
+   the column size to the inspector content's max-content (a long
+   section heading = ~1084px at 1440), squeezing the 1fr canvas to
+   48px: device/previewBar width 0, blank gradient beside the panel.
+   Fixed width on wide screens pins the auto column to 332px; the
+   <=1180px overlay and <=760px bottom-sheet widths are untouched. */
+@media(min-width:1181px){.inspector{width:332px}}
+.inspHead h2{overflow-wrap:anywhere}
+/* Colour hex field overflowed its grid2 column ("Theme default"
+   clipped to "Them"): let it shrink inside the row. */
+.colorRow .input{flex:1;min-width:0}
+
+/* next134 jan: hovering (or keyboard-focusing) a rail row erased the
+   section's name at the exact moment of acting on it. The 5x44px
+   action pill (226px) overlays the 276px row and
+   .row:hover .rowMain{padding-right:232px} collapsed the title to
+   0px (probe: 202 -> 0 on hover/focus of Delete) — two similarly
+   named sections were indistinguishable while deleting/hiding one,
+   and pinned Announcement/Header/Footer rows (no actions at all)
+   lost their titles on hover too. Hover/focus now uses the layout
+   the selected row and phones already use: title keeps the full
+   row width, actions take their own line under it. */
+@media(min-width:761px){
+ .row:hover .rowMain,.row:focus-within .rowMain{padding-right:2px}
+ .row:has(>.rowActions):hover,.row:has(>.rowActions):focus-within,
+ .row.rowDragging{flex-wrap:wrap}
+ .row:has(>.rowActions):hover .rowActions,
+ .row:has(>.rowActions):focus-within .rowActions,
+ .row.rowDragging .rowActions{
+  position:static;transform:none;order:3;width:100%;
+  justify-content:flex-end;visibility:visible;opacity:1;
+  pointer-events:auto;background:transparent;border:0;
+  box-shadow:none;padding:0}
+}
+
+/* next135 jan: a long store/logo name was clipped mid-word in the
+   Customize preview header — the logo text is nowrap at 836px for a
+   46-char name, so on phones / Mobile preview / inspector-open
+   desktop 120-481px of the name sat outside the preview frame with
+   no wrap and no ellipsis ("MUZAMMIL FESTIVE WE" and nothing more)
+   exactly while the seller edits Logo text in the Header panel.
+   Let the preview logo wrap inside the frame so the whole name the
+   seller typed is visible; short names stay on one line. Preview
+   only — the live header is untouched. */
+.headerPreview :global(.logo){
+ white-space:normal!important;overflow:visible!important;
+ max-width:100%!important;min-width:0;flex:0 1 auto!important;
+ display:block;overflow-wrap:anywhere;line-height:1.25}
+
+/* next142 jan: Elegant/Rose centered masthead in Customize preview.
+   Live (themes-distinct.css) puts the logo on its own centered row
+   with nav/account/cart sharing one centered row; the preview's
+   generic centered column stacked five rows (Rose 303px desktop vs
+   ~123px live). Mirror the live masthead; other centered themes keep
+   the column, exactly as live. */
+.headerMasthead{justify-content:center;gap:8px 16px}
+.headerMasthead :global(.logo){flex:1 1 100%!important;text-align:center}
+.headerMasthead>img{flex:1 1 100%;object-position:center}
+.headerMasthead nav{justify-content:center}
+.headerMasthead .headerSpacer{display:none}
+
+/* next142 jan reel micro-interaction 2 — tab pill glide. The active
+   pill on the Desktop/Mobile toggle and inspector segmented fields
+   slides to the tapped option instead of the background jumping.
+   Equal-width buttons (toggle grid / seg flex:1) make the pill width
+   exact. Reduced motion: the .root rule above kills the transition. */
+.toggle{position:relative;isolation:isolate;display:grid;grid-template-columns:1fr 1fr}
+.toggle::before{content:"";position:absolute;top:3px;bottom:3px;left:3px;
+ width:calc((100% - 8px)/2);border-radius:999px;
+ background:linear-gradient(135deg,#d9f99d,#a3e635);
+ box-shadow:0 4px 12px rgba(132,204,22,.35),inset 0 1px 0 rgba(255,255,255,.6);
+ transition:transform .32s cubic-bezier(.22,1,.36,1)}
+.toggle:has(>button:last-child.on)::before{transform:translateX(calc(100% + 2px))}
+.toggle button{position:relative;z-index:1;justify-content:center}
+.toggle button:hover{transform:none}
+.toggle button.on{background:transparent;box-shadow:none}
+.seg{position:relative;isolation:isolate}
+.seg::before{content:"";position:absolute;top:3px;bottom:3px;left:3px;
+ width:calc((100% - 6px - (var(--seg-n,2) - 1)*2px)/var(--seg-n,2));
+ border-radius:8px;opacity:var(--seg-on,1);
+ background:linear-gradient(135deg,#d9f99d,#a3e635);
+ box-shadow:0 3px 9px rgba(132,204,22,.3);
+ transform:translateX(calc(var(--seg-i,0)*(100% + 2px)));
+ transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .18s}
+.seg button{position:relative;z-index:1}
+.seg button.on{background:transparent;box-shadow:none}
+
+/* next142 jan reel micro-interaction 1 — skeleton handoff for the
+   uploads picker. Placeholder tiles use the loaded grid's exact
+   geometry (4 cols, 6px gap, 54px tiles = 52px thumb + border, 8px radius); the real grid
+   fades in over the same box, so nothing jumps. Shimmer is a slow
+   light sweep; reduced motion leaves a static tile. */
+.uploadsSkeleton{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.uploadsSkeleton span{height:54px;border-radius:8px;
+ background:linear-gradient(100deg,rgba(28,42,18,.08) 40%,rgba(255,255,255,.85) 50%,rgba(28,42,18,.08) 60%);
+ background-size:200% 100%;animation:svSkelSweep 1.4s ease-in-out infinite}
+@keyframes svSkelSweep{from{background-position:120% 0}to{background-position:-80% 0}}
+.uploadsGrid{animation:svUploadsIn .3s ease-out}
+@keyframes svUploadsIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* next143 jan: mobile preview header merged rows (next142 residual).
+   Before: 4 stacked rows in Mobile preview (logo / nav wrapped
+   desktop-style / language chips / Account+Cart, 211-299px at
+   desktop viewport) because the phone header rules are viewport
+   media queries that never fire for the 390px device frame, and on
+   a real phone the spacer forced chips and Account/Cart onto
+   separate rows. Real live mobile header is also 4 rows but with
+   52px targets (267-356px, next143 probe with real StoreHeader) —
+   the preview's job is judging the theme, so merge to 3 rows:
+   logo + Account + Cart / chips / nav pills (live mobile pill
+   style). Masthead keeps its centered logo row, then chips, then
+   nav + Account + Cart. Centered non-masthead keeps the live
+   column stack, tightened only. */
+
+.deviceMobile .headerPreview{gap:8px 12px;padding:12px 14px}
+.deviceMobile .headerPreview .headerSpacer{display:none}
+.deviceMobile .headerPreview nav{gap:4px!important}
+.deviceMobile .headerPreview nav a,.deviceMobile .headerPreview nav summary{padding:6px 10px!important;min-height:40px;display:inline-flex;align-items:center;border-radius:999px;background:rgba(127,127,127,.10)}
+.deviceMobile .headerPreview:not(.headerMasthead):not(.headerCentered)>:global(.logo),
+.deviceMobile .headerPreview:not(.headerMasthead):not(.headerCentered)>img{order:1!important}
+.deviceMobile .headerPreview:not(.headerMasthead):not(.headerCentered) .headerAccount{order:2!important;margin-inline-start:auto;white-space:nowrap}
+.deviceMobile .headerPreview:not(.headerMasthead):not(.headerCentered) .headerCart{order:3!important;white-space:nowrap}
+.deviceMobile .headerPreview:not(.headerMasthead):not(.headerCentered) .headerChips{order:4!important;flex:1 1 100%}
+.deviceMobile .headerPreview:not(.headerMasthead):not(.headerCentered) nav{order:5!important;flex:1 1 100%;width:auto}
+.deviceMobile .headerPreview.headerMasthead .headerChips{order:2!important;flex:1 1 100%;justify-content:center}
+.deviceMobile .headerPreview.headerMasthead nav{order:3!important;width:auto!important;flex:none;justify-content:center}
+.deviceMobile .headerPreview.headerMasthead .headerAccount{order:4!important;white-space:nowrap}
+.deviceMobile .headerPreview.headerMasthead .headerCart{order:5!important;white-space:nowrap}
+.deviceMobile .headerPreview.headerCentered nav{justify-content:center}
+.deviceMobile .headerPreview.headerCentered .headerChips{justify-content:center}
+@media(max-width:760px){
+.headerPreview{gap:8px 12px;padding:12px 14px}
+.headerPreview .headerSpacer{display:none}
+.headerPreview nav{gap:4px!important}
+.headerPreview nav a,.headerPreview nav summary{padding:6px 10px!important;min-height:40px;display:inline-flex;align-items:center;border-radius:999px;background:rgba(127,127,127,.10)}
+.headerPreview:not(.headerMasthead):not(.headerCentered)>:global(.logo),
+.headerPreview:not(.headerMasthead):not(.headerCentered)>img{order:1!important}
+.headerPreview:not(.headerMasthead):not(.headerCentered) .headerAccount{order:2!important;margin-inline-start:auto;white-space:nowrap}
+.headerPreview:not(.headerMasthead):not(.headerCentered) .headerCart{order:3!important;white-space:nowrap}
+.headerPreview:not(.headerMasthead):not(.headerCentered) .headerChips{order:4!important;flex:1 1 100%}
+.headerPreview:not(.headerMasthead):not(.headerCentered) nav{order:5!important;flex:1 1 100%;width:auto}
+.headerPreview.headerMasthead .headerChips{order:2!important;flex:1 1 100%;justify-content:center}
+.headerPreview.headerMasthead nav{order:3!important;width:auto!important;flex:none;justify-content:center}
+.headerPreview.headerMasthead .headerAccount{order:4!important;white-space:nowrap}
+.headerPreview.headerMasthead .headerCart{order:5!important;white-space:nowrap}
+.headerPreview.headerCentered nav{justify-content:center}
+.headerPreview.headerCentered .headerChips{justify-content:center}
+}
+
+/* next143 jan fresh defect: 4-option seg (Header style) squeezed
+   buttons to ~57px in the inspector and "Centered" spilled over
+   the pill onto "Minimal" (probe sw67>cw57 desktop; phone
+   inspector is full-width and was fine). Wrap 2x2; the glide pill
+   follows by column/row vars from SegField. */
+.seg button{min-width:0;white-space:nowrap}
+.segWrap{display:grid;grid-template-columns:1fr 1fr}
+.segWrap button{min-width:0}
+.segWrap::before{width:calc((100% - 8px)/2);height:calc((100% - 8px)/2);bottom:auto;
+ transform:translate(calc(var(--seg-x,0)*(100% + 2px)),calc(var(--seg-y,0)*(100% + 2px)))}
+
+/* next144 jan: mobile preview nav pills kept the themes' desktop
+   letter-spacing, so Minimal/Elegant/Luxe nav wrapped to 2 rows in
+   the 390px frame (Minimal preview header 233px) while live phone
+   nav now fits one row at .06em tracking (themes-distinct next144).
+   Match live tracking in the mobile preview only. */
+.deviceMobile .headerPreview nav a,.deviceMobile .headerPreview nav summary{letter-spacing:.04em!important;padding:6px 8px!important}
+@media(max-width:760px){
+.headerPreview nav a,.headerPreview nav summary{letter-spacing:.04em!important;padding:6px 8px!important}
+}
+
+/* next145 jan: Customize footer preview link rows were ~24px text
+   lines while live phone footer links are 44px targets in a
+   2-column grid (themes-distinct next145) — seller judged a compact
+   footer shoppers never saw. Preview links/legal/social/contact
+   now sit on 44px rows like live; the mobile-device frame and
+   phone viewport get the same 2-column footer grid + full-width
+   brand/newsletter row as the live phone footer. */
+.footerLinks{gap:0!important;margin-top:6px!important}
+.footerLink{min-height:44px;display:flex;align-items:center}
+.footerLegal span,.footerSocial span,.footerContact span{
+ min-height:44px;display:inline-flex;align-items:center}
+.footerLegal{gap:2px 16px!important}
+.footerSocial{gap:2px 16px!important}
+.deviceMobile .footerCols{display:grid!important;
+ grid-template-columns:1fr 1fr;gap:26px 18px!important}
+.deviceMobile .footerBrand{grid-column:1/-1;max-width:none!important;min-width:0}
+.deviceMobile .footerBrand :global(.row){flex-wrap:nowrap}
+.deviceMobile .footerBrand input{max-width:none!important;flex:1 1 auto;min-width:0}
+.deviceMobile .footerBrand :global(.btn){white-space:nowrap;flex:none}
+.deviceMobile .footerCol{min-width:0}
+@media(max-width:760px){
+.footerCols{display:grid!important;grid-template-columns:1fr 1fr;gap:26px 18px!important}
+.footerBrand{grid-column:1/-1;max-width:none!important;min-width:0}
+.footerBrand :global(.row){flex-wrap:nowrap}
+.footerBrand input{max-width:none!important;flex:1 1 auto;min-width:0}
+.footerBrand :global(.btn){white-space:nowrap;flex:none}
+.footerCol{min-width:0}
+}
+/* next145 jan (cont.): preview Pages column >6 flows 2 sub-columns,
+   like live .sv-f-col-many. */
+.footerColMany{flex:1 1 230px;min-width:0}
+.footerColMany .footerLinks{grid-template-columns:1fr 1fr;column-gap:18px}
+.deviceMobile .footerColMany{grid-column:1/-1}
+@media(max-width:760px){.footerColMany{grid-column:1/-1}}
+
+/* next146 jan: Customize mobile preview masthead/centered header
+   parity with live (themes-distinct next146). Preview was 4 rows /
+   205-213px (Elegant/Rose mobile-device) and centered non-masthead
+   stacked 5 rows / 247px (Studio centered) while live centered is
+   now 3 rows: Account left, logo centered, Cart right, then
+   language/search chips, then nav. Same arrangement in the
+   mobile-device frame and on a real phone viewport, so the seller
+   judges the header shoppers get. Desktop preview untouched. */
+.deviceMobile .headerPreview.headerMasthead,
+.deviceMobile .headerPreview.headerCentered{
+ flex-direction:row!important;flex-wrap:wrap;justify-content:center}
+.deviceMobile .headerPreview.headerMasthead .headerAccount,
+.deviceMobile .headerPreview.headerCentered .headerAccount{
+ order:1!important;margin-inline-start:0;white-space:nowrap}
+.deviceMobile .headerPreview.headerMasthead>:global(.logo),
+.deviceMobile .headerPreview.headerCentered>:global(.logo),
+.deviceMobile .headerPreview.headerMasthead>img,
+.deviceMobile .headerPreview.headerCentered>img{
+ order:2!important;flex:1 1 0!important;min-width:0;max-width:calc(100% - 154px);overflow-wrap:break-word;
+ text-align:center;justify-content:safe center}
+.deviceMobile .headerPreview.headerMasthead>img,
+.deviceMobile .headerPreview.headerCentered>img{
+ max-width:100%;height:auto;object-fit:contain}
+.deviceMobile .headerPreview.headerMasthead .headerCart,
+.deviceMobile .headerPreview.headerCentered .headerCart{
+ order:3!important;white-space:nowrap}
+.deviceMobile .headerPreview.headerMasthead .headerChips,
+.deviceMobile .headerPreview.headerCentered .headerChips{
+ order:4!important;flex:1 1 100%;justify-content:center}
+.deviceMobile .headerPreview.headerMasthead nav,
+.deviceMobile .headerPreview.headerCentered nav{
+ order:5!important;flex:1 1 100%;width:auto!important;justify-content:center}
+@media(max-width:760px){
+.headerPreview.headerMasthead,.headerPreview.headerCentered{
+ flex-direction:row!important;flex-wrap:wrap;justify-content:center}
+.headerPreview.headerMasthead .headerAccount,
+.headerPreview.headerCentered .headerAccount{
+ order:1!important;margin-inline-start:0;white-space:nowrap}
+.headerPreview.headerMasthead>:global(.logo),
+.headerPreview.headerCentered>:global(.logo),
+.headerPreview.headerMasthead>img,
+.headerPreview.headerCentered>img{
+ order:2!important;flex:1 1 0!important;min-width:0;max-width:calc(100% - 154px);overflow-wrap:break-word;
+ text-align:center;justify-content:safe center}
+.headerPreview.headerMasthead>img,
+.headerPreview.headerCentered>img{
+ max-width:100%;height:auto;object-fit:contain}
+.headerPreview.headerMasthead .headerCart,
+.headerPreview.headerCentered .headerCart{
+ order:3!important;white-space:nowrap}
+.headerPreview.headerMasthead .headerChips,
+.headerPreview.headerCentered .headerChips{
+ order:4!important;flex:1 1 100%;justify-content:center}
+.headerPreview.headerMasthead nav,
+.headerPreview.headerCentered nav{
+ order:5!important;flex:1 1 100%;width:auto!important;justify-content:center}
+}
+
+/* next146 jan (cont.): preview masthead micro-interactions (reel
+   19:11 method 7) mirror live press feedback on the inert preview
+   controls; 8pt gaps (method 2). Reduced motion: module rule at
+   line ~184 already kills transitions. */
+.deviceMobile .headerPreview.headerMasthead,
+.deviceMobile .headerPreview.headerCentered{gap:8px 16px}
+.deviceMobile .headerPreview.headerMasthead .headerAccount,
+.deviceMobile .headerPreview.headerCentered .headerAccount,
+.deviceMobile .headerPreview.headerMasthead .headerCart,
+.deviceMobile .headerPreview.headerCentered .headerCart,
+.deviceMobile .headerPreview.headerMasthead nav a,
+.deviceMobile .headerPreview.headerCentered nav a{
+ transition:transform .15s ease,opacity .15s ease}
+.deviceMobile .headerPreview.headerMasthead .headerAccount:active,
+.deviceMobile .headerPreview.headerCentered .headerAccount:active,
+.deviceMobile .headerPreview.headerMasthead .headerCart:active,
+.deviceMobile .headerPreview.headerCentered .headerCart:active,
+.deviceMobile .headerPreview.headerMasthead nav a:active,
+.deviceMobile .headerPreview.headerCentered nav a:active{
+ transform:scale(.96);opacity:.85}
+.deviceMobile .headerPreview.headerMasthead:not(:has(.headerCart))>:global(.logo),
+.deviceMobile .headerPreview.headerCentered:not(:has(.headerCart))>:global(.logo){
+ margin-inline-end:64px}
+@media(max-width:760px){
+.headerPreview.headerMasthead,.headerPreview.headerCentered{gap:8px 16px}
+.headerPreview.headerMasthead .headerAccount,
+.headerPreview.headerCentered .headerAccount,
+.headerPreview.headerMasthead .headerCart,
+.headerPreview.headerCentered .headerCart,
+.headerPreview.headerMasthead nav a,
+.headerPreview.headerCentered nav a{
+ transition:transform .15s ease,opacity .15s ease}
+.headerPreview.headerMasthead .headerAccount:active,
+.headerPreview.headerCentered .headerAccount:active,
+.headerPreview.headerMasthead .headerCart:active,
+.headerPreview.headerCentered .headerCart:active,
+.headerPreview.headerMasthead nav a:active,
+.headerPreview.headerCentered nav a:active{
+ transform:scale(.96);opacity:.85}
+.headerPreview.headerMasthead:not(:has(.headerCart))>:global(.logo),
+.headerPreview.headerCentered:not(:has(.headerCart))>:global(.logo){
+ margin-inline-end:64px}
+}
+@media(prefers-reduced-motion:reduce){
+.headerPreview.headerMasthead :active,.headerPreview.headerCentered :active{
+ transform:none}
+}
+
+/* next147 jan: Customize footer preview bottom bar mirrors live
+   .sv-f-bottom (themes-distinct next147) — legal/social/copyright
+   one wrapping set under a divider in the mobile-device frame and
+   on a phone viewport, 44px rows like live. Desktop preview
+   untouched (wrapper is a plain block there). */
+.footerBottom{display:contents}
+.deviceMobile .footerBottom{display:flex;flex-wrap:wrap;align-items:center;
+ gap:0 16px;margin-top:16px;padding-top:8px;
+ border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+.deviceMobile .footerLegal,.deviceMobile .footerSocial{display:contents!important}
+.deviceMobile .footerCopy{margin:0!important;min-height:44px;
+ display:flex;align-items:center;flex-wrap:wrap;flex:1 1 100%}
+@media(max-width:760px){
+.footerBottom{display:flex;flex-wrap:wrap;align-items:center;
+ gap:0 16px;margin-top:16px;padding-top:8px;
+ border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+.footerLegal,.footerSocial{display:contents!important}
+.footerCopy{margin:0!important;min-height:44px;
+ display:flex;align-items:center;flex-wrap:wrap;flex:1 1 100%}
+}
+
+/* next148 jan: contact flows first in the preview bottom bar,
+   mirroring live .sv-f-bottom .sv-f-contact (next148). */
+.deviceMobile .footerContact{display:contents!important}
+.deviceMobile .footerContact span{min-height:44px;display:inline-flex;
+ align-items:center;overflow-wrap:anywhere}
+@media(max-width:760px){
+.footerContact{display:contents!important}
+.footerContact span{min-height:44px;display:inline-flex;
+ align-items:center;overflow-wrap:anywhere}
 }

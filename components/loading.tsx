@@ -17,7 +17,9 @@ const KEYFRAMES = `
 @keyframes sv-load-shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 @keyframes sv-load-pulse{0%,100%{opacity:1}50%{opacity:.45}}
 @keyframes sv-load-fadein{from{opacity:0}to{opacity:1}}
-.sv-loading-fade{animation:sv-load-fadein .35s ease .12s both}
+.sv-loading-fade{animation:sv-load-fadein .2s ease both}
+.sv-settings-skel{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:20px;align-items:start;min-width:0;position:relative}
+@media(max-width:860px){.sv-settings-skel{grid-template-columns:minmax(0,1fr)}}
 .sv-skel,.sv-skel-dark{position:relative;overflow:hidden;border-radius:10px}
 .sv-skel{background:#eceaf4}
 .sv-skel-dark{background:rgba(255,255,255,.08)}
@@ -190,6 +192,45 @@ export function DashboardLoading({ label = 'Loading your dashboard…', dark }: 
       <Skeleton dark={dark} width="min(320px,85%)" height={15} style={{ marginTop: 12 }} />
       <SkeletonKpis dark={dark} />
       <SkeletonTable dark={dark} />
+      <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>{label}</span>
+    </div>
+  );
+}
+
+/** dec31-next142 (reel micro-interaction 1): Settings placeholder in
+ *  the exact Settings shape — tab rail + one .card (radius 18,
+ *  padding 24, same border as globals .card) — crossfading in over
+ *  200ms, instead of the dashboard KPI/table shape flashing inside
+ *  Settings and shifting the rail on arrival. Reduced-motion: the
+ *  fade/shimmer are already disabled above. */
+export function SettingsLoading({ label = 'Loading settings…', rail = true }: { label?: string; rail?: boolean }) {
+  return (
+    <div className="sv-loading-fade sv-settings-skel" role="status" aria-busy="true" aria-label={label}
+      style={rail ? undefined : { gridTemplateColumns: 'minmax(0,1fr)' }}>
+      <LoadingStyles />
+      {rail && <div aria-hidden="true" style={{ display: 'grid', gap: 8, minWidth: 0 }}>
+        <Skeleton width="55%" height={22} style={{ marginBottom: 8 }} />
+        <Skeleton height={44} radius={12} />
+        {Array.from({ length: 6 }).map((_, i) => (
+          <Skeleton key={i} height={44} radius={12} width={i % 3 === 2 ? '82%' : '100%'} />
+        ))}
+      </div>}
+      <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
+        <Skeleton width="min(220px,70%)" height={30} />
+        <div aria-hidden="true" style={{
+          background: '#fff', border: '1px solid #eceaf4', borderRadius: 18,
+          padding: 24, display: 'grid', gap: 14,
+        }}>
+          <Skeleton width="40%" height={18} />
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} style={{ display: 'grid', gap: 8 }}>
+              <Skeleton width="28%" height={12} />
+              <Skeleton height={46} radius={12} />
+            </div>
+          ))}
+          <Skeleton width={120} height={46} radius={12} />
+        </div>
+      </div>
       <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>{label}</span>
     </div>
   );

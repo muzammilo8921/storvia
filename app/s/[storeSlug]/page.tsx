@@ -103,6 +103,19 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    :Promise.resolve([] as any[]),
  ]);
  await attachBundleAvailability(store.id,[...products,...boundProducts] as any[]);
+ /* Approved-review stars on home cards: reviews={hasApp(...)} was
+    passed below but the home query fed no rating data, so stars
+    shoppers see on shop/product pages never showed on the home
+    sections (next126). Same DB aggregate as lib/search.ts;
+    degrades to no stars, never an error page. */
+ const ratingIds=[...new Set([...products,...boundProducts].map((p:any)=>p.id))];
+ const ratingRows=ratingIds.length?await prisma.review.groupBy({by:['productId'],
+   where:{storeId:store.id,productId:{in:ratingIds},status:'approved'},
+   _count:{_all:true},_avg:{rating:true}}).catch(()=>[] as any[]):[];
+ const ratingBy=new Map(ratingRows.map((r:any)=>[r.productId,
+   {count:r._count._all,avg:r._avg.rating||0}]));
+ for(const p of [...products,...boundProducts] as any[]){const agg=ratingBy.get(p.id);
+   p.ratingAverage=agg?agg.avg:0;p.reviewCount=agg?agg.count:0;}
  const productList=products.map(p=>publicProduct(p));
  const collectionList=collections.map(c=>({id:c.id,title:c.title,slug:c.slug,
   description:c.description,image:c.image,count:c._count?.products??0}));

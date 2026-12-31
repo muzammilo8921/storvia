@@ -2,7 +2,7 @@
 // Saved segments + CSV import UI (FEATURE-PARITY §06 B2/B8/B11, A15).
 // Rule builder with live preview count (evaluated client-side with the same
 // engine the server uses), templates, duplicate/delete, segment CSV export.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import CustomSelect from './custom-select';
 import { useConfirm } from './modal-drawer';
@@ -19,15 +19,40 @@ import { SaveStatus } from './save-status';
 
 export type SavedSegment = { id: string; name: string; def: SegmentDef; count: number; revenue: number; share: number };
 
+// Corrupt segments (null row, object name, missing/garbled def, NaN
+// counts) crashed the bar or printed as fact (next57).
+const cleanNum = (v: any, max = Infinity) =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(max, v) : 0;
+function normSegments(v: any): SavedSegment[] {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<string>(); const out: SavedSegment[] = [];
+  for (const s of v) {
+    if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !s.id || seen.has(s.id)) continue;
+    if (typeof s.name !== 'string' || !s.name) continue;
+    const rules = Array.isArray(s.def?.rules)
+      ? s.def.rules.filter((r: any) => r && typeof r === 'object' &&
+          typeof r.field === 'string' && typeof r.op === 'string' &&
+          (typeof r.value === 'string' || typeof r.value === 'number'))
+          .map((r: any) => ({ field: r.field, op: r.op, value: String(r.value) }))
+      : [];
+    seen.add(s.id);
+    out.push({ id: s.id, name: s.name,
+      def: { match: s.def?.match === 'any' ? 'any' : 'all', rules: rules.length ? rules : [{ field: 'orders', op: '>=', value: '2' }] },
+      count: Math.floor(cleanNum(s.count)), revenue: cleanNum(s.revenue), share: Math.round(cleanNum(s.share, 100)) });
+  }
+  return out;
+}
+
 async function crm(slug: string, body: any) {
   let r: Response;
   try {
-    r = await fetch(`/api/dashboard/${slug}/crm`, {
+    r = await fetch(`/api/dashboard/${encodeURIComponent(slug)}/crm`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
   } catch { throw new Error(NETWORK_ERROR('Segment change')); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok || d?.ok === false) throw new Error(humanError({ status: r.status, server: d.error,
+  // ok:'false' / empty-200 toasted "Segment updated/deleted" (CRM returns ok:true).
+  if (!r.ok || d?.ok !== true) throw new Error(humanError({ status: r.status, server: d.error,
     action: 'Segment change', dataSafe: 'Your saved segments are unchanged.' }));
   return d;
 }
@@ -39,6 +64,14 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
 }) {
   const router = useRouter();
   const confirmDialog = useConfirm();
+  const cleanSegments = normSegments(segments);
+  const cleanRows = Array.isArray(rows) ? rows.filter((r: any) => r && typeof r === 'object') : [];
+  // Ghost selection: the active segment is gone (deleted elsewhere), so
+  // the list filtered to nobody with no pressed pill to clear it.
+  useEffect(() => {
+    if (activeId && !cleanSegments.some((s) => s.id === activeId)) onSelect(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, segments]);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -50,6 +83,14 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
   const formRef = useRef(''); formRef.current = JSON.stringify({ editingId, name, match, rules });
   const [err, setErr] = useState(''); const [errZone, setErrZone] = useState<'list'|'builder'>('builder');
   const [snap, setSnap] = useState('');
+  const newBtnRef = useRef<HTMLButtonElement>(null);
+  // Builder opens below the pill row; on a phone Edit looked like a
+  // dead tap. Land in the name field (next90).
+  const focusBuilder = () => setTimeout(() => {
+    const el = document.getElementById('seg-name') as HTMLInputElement | null;
+    el?.scrollIntoView({ block: 'center' }); el?.focus(); el?.select(); }, 350);
+  const focusNewBtn = () => requestAnimationFrame(() => {
+    if (!document.activeElement || document.activeElement === document.body) newBtnRef.current?.focus(); });
   const builderDirty = open && JSON.stringify({ editingId, name, match, rules }) !== snap;
   // Sidebar/bottom-nav leave used to discard builder edits silently.
   useUnsavedGuard(builderDirty, 'segment changes');
@@ -61,11 +102,11 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
   const def: SegmentDef = { match, rules };
   const preview = useMemo(() => {
     try {
-      const members = rows.filter((r) => evaluateSegment(def, r as any));
+      const members = cleanRows.filter((r) => evaluateSegment(def, r as any));
       return segmentStats(members as any);
     } catch { return { count: 0, revenue: 0, avgSpent: 0, avgOrders: 0 }; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, match, JSON.stringify(rules)]);
+  }, [cleanRows, match, JSON.stringify(rules)]);
 
   async function startNew(template?: (typeof SEGMENT_TEMPLATES)[number]) {
     if (acting.current) return; acting.current = true;
@@ -74,7 +115,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
       match: template?.def.match || 'all' as const,
       rules: (template ? template.def.rules.map((r) => ({ ...r })) : [{ field: 'orders', op: '>=', value: '2' }]) as SegmentRule[] };
     setEditingId(next.editingId); setName(next.name); setMatch(next.match);
-    setRules(next.rules); setSnap(JSON.stringify(next)); setErr(''); setOpen(true);
+    setRules(next.rules); setSnap(JSON.stringify(next)); setErr(''); setOpen(true); focusBuilder();
     } finally { acting.current = false; }
   }
   async function startEdit(s: SavedSegment) {
@@ -83,7 +124,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
     const next = { editingId: s.id, name: s.name, match: s.def.match,
       rules: s.def.rules.map((r) => ({ ...r })) };
     setEditingId(next.editingId); setName(next.name); setMatch(next.match);
-    setRules(next.rules); setSnap(JSON.stringify(next)); setErr(''); setOpen(true);
+    setRules(next.rules); setSnap(JSON.stringify(next)); setErr(''); setOpen(true); focusBuilder();
     } finally { acting.current = false; }
   }
   async function closeBuilder() {
@@ -96,6 +137,14 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
     const sent = formRef.current; const sentId = editingId;
     try {
       const d = await crm(slug, { action: editingId ? 'segment-update' : 'segment-create', id: editingId, name, def });
+      /* Create echo must name the typed segment (server trims +
+         slices to 80): "Someone Else" toasted saved, closed the
+         builder and selected a ghost id (next76). Update returns
+         ok-only in the real API (residual). */
+      if (!editingId && !(typeof d.data?.id === 'string' && d.data.id
+          && d.data.name === name.trim().slice(0, 80)
+          && !cleanSegments.some((s) => s.id === d.data.id)))
+        throw new Error('Save could not be confirmed — check the segment list before saving again, so you do not get two copies. Your typing is still here.');
       if (formRef.current !== sent) {
         // Typing during the save stays open and dirty, not eaten.
         setSnap(sent);
@@ -103,7 +152,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
         toast.success('Segment saved — your newer edits are not saved yet.');
       } else {
         toast.success(editingId ? 'Segment updated.' : 'Segment saved.');
-        setOpen(false);
+        setOpen(false); focusNewBtn();
       }
       if (d.data?.id) onSelect(d.data.id);
       router.refresh();
@@ -122,7 +171,17 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
     }
     setBusy(true); setErr(''); setErrZone('list');
     try {
-      await crm(slug, { action, id: s.id });
+      const d = await crm(slug, { action, id: s.id });
+      /* Duplicate echo is "<name> copy" / "<name> copy N" (sliced
+         80) with a new id — any other name read duplicated (next76). */
+      const copyName = typeof d.data?.name === 'string'
+        && (d.data.name === `${s.name} copy`.slice(0, 80)
+          || d.data.name === `${s.name} copy 2`.slice(0, 80)
+          || new RegExp('^' + `${s.name} copy`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\d+$').test(d.data.name));
+      if (action === 'segment-duplicate' && !(typeof d.data?.id === 'string' && d.data.id
+          && d.data.id !== s.id && copyName
+          && !cleanSegments.some((x) => x.id === d.data.id)))
+        throw new Error('Copy could not be confirmed — check the segment list before copying again.');
       if (action === 'segment-delete' && activeId === s.id) onSelect(null);
       // Deleting the segment open in the builder left it editing a ghost;
       // typing during the delete is kept as a new unsaved segment instead.
@@ -131,6 +190,9 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
         else { setOpen(false); setEditingId(null); }
       }
       toast.success(action === 'segment-delete' ? 'Segment deleted.' : 'Segment duplicated.');
+      // Copy/Delete disable while busy and the row may vanish on
+      // refresh; focus fell to body (next90).
+      focusNewBtn();
       router.refresh();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
     } finally { acting.current = false; }
@@ -143,7 +205,7 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
     <div style={{ marginBottom: 14 }}>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <b style={{ fontSize: 14 }}>Segments</b>
-        {segments.map((s) => (
+        {cleanSegments.map((s) => (
           <span key={s.id} className="row" style={{ gap: 2, alignItems: 'center' }}>
             <button aria-pressed={activeId === s.id} onClick={() => onSelect(activeId === s.id ? null : s.id)}
               className="pill" title={`${s.count} customers (${s.share}%) · ${currency} ${Math.round(s.revenue).toLocaleString()} revenue`}
@@ -155,16 +217,16 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
             {canManage && <>
               <button className="btn secondary small" style={{minHeight:44}} aria-label={`Edit ${s.name}`} onClick={() => startEdit(s)}>Edit</button>
               <button className="btn secondary small" style={{minHeight:44}} aria-label={`Duplicate ${s.name}`} disabled={busy} onClick={() => act('segment-duplicate', s)}>Copy</button>
-              <a className="btn secondary small" style={{minHeight:44}} href={`/api/dashboard/${slug}/crm?export=csv&segmentId=${s.id}`}>CSV</a>
+              <a className="btn secondary small" style={{minHeight:44}} href={`/api/dashboard/${encodeURIComponent(slug)}/crm?export=csv&segmentId=${encodeURIComponent(s.id)}`}>CSV</a>
               <button className="btn danger small" style={{minHeight:44,minWidth:44}} aria-label={`Delete ${s.name}`} disabled={busy} onClick={() => act('segment-delete', s)}>×</button>
             </>}
           </span>
         ))}
-        {canManage && <button className="btn secondary small" style={{minHeight:44}} onClick={() => (open ? closeBuilder() : startNew())}>
+        {canManage && <button ref={newBtnRef} className="btn secondary small" style={{minHeight:44}} onClick={() => (open ? closeBuilder() : startNew())}>
           {open ? 'Close builder' : '+ New segment'}</button>}
         {canManage && <>
           <CsvImport slug={slug} kind="customers" />
-          <a className="btn secondary small" style={{minHeight:44}} href={`/api/dashboard/${slug}/crm?template=csv`}>Template</a>
+          <a className="btn secondary small" style={{minHeight:44}} href={`/api/dashboard/${encodeURIComponent(slug)}/crm?template=csv`}>Template</a>
         </>}
       </div>
       {err && errZone === 'list' && <div className="error" role="alert" style={{ marginTop: 10 }}>{err}</div>}
@@ -180,6 +242,8 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
           <div className="form-grid">
             <div><label htmlFor="seg-name">Segment name</label>
               <input id="seg-name" className="input" value={name} maxLength={80} placeholder="e.g. Lahore repeat buyers"
+                onKeyDown={(e) => { if (e.key === 'Enter' && !(e.nativeEvent as any).isComposing) { e.preventDefault();
+                  if (name.trim() && !rules.some((r) => !String(r.value).trim()) && !busy) save(); } }}
                 aria-invalid={builderDirty && !name.trim()} aria-describedby={builderDirty && !name.trim() ? 'seg-name-err' : undefined}
                 onChange={(e) => { setName(e.target.value); if (errZone === 'builder') setErr(''); }} />
               {builderDirty && !name.trim() &&
@@ -202,15 +266,23 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
                   onChange={(e: any) => setRule(i, { op: e.target.value })}>
                   {SEGMENT_OPS.map((op) => <option key={op} value={op}>{op}</option>)}
                 </CustomSelect>
-                <input className="input" aria-label="Rule value" style={{ width: 180 }} value={r.value}
+                <input className="input" aria-label="Rule value" data-rule-value={i} style={{ width: 180 }} value={r.value}
+                  inputMode={SEGMENT_FIELDS.find((f) => f.key === r.field)?.numeric ? 'decimal' : undefined}
+                  autoCapitalize="none" autoCorrect="off"
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !(e.nativeEvent as any).isComposing) { e.preventDefault();
+                    if (name.trim() && !rules.some((x) => !String(x.value).trim()) && !busy) save();
+                    else if (!name.trim()) document.getElementById('seg-name')?.focus(); } }}
                   onChange={(e) => setRule(i, { value: e.target.value })} />
                 {rules.length > 1 && <button className="btn danger small" style={{minHeight:44,minWidth:44}} aria-label="Remove rule"
-                  onClick={() => setRules(rules.filter((_, n) => n !== i))}>×</button>}
+                  onClick={() => { setRules(rules.filter((_, n) => n !== i));
+                    // Removed row took focus with it; land on the
+                    // previous rule value (next90).
+                    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-rule-value="${Math.max(0, i - 1)}"]`)?.focus()); }}>×</button>}
               </div>
             ))}
           </div>
           <p className="muted" aria-live="polite" style={{ marginTop: 12 }}>
-            Preview: <b>{preview.count}</b> of {rows.length} customers · {currency} {Math.round(preview.revenue).toLocaleString()} revenue
+            Preview: <b>{preview.count}</b> of {cleanRows.length} customers · {currency} {Math.round(preview.revenue).toLocaleString()} revenue
             {preview.count ? ` · avg ${currency} ${Math.round(preview.avgSpent).toLocaleString()} / customer` : ''}
           </p>
           {preview.count === 0 && rules.every((r) => String(r.value).trim()) &&
@@ -218,7 +290,9 @@ export function CustomerSegmentsBar({ slug, rows, segments, activeId, onSelect, 
               ⚠ No customer matches these rules yet — saving now makes an empty segment. Loosen a rule first, unless you are saving it for later.</p>}
           {err && errZone === 'builder' && <div className="error" role="alert" style={{ marginTop: 12 }}>{err}</div>}
           <div className="row" style={{ gap: 8, marginTop: 12 }}>
-            {rules.length < 10 && <button className="btn secondary" style={{ minHeight: 44 }} onClick={() => setRules([...rules, { field: 'tag', op: '=', value: '' }])}>+ Rule</button>}
+            {rules.length < 10 && <button className="btn secondary" style={{ minHeight: 44 }} onClick={() => { const n = rules.length;
+              setRules([...rules, { field: 'tag', op: '=', value: '' }]);
+              requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-rule-value="${n}"]`)?.focus()); }}>+ Rule</button>}
             <button className="btn" style={{ minHeight: 44 }} disabled={busy || !name.trim() || rules.some((r) => !String(r.value).trim())} onClick={save}>{busy ? 'Saving…' : 'Save segment'}</button>
             <button className="btn secondary" style={{ minHeight: 44 }} onClick={closeBuilder}>Cancel</button>
             {(editingId || builderDirty) && <SaveStatus busy={busy} dirty={builderDirty} />}

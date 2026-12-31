@@ -217,7 +217,11 @@ const dict: Record<Locale, Partial<Record<LabelKey, string>>> = { en, 'ur-Latn':
 /** Translate a label; falls back to English, then to the key itself. */
 export function t(key: LabelKey, locale: Locale = DEFAULT_LOCALE,
   vars?: Record<string, string | number>): string {
-  let s = (dict[locale] ?? en)[key] ?? en[key] ?? key;
+  // dec30-next78: dict['constructor'] / en['constructor'] resolve via the
+  // prototype chain to functions, which then reached React as a child.
+  const table = Object.prototype.hasOwnProperty.call(dict, locale) ? dict[locale] : en;
+  let s = (Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined)
+    ?? (Object.prototype.hasOwnProperty.call(en, key) ? en[key] : undefined) ?? key;
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
   return s;
 }
@@ -252,7 +256,8 @@ export function translateChromeLabel(label: string, locale: Locale): string {
   // never reach React as a child (that 500s the whole chrome).
   const text = typeof label === 'string' ? label : '';
   if (locale === 'en') return text;
-  const key = CHROME_DEFAULTS[text.trim().toLowerCase()];
+  const lk = text.trim().toLowerCase();
+  const key = Object.prototype.hasOwnProperty.call(CHROME_DEFAULTS, lk) ? CHROME_DEFAULTS[lk] : undefined;
   return key ? t(key, locale) : text;
 }
 

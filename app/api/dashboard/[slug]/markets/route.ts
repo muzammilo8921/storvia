@@ -13,6 +13,7 @@ import {marketsFromSettings,normalizeMarket,validateMarket,minorToMajor,
   providersForBusinessCountry,PROVIDER_META,type Market,type ProviderId} from '@/lib/markets';
 import {connectedProviderIds} from '@/lib/payment-connections';
 import {canonicalCountryCode,countryByCode} from '@/lib/countries';
+import {isOffValue} from '@/lib/validation';
 import {jsonRoute} from '@/lib/api-error';
 import {updateStoreSettingsCas} from '@/lib/store-settings-cas';
 
@@ -48,6 +49,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     return NextResponse.json({error:'Check market country and currency.'},{status:400});
   if(new Set(markets.map(m=>m.country)).size!==markets.length)
     return NextResponse.json({error:'One market per country.'},{status:400});
+  // dec29-next61: a market sent active whose amounts/rate are corrupt
+  // (fractional minor units, invalid exchange rate) normalizes inactive;
+  // reject the save with the real reason instead of silently persisting
+  // it inactive (or a misleading "keep one active" when it is the only one).
+  if(markets.some((m,i)=>m.active===false&&!isOffValue((raw[i] as any)?.active)))
+    return NextResponse.json({error:'Check market shipping amounts and exchange rate — whole minor units and a rate above 0.'},{status:400});
   if(markets.filter(m=>m.isDefault).length!==1)
     return NextResponse.json({error:'Pick one default market.'},{status:400});
   if(!markets.some(m=>m.active!==false))

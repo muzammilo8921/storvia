@@ -1,4 +1,4 @@
-import {isLoopbackHost} from './url-guard';
+import {isPublicHttpUrl} from './url-guard'; // dec29-next64: central public-host guard
 import {parseStrictNumber,parseStrictDate} from './validation'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 // Product types parity (19 subscriptions/digital, 07 bundles): pure
 // helpers shared by checkout, cart, dashboard and storefront. No DB here
@@ -63,6 +63,13 @@ export const clampPercent = (n: unknown, max = 100) => {
 /** Per-cycle subscription price from the one-time price. */
 export const planPrice = (price: number, discountPercent: unknown) =>
   round2(Math.max(0, price) * (1 - clampPercent(discountPercent, 90) / 100));
+/** Checkout line price for a selling plan (dec29-next66): the free
+ *  trial cycle is a ONE-TIME benefit per mailbox+product — a repeat
+ *  trial priced 0 forever (qty up to the cap, cancel not even needed).
+ *  trialUsed (durable claim / legacy trial sub) reprices to the paid
+ *  plan price; the subscription itself stays available. */
+export const planLinePrice = (price: number, plan: any, trialUsed: boolean) =>
+  plan && plan.trialDays > 0 && !trialUsed ? 0 : planPrice(price, plan?.discountPercent);
 
 export type BundleComponent = { qty: number; stock: number; trackStock?: boolean; backorder?: string };
 /** Sellable bundles = scarcest tracked component (floor). No components
@@ -87,21 +94,27 @@ export function preorderSplit(price: number, depositPercent: unknown) {
   // preorder the seller wanted a deposit on. Absent = full price now
   // (legacy), present-but-invalid = full price now too, never 0.
   const parsed = parseStrictNumber(depositPercent);
-  const pct = parsed === null ? 100 // next53: []/[0]/'0x0' read 0% deposit
+  const pct = parsed === null || parsed < 0 ? 100 // next53: []/[0]/'0x0' read 0% deposit; dec29-next59: -50 clamped to 0% too
     : Math.min(100, Math.max(0, parsed));
   const deposit = round2(Math.max(0, price) * pct / 100);
   return { deposit, balance: round2(Math.max(0, price) - deposit), percent: pct };
 }
+/** dec30-next107: a preorder with a balance still outstanding (release
+ *  in the future + deposit under 100%) has NOT been paid for yet —
+ *  checkout charged the deposit only, so entitlement activation
+ *  (download grant, membership, subscription) must wait for the
+ *  seller to fulfil the reservation (balance collected), exactly as
+ *  POS refuses preorders as "not a delivered till sale". A 100% (or
+ *  absent/corrupt = full-price-now) deposit and a released preorder
+ *  are not held: those flows are unchanged. */
+export const preorderEntitlementHeld = (
+  p: { preorderReleaseAt?: Date | string | null; preorderDepositPercent?: unknown },
+  now = new Date(),
+) => isPreorder(p, now) && preorderSplit(100, p?.preorderDepositPercent).percent < 100;
 export const kindLabel = (k: unknown) =>
   ({ physical: 'Physical', digital: 'Digital download', bundle: 'Bundle', membership: 'Membership' } as Record<string, string>)[normalizeKind(k)];
-export const isHttpsUrl = (u: unknown) => {
-  // Delivery (lib/product-types-server) requires https://, so an
-  // http://localhost asset was accepted at save and never delivered;
-  // https loopback (127/8, *.localhost, [::1], 0/8) strands the file
-  // on the customer's own machine. Same full-loopback set as webhooks.
-  try { const url = new URL(String(u || ''));
-    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-    const local = isLoopbackHost(host);
-    return url.protocol === 'https:' && !!host && !local && !url.username && !url.password; }
-  catch { return false; }
-};
+export const isHttpsUrl = (u: unknown) =>
+  // Delivery requires a public https URL: loopback/private/link-local
+  // hosts strand the file on the customer's own machine/LAN, userinfo
+  // disguises the real host (dec29-next64 central guard).
+  typeof u === 'string' && isPublicHttpUrl(u, { httpsOnly: true });

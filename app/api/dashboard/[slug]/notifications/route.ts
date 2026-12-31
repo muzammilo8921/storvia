@@ -1,4 +1,5 @@
 import {jsonRoute} from '@/lib/api-error';
+import {logEvent} from '@/lib/observability'; // dec31-next143
 import {readJsonCapped} from '@/lib/capped-body';
 import { NextResponse } from 'next/server';
 import {assertStoreWritable} from '@/lib/tenant';
@@ -142,7 +143,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ ok: true, messaging: r.value,
       messagingStatus: MESSAGING_STATUS });
   } catch (e: any) {
-    console.error('[notifications]', e instanceof Error ? e.message : e);
+    logEvent('error','notifications.failed',{message:e instanceof Error?e.message:String(e)});
     return NextResponse.json({ error: 'Could not save.' }, { status: 400 });
   }
 }

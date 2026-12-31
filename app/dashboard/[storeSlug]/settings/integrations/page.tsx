@@ -9,6 +9,7 @@ import {whatsappTruth} from '@/lib/whatsapp';
 import {metaStatus} from '@/lib/meta-pixel';
 import {PIXEL_FIELDS} from '@/lib/pixel-ids';
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Integrations'}; // dec30-next99 own tab title (was layout default)
 
 /* Seller integrations — sab yahin panel se, coding nahi.
    Har card live halat dikhata hai aur seedha usi setting par le jata hai. */
@@ -91,23 +92,23 @@ export default async function Page({params}: {params: Promise<{storeSlug: string
      href: `${base}/settings/developer`, btn: 'Manage'},
   ];
   const chip = (tone: string): React.CSSProperties => ({
-    display: 'inline-block', padding: '3px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700, maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'center',
+    display: 'inline-block', padding: '8px 16px', borderRadius: 999, fontSize: 13, fontWeight: 700, maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'center',
     background: tone === 'ok' ? 'rgba(34,197,94,.14)' : tone === 'warn' ? 'rgba(245,158,11,.16)' : 'rgba(239,68,68,.12)',
     color: tone === 'ok' ? '#15803d' : tone === 'warn' ? '#92400e' : '#b91c1c'});
   return <div>
     <h1>Integrations</h1>
     <p className="muted">Everything is set up from this panel — no coding.
       “Connected” is only shown when a real test succeeded; otherwise “Set · Not tested”.</p>
-    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap: 12, marginTop: 16}}>
+    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap: 16, marginTop: 16}}>
       {cards.map(c => (
         <section key={c.title} className="card" style={{margin: 0}}>
           <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
             <b>{c.icon} {c.title}</b>
             <span style={chip(c.state.tone)}>{c.state.label}</span>
           </div>
-          <p className="muted" style={{fontSize: 13, margin: '8px 0 4px'}}>{c.line}</p>
-          {c.next && <p style={{fontSize: 13, margin: '0 0 10px', fontWeight: 600}}>{c.next}</p>}
-          <Link className="btn small" style={{minHeight: 44, display: 'inline-flex', alignItems: 'center'}} href={c.href}>{c.btn}</Link>
+          <p className="muted" style={{fontSize: 13, margin: '8px 0'}}>{c.line}</p>
+          {c.next && <p style={{fontSize: 13, margin: '0 0 16px', fontWeight: 600}}>{c.next}</p>}
+          <Link className="btn small" style={{minHeight: 48, display: 'inline-flex', alignItems: 'center'}} href={c.href}>{c.btn}</Link>
         </section>
       ))}
     </div>

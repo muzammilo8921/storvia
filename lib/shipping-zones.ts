@@ -15,6 +15,7 @@
 // Server always re-prices the chosen option id — client fees are ignored.
 import {canonicalCountryCode} from './countries';
 import {parseStrictNumber,badNumericValue,isOffValue} from './validation';
+import {canonicalPlaceKey,canonicalPostalKey} from './place-identity'; // dec30-next90
 export type ShippingRateKind = 'ship' | 'local';
 export type ShippingRate = {
   id: string; name: string; kind: ShippingRateKind;
@@ -164,13 +165,16 @@ export function validateZones(zones: ShippingZone[], pickup: PickupLocation[] = 
   return null;
 }
 const norm = (s: string) => s.trim().toLowerCase();
-/** Postal match: exact, or prefix wildcard "SW1*" / "54*". */
+/** Postal match: exact, or prefix wildcard "SW1*" / "54*".
+ *  dec30-next90: canonical postal identity both sides — Urdu-digit,
+ *  hyphen/dot and invisible-char spellings of the same code matched
+ *  nothing and fell to the cheaper catch-all zone. */
 export function postalMatches(patterns: string[], postal: string): boolean {
-  const p = norm(postal || '').replace(/\s+/g, '');
+  const p = canonicalPostalKey(postal || '');
   if (!p) return false;
   return patterns.some(raw => {
-    const pat = norm(raw).replace(/\s+/g, '');
-    return pat.endsWith('*') ? p.startsWith(pat.slice(0, -1)) : p === pat;
+    const pat = canonicalPostalKey(raw);
+    return pat.endsWith('*') ? p.startsWith(pat.slice(0, -1)) : !!pat && p === pat;
   });
 }
 /** Specificity: postal 8 > city 4 > province 2 > country 1 > catch-all 0; -1 = no match.
@@ -180,13 +184,16 @@ export function zoneScore(z: ShippingZone, dest: { city?: string; province?: str
   // No geography at all never matches (validateZones forbids saving it;
   // a legacy/corrupt row must not become match-everywhere — use '*').
   if (!z.cities.length && !z.provinces.length && !z.postals.length && !z.countries.length) return -1;
-  const city = norm(dest.city || ''), province = norm(dest.province || '');
+  // dec30-next90: canonical place identity — "Lahore." / zero-width /
+  // "Lahore, Punjab" / diacritic spellings are the seller's Lahore zone,
+  // not a cheaper catch-all. Empty canonical key matches nothing.
+  const city = canonicalPlaceKey(dest.city || ''), province = canonicalPlaceKey(dest.province || '');
   // Destination name/alias/ISO all canonicalize; unknown/empty = null and
   // can only match a '*' catch-all, never a country zone (fail closed).
   const country = canonicalCountryCode(dest.country || '');
   const postalHit = z.postals.length > 0 && postalMatches(z.postals, dest.postalCode || '');
-  const cityHit = z.cities.length > 0 && city !== '' && z.cities.map(norm).includes(city);
-  const provinceHit = z.provinces.length > 0 && province !== '' && z.provinces.map(norm).includes(province);
+  const cityHit = z.cities.length > 0 && city !== '' && z.cities.map(canonicalPlaceKey).includes(city);
+  const provinceHit = z.provinces.length > 0 && province !== '' && z.provinces.map(canonicalPlaceKey).includes(province);
   const countries = z.countries.map(c => c === '*' ? '*' : (canonicalCountryCode(c) || norm(c)));
   const countryHit = countries.length > 0 && !!country && countries.includes(country);
   if (z.postals.length && !postalHit) return -1;
@@ -255,8 +262,10 @@ export function quoteOptions(settings: any, opts: QuoteOpts): ShippingOption[] {
   // everywhere; absent keys keep the legacy flat behaviour. An invalid
   // flat fee likewise blocks instead of shipping free.
   const zonesCorrupt = s.shippingZones !== undefined && !Array.isArray(s.shippingZones);
+  // dec30-next83: canonical ' FLAT ' spelling blocked delivery outright.
   const uncovered = s.shippingUncovered === undefined || s.shippingUncovered === ''
-    || s.shippingUncovered === 'flat' ? 'flat' : 'block';
+    || (typeof s.shippingUncovered === 'string'
+      && s.shippingUncovered.trim().toLowerCase() === 'flat') ? 'flat' : 'block';
   if (!out.length && !zonesCorrupt && uncovered !== 'block' && !badNum(s.shippingFee)) {
     const free = storeFreeOver > 0 && subtotal >= storeFreeOver;
     out.push({
@@ -273,7 +282,9 @@ export function quoteOptions(settings: any, opts: QuoteOpts): ShippingOption[] {
     if (subtotal >= storeFreeOver) { out[0].fee = 0; out[0].free = true; }
     out.sort((a, b) => a.fee - b.fee);
   }
-  const hidePaid = !(s.shippingHidePaidWhenFree === false || s.shippingHidePaidWhenFree === 'false' || s.shippingHidePaidWhenFree === 0 || s.shippingHidePaidWhenFree === '0');
+  // dec30-next83: 'off'/'no'/' FALSE ' resurrected hide-paid (paid
+  // express options vanished when a free rate existed).
+  const hidePaid = !isOff(s.shippingHidePaidWhenFree);
   const delivery = hidePaid && out.some(o => o.free && o.fee === 0)
     ? out.filter(o => o.fee === 0) : out;
   for (const p of normalizePickupLocations(s.pickupLocations)) {

@@ -46,7 +46,18 @@ export function decryptCredentials(blob:string):Record<string,string>|null{
     d.setAuthTag(Buffer.from(tag,'base64'));
     const out=JSON.parse(Buffer.concat([d.update(Buffer.from(data,'base64')),d.final()]).toString('utf8'));
     // Plain object only: an array blob is not a credential set.
-    return out&&typeof out==='object'&&!Array.isArray(out)?out:null;
+    if(!out||typeof out!=='object'||Array.isArray(out))return null;
+    // Wrong-type values = unreadable doc (dec29-next77, next76 stored-
+    // doc rule at the shared envelope): String({})='[object Object]'
+    // was manufactured into a platform-mail API key, Meta token,
+    // store-mail password and webhook secret by consumers that coerced,
+    // while others kept the object as a "saved" credential. Every
+    // writer stores strings (platform-mail port included); a legacy
+    // numeric port is the one tolerated non-string, null = absent.
+    for(const[k,v]of Object.entries(out))
+      if(v!==null&&typeof v!=='string'&&!(k==='port'&&typeof v==='number'&&Number.isFinite(v)))
+        return null;
+    return out;
   }catch{return null}
 }
 
@@ -54,10 +65,23 @@ export interface ConnectionStatus{provider:string;status:string;mode:string;publ
 /** Masked statuses only — safe for the browser. */
 export async function connectionStatuses(storeId:string):Promise<ConnectionStatus[]>{
   const rows=await (prisma as any).storePaymentConnection.findMany({where:{storeId}});
-  return rows.map((r:any)=>({provider:r.provider,status:r.status,mode:r.mode,
-    publicLabel:r.publicLabel||'',hasCredentials:!!r.encryptedCredentials,
-    updatedAt:r.updatedAt?new Date(r.updatedAt).toISOString():null,
-    lastVerifiedAt:r.lastVerifiedAt?new Date(r.lastVerifiedAt).toISOString():null}));
+  // Honest status (dec29-next77): hasCredentials was !!blob, so an
+  // incomplete/undecryptable/disabled/sandbox-mode row claimed
+  // connected live keys on the dashboard ("Live at checkout", pay
+  // truth) while getConnection/connectedProviderIds refused it.
+  // Claim credentials only for a usable row with a complete set —
+  // the same rule checkout uses. Corrupt dates read as null, never
+  // a RangeError that 500s the whole payments page.
+  const iso=(v:any)=>{if(!v)return null;const d=new Date(v);
+    return Number.isNaN(d.getTime())?null:d.toISOString()};
+  return rows.map((r:any)=>{
+    const complete=!!r.encryptedCredentials&&isUsableConnection(r)
+      &&credentialsComplete(r.provider,decryptCredentials(r.encryptedCredentials));
+    return{provider:r.provider,status:complete?r.status:'ready',
+     mode:r.mode==='test'?'test':'live',
+     publicLabel:typeof r.publicLabel==='string'?r.publicLabel:'',
+     hasCredentials:complete,
+     updatedAt:iso(r.updatedAt),lastVerifiedAt:iso(r.lastVerifiedAt)};});
 }
 /** Fields that must all be present before a provider may take money.
  *  A half-saved connection (e.g. Stripe secret without webhook secret)
@@ -237,6 +261,29 @@ export function verifySafepaySignature(rawBody:string,header:string,secret:strin
   if(!header||!secret)return false;
   const expected=createHmac('sha512',secret).update(rawBody).digest('hex');
   return safeEq(expected,header.trim().toLowerCase());
+}
+
+/** dec30-next81: ONE Safepay event outcome. The route used to derive
+ *  paid/failed/refund independently (paid = succeeded OR success:true),
+ *  so a contradictory signed shape credited the paid leg: payment.failed
+ *  + success:true paid the order, payment.created + success:true
+ *  manufactured a payment from an unknown type, payment.refunded +
+ *  success:true ran the paid amount check and blocked the refund, and
+ *  payment.refunded + success:false still confirmed the refund. Now:
+ *  a known type and the success flag must agree, an unknown non-empty
+ *  type is never a payment, and only the legacy type-less success:true
+ *  shape still credits. Contradiction = 'ignored' (no claim consumed). */
+export function safepayEventOutcome(type:string,success:unknown):
+  'paid'|'failed'|'refunded'|'ignored'{
+  const t=String(type||'').trim().toLowerCase();
+  const yes=success===true||success==='true';
+  const no=success===false||success==='false';
+  if(t==='payment.succeeded')return no?'ignored':'paid';
+  if(t==='payment.failed'||t==='payment.cancelled'||t==='payment.canceled')
+    return yes?'ignored':'failed';
+  if(t==='payment.refunded')return no?'ignored':'refunded';
+  if(!t)return yes?'paid':'ignored';
+  return 'ignored';
 }
 
 /**

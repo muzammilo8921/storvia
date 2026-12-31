@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { MarketingConsent } from '@/components/marketing-consent';
 export default function Page() {
   const params = useParams();
-  const slug = String(params.storeSlug || '');
+  const slug = encodeURIComponent(String(params.storeSlug || '')); // dec30-next86 slug raw consent link murda karta tha
   return <MarketingConsent roman mode="unsubscribe" apiUrl={`/api/s/${slug}/unsubscribe`}
     backHref={`/s/${slug}`} backLabel="Store par wapas jayein" />;
 }

@@ -16,6 +16,7 @@ import { PanelPagination } from '@/components/panel-pagination';
 import { toast } from '@/components/toast';
 import { useConfirm } from '@/components/modal-drawer';
 import { humanError, NETWORK_ERROR } from '@/lib/human-status';
+import { matchPanelSearch } from './panel-search'; // dec31-next119
 import { SaveStatus } from '@/components/save-status';
 import { useUnsavedGuard } from '@/components/use-unsaved-guard';
 import {
@@ -24,9 +25,45 @@ import {
   collectionStats, productCountOf, previewSlug,
 } from '@/lib/collections';
 
-export function CollectionsCrud({ slug, items, products }: {
-  slug: string; items: CollectionLike[]; products: AssignableProduct[];
+// Corrupt rows (null, object title/image, string product count) crashed
+// the panel or printed as fact (next57).
+const cstr = (v: any) => typeof v === 'string' ? v : '';
+const ccount = (v: any) => typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+function normItems(v: any): CollectionLike[] {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<string>(); const out: CollectionLike[] = [];
+  for (const c of v) {
+    if (!c || typeof c !== 'object' || typeof c.id !== 'string' || !c.id || seen.has(c.id)) continue;
+    if (typeof c.title !== 'string' || !c.title) continue;
+    seen.add(c.id);
+    out.push({ id: c.id, title: c.title, slug: cstr(c.slug), description: cstr(c.description),
+      image: cstr(c.image), seoTitle: cstr(c.seoTitle), seoDescription: cstr(c.seoDescription),
+      ogImage: cstr(c.ogImage), noindex: c.noindex === true, createdAt: cstr(c.createdAt),
+      _count: { products: ccount(c._count?.products ?? c.productCount) } });
+  }
+  return out;
+}
+function normProducts(v: any): AssignableProduct[] {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<string>(); const out: AssignableProduct[] = [];
+  for (const x of v) {
+    if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id || seen.has(x.id)) continue;
+    if (typeof x.title !== 'string' || !x.title) continue;
+    seen.add(x.id);
+    out.push({ id: x.id, title: x.title, status: cstr(x.status) || undefined,
+      collectionId: typeof x.collectionId === 'string' ? x.collectionId : null,
+      collection: x.collection && typeof x.collection.title === 'string'
+        ? { id: cstr(x.collection.id), title: x.collection.title } : null });
+  }
+  return out;
+}
+
+export function CollectionsCrud({ slug, items: rawItems, products: rawProducts, canManage = true }: {
+  slug: string; items: CollectionLike[]; products: AssignableProduct[]; canManage?: boolean;
 }) {
+  // dec31-next120: staff may create/edit/assign, but Delete always 403'd.
+  const items = normItems(rawItems);
+  const products = normProducts(rawProducts);
   const router = useRouter();
   const confirm = useConfirm();
   const [form, setForm] = useState<CollectionForm>(emptyCollectionForm());
@@ -37,12 +74,12 @@ export function CollectionsCrud({ slug, items, products }: {
   const [filter, setFilter] = useState({ q: '', sort: 'newest', only: 'all' });
   const [pq, setPq] = useState('');
   const [page, setPage] = useState(1); const [perPage, setPerPage] = useState(20);
-  const setFilterPage = (next: typeof filter) => { setFilter(next); setPage(1); };
+  const setFilterPage = (next: typeof filter) => { setFilter(next); setPage(1); setRowResult(null); };
   const stats = useMemo(() => collectionStats(items, products), [items, products]);
   const visible = useMemo(() => filterCollections(items, filter.q, filter.sort, filter.only), [items, filter]);
   const curPage = Math.min(page, Math.max(1, Math.ceil(visible.length / perPage)));
   const pageRows = visible.slice((curPage - 1) * perPage, curPage * perPage);
-  const shownProducts = products.filter((p) => !pq.trim() || p.title.toLowerCase().includes(pq.trim().toLowerCase()));
+  const shownProducts = products.filter((p) => matchPanelSearch(p.title, pq));
   // Snapshot of the form as opened, so Cancel / switching rows / leaving the
   // page can warn instead of silently discarding edits (incl. bulk product
   // assignment). productIds are sorted so unchecking + rechecking a product
@@ -90,7 +127,8 @@ export function CollectionsCrud({ slug, items, products }: {
     try { r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); }
     catch { throw new Error(NETWORK_ERROR('That change')); }
     const d = await r.json().catch(() => ({}));
-    if (!r.ok || d?.ok === false) throw new Error(humanError({ status: r.status, server: typeof d?.error==='string'?d.error:undefined, action: 'That change',
+    // ok:'false' / empty-200 toasted "updated · N assigned" (APIs return ok:true).
+    if (!r.ok || d?.ok !== true) throw new Error(humanError({ status: r.status, server: typeof d?.error==='string'?d.error:undefined, action: 'That change',
       dataSafe: 'Nothing else was changed.' }));
     return d;
   }
@@ -106,14 +144,31 @@ export function CollectionsCrud({ slug, items, products }: {
     acting.current = true; setErr(''); setTitleErr('');
     setBusy('save');
     try {
-      const payload = collectionPayload(sentForm);
+      const payload:any = collectionPayload(sentForm);
+      // dec31-next121: staff PATCH drops SEO/slug silently (STAFF_FIELDS
+      // title/description/image) while toast said updated — omit them
+      // and lock the fields below. Staff create keeps SEO (POST accepts).
+      if (!canManage && (editing || createdIdRef.current)) { delete payload.seoTitle; delete payload.seoDescription; delete payload.ogImage; delete payload.noindex; delete payload.slug; }
       let id = editing?.id || createdIdRef.current; let savedSlug = editing?.slug;
-      if (id) { const d = await call(`/api/dashboard/${slug}/collections/${id}`, 'PATCH', payload); savedSlug = d.data?.slug || savedSlug; }
-      else { const d = await call(`/api/dashboard/${slug}/collections`, 'POST', payload); id = d.data?.id; savedSlug = d.data?.slug; createdIdRef.current = id || ''; }
-      if (!id) throw new Error('The collection may be saved — refresh the page and check before adding it again, so you do not get two copies.');
+      // Echo identity (next73): an ok:true echo naming another
+      // collection toasted "created · N assigned" and closed the form
+      // over the typing. APIs echo the saved row.
+      const echoOk = (d: any) => typeof d.data?.id === 'string' && !!d.data.id
+        && d.data.title === payload.title && (!id || d.data.id === id);
+      if (id) { const d = await call(`/api/dashboard/${slug}/collections/${id}`, 'PATCH', payload);
+        if (!echoOk(d)) throw new Error('Save could not be confirmed — your edits are still here. Check the collection list before saving again.');
+        savedSlug = typeof d.data?.slug === 'string' && d.data.slug ? d.data.slug : savedSlug; }
+      else { const d = await call(`/api/dashboard/${slug}/collections`, 'POST', payload);
+        if (!echoOk(d)) throw new Error('Save could not be confirmed — check the collection list before adding it again, so you do not get two copies. Your typing is still here.');
+        id = d.data.id; savedSlug = typeof d.data?.slug === 'string' ? d.data.slug : savedSlug; createdIdRef.current = id; }
       const { assign, unassign } = assignmentDiff(sentForm.productIds, products, id);
-      for (const pid of assign) await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: id });
-      for (const pid of unassign) await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: null });
+      // Assignment echoes must name the product + collection moved.
+      for (const pid of assign) { const d = await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: id });
+        if (d.data?.id !== pid || d.data?.collectionId !== id)
+          throw new Error('Putting products in could not be confirmed — press save again to retry; it uses the same collection, no duplicate.'); }
+      for (const pid of unassign) { const d = await call(`/api/dashboard/${slug}/products/${pid}`, 'PATCH', { collectionId: null });
+        if (d.data?.id !== pid || (d.data?.collectionId ?? null) !== null)
+          throw new Error('Taking products out could not be confirmed — press save again to retry; it uses the same collection, no duplicate.'); }
       // Newer edits typed during the save keep the form open + dirty.
       const newer = serialize(formRef.current) !== serialize(sentForm);
       if (newer) { snapshotRef.current = serialize(sentForm);
@@ -133,8 +188,12 @@ export function CollectionsCrud({ slug, items, products }: {
     if (acting.current) return; acting.current = true;
     setBusy(`dup-${c.id}`); setRowResult(null); // row action must not clear the open form's error
     try {
-      await call(`/api/dashboard/${slug}/collections`, 'POST',
+      const d = await call(`/api/dashboard/${slug}/collections`, 'POST',
         { title: `${c.title} copy`.slice(0, 120), description: c.description || '', image: c.image || '' });
+      // Echo must be the copy itself, not the original / another row.
+      if (!(typeof d.data?.id === 'string' && d.data.id && d.data.id !== c.id
+        && d.data.title === `${c.title} copy`.slice(0, 120)))
+        throw new Error('Copy could not be confirmed — check the collection list before copying again.');
       // Result in the row tapped, said once — was toast-only, far from the row.
       setRowResult({id:c.id, ok:true, text:`“${c.title}” duplicated (products stay in the original — assign them by editing the copy).`});
       router.refresh();
@@ -145,6 +204,7 @@ export function CollectionsCrud({ slug, items, products }: {
     try {
     const n = productCountOf(c);
     const openDirty = show && editing?.id === c.id && dirty;
+    const formAtTap = serialize(formRef.current);
     const ok = await confirm({ title: `Delete “${c.title}”?`, danger: true, confirmLabel: 'Delete',
       description: (n ? `Its ${n} product(s) are kept and become unassigned.` : 'This collection is empty.')
         + (openDirty ? ' Your unsaved edits to it in the open form will be discarded.' : '') });
@@ -153,8 +213,16 @@ export function CollectionsCrud({ slug, items, products }: {
     try { await call(`/api/dashboard/${slug}/collections/${c.id}`, 'DELETE');
       // Close only once it is really deleted — closing first discarded
       // the open form's edits even when the delete then failed.
-      if (show && editing?.id === c.id) { setShow(false); setEditing(null); setErr(''); }
-      setRowResult({id:c.id, ok:true, text:`“${c.title}” deleted.`}); router.refresh(); }
+      if (show && editing?.id === c.id) {
+        // Typing during the delete is kept as a new unsaved collection,
+        // not discarded with the deleted row's form.
+        if (serialize(formRef.current) !== formAtTap) {
+          setEditing(null); snapshotRef.current = serialize(emptyCollectionForm());
+          setRowResult({id:c.id, ok:true, text:`“${c.title}” deleted — what you typed is kept above as a new unsaved collection.`});
+        } else { setShow(false); setEditing(null); setErr('');
+          setRowResult({id:c.id, ok:true, text:`“${c.title}” deleted.`}); }
+      } else setRowResult({id:c.id, ok:true, text:`“${c.title}” deleted.`});
+      router.refresh(); }
     catch (ex: any) { setRowResult({id:c.id, ok:false, text:ex.message}); } finally { setBusy(''); }
     } finally { acting.current = false; }
   }
@@ -168,7 +236,8 @@ export function CollectionsCrud({ slug, items, products }: {
   const shownWillMove = shownProducts.filter((p) =>
     !form.productIds.includes(p.id) && p.collectionId && p.collectionId !== editing?.id).length;
   const selectShown = () => setForm((f) => ({
-    ...f, productIds: [...new Set([...f.productIds, ...shownProducts.map((p) => p.id)])],
+    // Staff can move draft products only (live product PATCH 403s).
+    ...f, productIds: [...new Set([...f.productIds, ...shownProducts.filter((p) => canManage || p.status === 'draft').map((p) => p.id)])],
   }));
   const unselectShown = () => setForm((f) => {
     const shown = new Set(shownProducts.map((p) => p.id));
@@ -185,7 +254,7 @@ export function CollectionsCrud({ slug, items, products }: {
     </div>
 
     <div className="card sv-filter-row" style={{ padding: 16, marginBottom: 16 }}>
-      <input id="col-search" className="input" type="search" aria-label="Search collections by name or description" placeholder="Search collections…" value={filter.q}
+      <input dir="auto" id="col-search" className="input" type="search" aria-label="Search collections by name or description" placeholder="Search collections…" value={filter.q}
         onChange={(e) => setFilterPage({ ...filter, q: e.target.value })} />
       <CustomSelect id="col-show" className="input" aria-label="Show" value={filter.only}
         onChange={(e) => setFilterPage({ ...filter, only: e.target.value })}>
@@ -207,11 +276,11 @@ export function CollectionsCrud({ slug, items, products }: {
       <h3 style={{ marginTop: 0 }}>{editing ? `Edit “${editing.title}”` : 'New collection'}</h3>
       <div className="form-grid">
         <div><label htmlFor="col-title">Title *</label>
-          <input id="col-title" className="input" required autoFocus maxLength={120} value={form.title} placeholder="e.g. New Arrivals"
+          <input dir="auto" id="col-title" className="input" required autoFocus maxLength={120} value={form.title} placeholder="e.g. New Arrivals"
             aria-invalid={!!titleErr} aria-describedby={titleErr ? 'col-title-err' : undefined}
             onChange={(e) => { setForm({ ...form, title: e.target.value }); setTitleErr(''); setErr(''); }} />
           {titleErr && <p id="col-title-err" role="alert" style={{ color: '#b91c1c', fontWeight: 700, margin: '6px 0 0', fontSize: 13 }}>{titleErr}</p>}
-          <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>
+          <p className="muted" style={{ fontSize: 13, margin: '6px 0 0' }}>
             Storefront link: /s/{slug}/collections/{form.slug || previewSlug(form.title)}
             {' '}(renaming the title never changes the address)</p></div>
         <div style={{ gridColumn: '1/-1' }}><ProductImageField slug={slug} value={form.image}
@@ -220,19 +289,24 @@ export function CollectionsCrud({ slug, items, products }: {
           <textarea id="col-desc" className="input" rows={3} maxLength={5000} value={form.description}
             onChange={(e) => { setForm({ ...form, description: e.target.value }); setErr(''); }} /></div>
         <div style={{ gridColumn: '1/-1' }}>
+          {!canManage && editing && <p className="muted" role="status" style={{ fontSize: 13 }}>SEO is owner/admin only when editing — your title, description, image and draft-product assignment still save.</p>}
+          <fieldset disabled={!canManage && !!editing} style={{border:0,padding:0,margin:0,minWidth:0}}>
           <SeoFields value={form} fallbackTitle={form.title} fallbackDescription={form.description}
             urlPrefix={`/s/${slug}/collections/`}
             onChange={(v) => setForm({ ...form, ...v })} />
+          </fieldset>
         </div>
         <div style={{ gridColumn: '1/-1' }}>
           <label htmlFor="col-product-filter">Products in this collection ({form.productIds.length} selected)</label>
-          <input id="col-product-filter" className="input" type="search" placeholder="Filter products…" value={pq} onChange={(e) => setPq(e.target.value)} />
+          {!canManage && <p className="muted" role="status" style={{ fontSize: 13, margin: '6px 0 0' }}>Staff can assign draft products only — live products are locked (owner/admin moves them).</p>}
+          <input id="col-product-filter" className="input" type="search" placeholder="Filter products…" value={pq} onChange={(e) => setPq(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !(e.nativeEvent as any).isComposing) e.preventDefault(); }} />
           {products.length > 0 && <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn secondary small" style={{ minHeight: 44 }} disabled={shownProducts.length === 0 || shownSelected === shownProducts.length}
               onClick={selectShown}>Select shown ({shownProducts.length})</button>
             <button type="button" className="btn secondary small" style={{ minHeight: 44 }} disabled={shownSelected === 0}
               onClick={unselectShown}>Unselect shown</button>
-            <span className="muted" style={{ fontSize: 12 }} aria-live="polite">
+            <span className="muted" style={{ fontSize: 13 }} aria-live="polite">
               {shownSelected} of {shownProducts.length} shown selected
               {hiddenSelected > 0 ? ` · ${hiddenSelected} more selected outside this filter (kept)` : ''}
               {shownWillMove > 0 ? ` · selecting shown moves ${shownWillMove} product(s) out of other collections` : ''}
@@ -242,8 +316,9 @@ export function CollectionsCrud({ slug, items, products }: {
             {products.length === 0 && <p className="muted" style={{ fontSize: 13 }}>No products yet — add products first, then assign them here.</p>}
             {shownProducts.map((p) => {
               const elsewhere = p.collectionId && p.collectionId !== editing?.id;
-              return <label key={p.id} className="row" style={{ gap: 10, fontWeight: 400, minHeight: 44, cursor: 'pointer' }}>
-                <input type="checkbox" style={{ width: 20, height: 20 }}
+              const staffLocked = !canManage && p.status !== 'draft';
+              return <label key={p.id} className="row" style={{ gap: 10, fontWeight: 400, minHeight: 44, cursor: staffLocked ? 'not-allowed' : 'pointer', opacity: staffLocked ? 0.65 : 1 }}>
+                <input type="checkbox" style={{ width: 20, height: 20 }} disabled={staffLocked}
                   checked={form.productIds.includes(p.id)} onChange={() => toggleProduct(p.id)} />
                 <span>{p.title}{p.status === 'draft' ? ' (draft — hidden from shoppers)' : p.status === 'archived' ? ' (in trash)' : ''}
                   {elsewhere && <span className="muted"> — currently in “{p.collection?.title || 'another collection'}”, selecting moves it here</span>}
@@ -254,9 +329,10 @@ export function CollectionsCrud({ slug, items, products }: {
         </div>
       </div>
       {err && <div className="error" role="alert" style={{ marginTop: 18 }}>{err}</div>}
-      <div className="row" style={{ marginTop: 18 }}>
-        <button className="btn" disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Save collection'}</button>
-        <button type="button" className="btn secondary" disabled={busy === 'save'} onClick={closeForm}>Cancel</button>
+      {/* dec30-next87: dirty Save sticks above the bottom nav. */}
+      <div className={`row${dirty||busy==='save'?' set-savebar':''}`} style={{ marginTop: 18, flexWrap:'nowrap',gap:8,padding:'8px 10px',borderRadius:16,background:'rgba(255,255,255,.92)',border:'1px solid rgba(132,204,22,.45)',boxShadow:'0 12px 30px rgba(80,110,40,.16)',backdropFilter:'blur(10px)' }}>
+        <button className="btn" style={{minHeight:44,flex:'1 1 auto',minWidth:0,whiteSpace:'normal',padding:'8px 10px',fontSize:13,lineHeight:1.25}} disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Save collection'}</button>
+        <button type="button" className="btn secondary" style={{minHeight:44,padding:'10px 12px'}} disabled={busy === 'save'} onClick={closeForm}>Cancel</button>
         {/* Fresh blank form must not claim green "Saved"; status lives by Save. */}
         {(editing || dirty) && <SaveStatus dirty={dirty} busy={busy === 'save'} />}
       </div>
@@ -270,14 +346,14 @@ export function CollectionsCrud({ slug, items, products }: {
         : <table><thead><tr><th>Image</th><th>Title</th><th>Products</th><th>Storefront</th><th>Actions</th></tr></thead>
           <tbody>{pageRows.map((c) => <tr key={c.id}>
             <td>{c.image ? <img src={c.image} alt={`${c.title} collection`} loading="lazy" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 10 }} /> : '—'}</td>
-            <td><b>{c.title}</b><br /><span className="muted" style={{ fontSize: 12 }}>{c.slug}</span>
-              {c.description ? <><br /><span className="muted" style={{ fontSize: 12 }}>{c.description.slice(0, 90)}{c.description.length > 90 ? '…' : ''}</span></> : null}</td>
-            <td>{productCountOf(c) === 0 ? <span className="pill">Empty</span> : productCountOf(c)}</td>
+            <td><b>{c.title}</b><br /><span className="muted" style={{ fontSize: 13 }}>{c.slug}</span>
+              {c.description ? <><br /><span className="muted" style={{ fontSize: 13 }}>{c.description.slice(0, 90)}{c.description.length > 90 ? '…' : ''}</span></> : null}</td>
+            <td data-label="Products">{productCountOf(c) === 0 ? <span className="pill">Empty</span> : productCountOf(c)}</td>
             <td><a href={`/s/${slug}/collections/${c.slug}`} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, padding: '0 6px' }} aria-label={`View ${c.title} on storefront (opens in new tab)`}>View</a></td>
             <td><div className="row">
               <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy} aria-label={`Edit ${c.title}`} onClick={() => open(c)}>Edit</button>
               <button className="btn secondary small" style={{ minHeight: 44 }} disabled={!!busy} aria-label={`Duplicate ${c.title}`} onClick={() => duplicate(c)}>{busy === `dup-${c.id}` ? 'Duplicating…' : 'Duplicate'}</button>
-              <button className="btn danger small" style={{ minHeight: 44 }} disabled={!!busy} aria-label={`Delete ${c.title}`} onClick={() => del(c)}>{busy === `del-${c.id}` ? 'Deleting…' : 'Delete'}</button>
+              {canManage && <button className="btn danger small" style={{ minHeight: 44 }} disabled={!!busy} aria-label={`Delete ${c.title}`} onClick={() => del(c)}>{busy === `del-${c.id}` ? 'Deleting…' : 'Delete'}</button>}
             </div>
             {rowResult && rowResult.id === c.id &&
               <p role={rowResult.ok ? 'status' : 'alert'} style={{ margin:'8px 0 0', fontSize:13, fontWeight:650, ...(rowResult.ok ? {} : {color:'#b91c1c'}) }}>{rowResult.text}</p>}

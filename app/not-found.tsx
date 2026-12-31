@@ -18,7 +18,7 @@ export default function NotFound() {
   return (
     <div className="sv-home" id="top">
       <HomeNav user={false} base="/" />
-      <section aria-labelledby="nf-title">
+      <main><section aria-labelledby="nf-title">
         <div className="sv-wrap" style={{ textAlign: 'center' }}>
           <span className="sv-eyebrow"><i aria-hidden="true" />404</span>
           <h1 id="nf-title" style={{ fontSize: 'clamp(34px,6vw,54px)', margin: '14px 0 10px' }}>
@@ -39,7 +39,7 @@ export default function NotFound() {
             ))}
           </nav>
         </div>
-      </section>
+      </section></main>
       <HomeFooter user={false} base="/" />
     </div>
   );

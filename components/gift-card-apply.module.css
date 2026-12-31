@@ -38,7 +38,7 @@
 .bar span{display:block;height:100%;border-radius:999px;
   background:linear-gradient(90deg,#a3e635,#65a30d);transition:width .6s cubic-bezier(.2,1,.3,1)}
 .detail{margin:8px 0 0;font-size:.88em;color:#4d642f}
-.msg{margin:8px 2px 0;font-size:.9em;animation:slide .3s ease}
+.msg{margin:8px 2px 0;font-size:.9em;animation:slide .3s ease;overflow-wrap:anywhere}
 .err{color:#b91c1c}.hint{color:#6b7a5e}
 @keyframes pop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
 @keyframes slide{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}

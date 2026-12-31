@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { money } from '@/lib/utils';
 import { getOwnerKpis } from '@/lib/owner-kpis';
+import { panelLabel } from '@/components/panel-label';
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Owner home'}; // dec30-next99 own tab title (was layout default)
 
 const CSS = `
 .ov-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
@@ -150,19 +152,19 @@ export default async function Page() {
         {k.topStores.length === 0 ? <p className="muted">No sales yet — stores appear here after their first order.</p> : <table><tbody>{k.topStores.map(r => <tr key={r.store!.id}>
           <td><Link href={`/owner/stores/${r.store!.id}`} className="ov-link">{r.store!.name}</Link>
             <div className="muted">{r.orders} orders</div></td>
-          <td><span className="pill">{r.store!.plan==='trial'?'Free month':r.store!.plan}</span></td><td>{money(r.revenue)}</td></tr>)}</tbody></table>}</div>
+          <td><span className="pill">{r.store!.plan==='trial'?'Free month':panelLabel(r.store!.plan)}</span></td><td>{money(r.revenue)}</td></tr>)}</tbody></table>}</div>
       <div className="card ov-rise" style={{ animationDelay: '700ms' }}><div className="ov-cardhead"><h3>Plans &amp; orders by status</h3><Link href="/owner/plans" className="ov-link ov-viewall">Manage plans →</Link></div>
         {k.planRows.length === 0 ? <p className="muted">No stores yet — plans fill in when the first seller joins.</p> : <table><tbody>
-          {k.planRows.map(r => <tr key={r.plan}><td><span className="pill">{r.plan==='trial'?'Free month':r.plan}</span></td>
+          {k.planRows.map(r => <tr key={r.plan}><td><span className="pill">{r.plan==='trial'?'Free month':panelLabel(r.plan)}</span></td>
             <td>{r.stores} stores{r.price > 0 ? ` · ${r.paying} paying` : ''}</td><td>{r.price > 0 ? `${money(r.price)}/mo · MRR ${money(r.mrr)}` : 'Free'}</td></tr>)}
         </tbody></table>}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-          {k.statusRows.map(s => <span className="pill" key={s.status}>{s.status.replaceAll('_', ' ')}: {s.count} · {money(s.total)}</span>)}
+          {k.statusRows.map(s => <span className="pill" key={s.status}>{panelLabel(s.status)}: {s.count} · {money(s.total)}</span>)}
         </div></div>
       <div className="card ov-rise" style={{ animationDelay: '760ms' }}><div className="ov-cardhead"><h3>Newest stores</h3></div>
         {k.recentStores.length === 0 ? <p className="muted">No seller has joined yet. New stores will appear here. <Link href="/signup" className="ov-link">View signup page →</Link></p> : <table><tbody>{k.recentStores.slice(0, 5).map(s => <tr key={s.id}>
           <td><Link href={`/owner/stores/${s.id}`} className="ov-link">{s.name}</Link><div className="muted">{s.owner.email}</div></td>
-          <td><span className="pill">{s.plan==='trial'?'Free month':s.plan}</span></td><td>{s._count.products} products<br />{s._count.orders} orders</td></tr>)}</tbody></table>}</div>
+          <td><span className="pill">{s.plan==='trial'?'Free month':panelLabel(s.plan)}</span></td><td>{s._count.products} products<br />{s._count.orders} orders</td></tr>)}</tbody></table>}</div>
     </div>
     {checklist.length > 0 && <div className="card ov-setup">
       <h3>Setup</h3>

@@ -4,7 +4,9 @@ import {prisma} from '@/lib/prisma';
 import {requireOwner} from '@/lib/auth';
 import {OwnerUserActions} from '@/components/owner-user-actions';
 import {parseOwnerUserFilters,ownerUserWhere} from '@/lib/owner-users';
+import {planLabel} from '@/components/panel-label';
 export const dynamic='force-dynamic';
+export const metadata={title:'Users'}; // dec30-next99 own tab title (was layout default)
 import {ownerEmail} from '@/lib/owner-role';
 const PRIMARY_OWNER=ownerEmail(); // env-only, '' when unset
 import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
@@ -66,8 +68,8 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
     <td><span className="pill">{(u as any).role==='OWNER'?'Owner':'User'}</span></td>
     <td><span className="pill"><span className="ou-dot" style={{background:(u as any).status==='suspended'?'#f43f5e':'#22c55e'}}/>{(u as any).status==='suspended'?'Suspended':'Active'}</span></td>
     <td>{u.stores.length===0?<span className="muted">No stores</span>:<div style={{display:'grid',gap:4}}>{u.stores.map(s=>
-      <span key={s.id}><Link href={`/owner/stores/${s.id}`} style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>{s.name}</Link> <span className="muted">/{s.slug} · {s.plan} · {s.status==='suspended'?'Suspended':'Active'}</span></span>)}</div>}</td>
-    <td>{u.createdAt.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}</td>
+      <span key={s.id}><Link href={`/owner/stores/${s.id}`} style={{display:'inline-flex',alignItems:'center',minHeight:44,fontWeight:700}}>{s.name}</Link> <span className="muted">/{s.slug} · {planLabel(s.plan)} · {s.status==='suspended'?'Suspended':'Active'}</span></span>)}</div>}</td>
+    <td data-label="Joined">{u.createdAt.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}</td>
     <td><OwnerUserActions userId={u.id} email={u.email} status={(u as any).status} role={(u as any).role} isSelf={isSelf} unblockOnly={isPrimary}/></td></tr>})}</tbody></table></div>
   <PanelPagination page={currentPage} perPage={perPage} total={filtered} label="Users pages"
    hrefTemplate={`${qs(1).replace('page=1','page={page}')}&per={per}`}/>

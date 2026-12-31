@@ -25,7 +25,9 @@ const normCollections=(v:any):Coll[]=>{
  for(const c of Array.isArray(v)?v:[]){
   if(!c||typeof c!=='object')continue;
   const slug=txt(c.slug).trim();
-  if(!slug||seen.has(slug))continue;seen.add(slug);
+  /* "summer" + "SUMMER" both listed; the bound one read
+     /collections/SUMMER though slugs are lower-case (next59). */
+  if(!slug||seen.has(slug.toLowerCase()))continue;seen.add(slug.toLowerCase());
   const n=c._count?.products;
   out.push({slug,title:txt(c.title).trim()||slug,
    count:typeof n==='number'&&Number.isFinite(n)&&n>=0?Math.round(n):null});}
@@ -45,7 +47,7 @@ export function FeaturedCollectionEditor({storeSlug:storeSlugRaw,section:section
   fetch(`/api/dashboard/${encodeURIComponent(storeSlug)}/collections`)
    .then(r=>r.ok?r.json():Promise.reject())
    .then(d=>{if(!live)return;
-    if(d?.ok===false||!Array.isArray(d?.data)){setFailed(true);return;}
+    if(d?.ok!==true||!Array.isArray(d?.data)){setFailed(true);return;}
     setCollections(normCollections(d.data));})
    .catch(()=>{if(live)setFailed(true)});
   return()=>{live=false};
@@ -62,22 +64,35 @@ export function FeaturedCollectionEditor({storeSlug:storeSlugRaw,section:section
   showViewAll:yes(rawSettings.showViewAll??FEATURED_COLLECTION_DEFAULTS.showViewAll)?'true':'false',
   hideSoldOut:yes(rawSettings.hideSoldOut)?'true':'false',
   showCollectionImage:yes(rawSettings.showCollectionImage)?'true':'false',
-  viewAllText:txt(rawSettings.viewAllText,FEATURED_COLLECTION_DEFAULTS.viewAllText)};
+  /* Spaces-only view-all text rendered a blank button on the
+     storefront (next59 probe); '' stays blank while typing and
+     blur restores the default below. */
+  viewAllText:typeof rawSettings.viewAllText==='string'
+   &&rawSettings.viewAllText!==''&&!rawSettings.viewAllText.trim()
+   ?FEATURED_COLLECTION_DEFAULTS.viewAllText
+   :txt(rawSettings.viewAllText,FEATURED_COLLECTION_DEFAULTS.viewAllText)};
  const setSetting=(k:string,v:string)=>onChange({settings:{...settings,[k]:v}});
  const slug=txt(section.collectionSlug).trim();
- const bound=(collections||[]).find(c=>c.slug===slug);
+ /* Stored "Summer" never matched slug "summer": the section read
+    "no longer exists / hidden" though the collection is right
+    there (next56 probe). Slugs are lower-case; match that way and
+    show the real slug. */
+ const bound=(collections||[]).find(c=>c.slug===slug)
+  ||(collections||[]).find(c=>c.slug.toLowerCase()===slug.toLowerCase());
  const orphan=!!slug&&collections!==null&&!bound;
  return <div style={{width:'100%',display:'grid',gap:8}}>
   {failed||collections===null&&slug
    ?<input className="input" placeholder="Collection slug (bind products)" value={slug}
       aria-label="Collection slug"
       onChange={e=>onChange({collectionSlug:e.target.value.trim()})}/>
-   :<CustomSelect className="input" value={slug} onChange={e=>onChange({collectionSlug:e.target.value})}
+   :<CustomSelect className="input" value={bound?bound.slug:slug} onChange={e=>onChange({collectionSlug:e.target.value})}
       aria-label="Featured collection">
      <option value="">— Choose a collection —</option>
      {orphan&&<option value={slug}>{slug} (not found)</option>}
-     {(collections||[]).map(c=><option key={c.slug} value={c.slug}>
-      {c.title}{countLabel(c)}</option>)}
+     {(collections||[]).map(c=>{const dup=(collections||[]).filter(x=>
+       x.title===c.title&&x.count===c.count).length>1;
+      return <option key={c.slug} value={c.slug}>
+      {c.title}{countLabel(c)}{dup?` — /${c.slug}`:''}</option>})}
     </CustomSelect>}
   {failed&&<p className="error" style={{margin:0}}>Collections could not be loaded — type the collection slug above, or reload the page.</p>}
   {collections!==null&&collections.length===0&&
@@ -88,9 +103,15 @@ export function FeaturedCollectionEditor({storeSlug:storeSlugRaw,section:section
    <p className="muted" style={{margin:0}}>No collection bound yet — your featured/latest products show until you choose one.</p>}
   <div className="form-grid">
    <div><label>Products to show</label>
-    <input className="input" type="number" min={2} max={24} value={settings.productsToShow}
+    {/* Clearing the field snapped straight back to 8, so typing a
+        new number meant fighting the input (next56 probe). Allow
+        blank while typing; clamp on blur. */}
+    <input className="input" type="text" inputMode="numeric" autoComplete="off"
+     value={rawSettings.productsToShow===''?'':settings.productsToShow}
      aria-label="Products to show"
-     onChange={e=>setSetting('productsToShow',e.target.value)}/></div>
+     onChange={e=>setSetting('productsToShow',e.target.value)}
+     onBlur={e=>setSetting('productsToShow',
+      String(intIn(e.target.value,2,24,8)))}/></div>
    <div><label>Columns (desktop)</label>
     <CustomSelect className="input" value={settings.columns} onChange={e=>setSetting('columns',e.target.value)}
      aria-label="Columns (desktop)">
@@ -117,6 +138,7 @@ export function FeaturedCollectionEditor({storeSlug:storeSlugRaw,section:section
   </div>
   {settings.showViewAll==='true'&&<input className="input" placeholder="View-all button text"
    aria-label="View-all button text"
-   value={settings.viewAllText} maxLength={60} onChange={e=>setSetting('viewAllText',e.target.value)}/>}
+   value={settings.viewAllText} maxLength={60} onChange={e=>setSetting('viewAllText',e.target.value)}
+   onBlur={e=>{if(!e.target.value.trim())setSetting('viewAllText',FEATURED_COLLECTION_DEFAULTS.viewAllText)}}/>}
  </div>;
 }

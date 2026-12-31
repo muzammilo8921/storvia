@@ -1,5 +1,5 @@
 import React from 'react';
-import {isPublicHttpUrl,isSafeInternalPath} from './url-guard';
+import {isPublicHttpUrl,isSafeInternalPath,isSafeActionLink} from './url-guard';
 /** Blog helpers (agent 076): pure, no schema change. Body is plain text with
  * markdown-lite: #/## / ### headings (anchored, TOC-ready), "- " and
  * "1. " lists, "> " quotes, --- dividers, **bold**, *italic*, `code`,
@@ -52,7 +52,7 @@ function inline(text:string,keyPrefix:string):React.ReactNode[]{
     style={{maxWidth:'100%',borderRadius:14,display:'block',margin:'14px auto'}}/>);
    else if(m[1])out.push(m[1]);}
   else if(m[3]){const ext=/^https?:\/\//i.test(m[4]);
-   if(/^(mailto:|tel:|#)/i.test(m[4])||okUrl(m[4]))
+   if(m[4].startsWith('#')||(/^(mailto:|tel:)/i.test(m[4])&&isSafeActionLink(m[4]))||okUrl(m[4])) // dec29-next64: no bcc/header mailto
     out.push(<a key={keyPrefix+i++} href={m[4]} {...(ext?{target:'_blank',rel:'noopener noreferrer'}:{})}
      style={{textDecoration:'underline'}}>{m[3]}</a>);
    else out.push(m[3]);}

@@ -45,6 +45,7 @@ export async function generateMetadata({params}:{params:Promise<{storeSlug:strin
 export default async function Page({params}:{params:Promise<{storeSlug:string;policy:string}>}){
  const {storeSlug,policy}=await params;const found=await load(storeSlug,policy);
  if(!found)notFound();
+ const enc=encodeURIComponent(storeSlug);const storeName=typeof found.store.name==='string'?found.store.name.slice(0,80):'Store';const title=typeof found.title==='string'?found.title.slice(0,160):'Policy'; // dec30-next86 slug raw/be-had naam/title
  return <div className={styles.wrap}>
   <JsonLd data={[breadcrumbJsonLd([
    {name:found.store.name,path:storeCanonicalUrl(found.store as any,'/')},
@@ -54,24 +55,24 @@ export default async function Page({params}:{params:Promise<{storeSlug:string;po
     relPath:`/policies/${found.def.slug}`,description:metaDescription(found.body),
     updatedAt:found.page?.updatedAt})]}/>
   <nav aria-label="Safhay ka rasta" className={styles.crumb}>
-   <Link href={`/s/${storeSlug}`}>{found.store.name}</Link>
+   <Link href={`/s/${enc}`}>{storeName}</Link>
    <span className={styles.crumbSep} aria-hidden="true">/</span>
-   <Link href={`/s/${storeSlug}/policies`}>Store ki policies</Link>
+   <Link href={`/s/${enc}/policies`}>Store ki policies</Link>
    <span className={styles.crumbSep} aria-hidden="true">/</span>
-   <span aria-current="page">{found.title}</span>
+   <span aria-current="page">{title}</span>
   </nav>
   <div className={styles.head}>
    <span className={styles.icon}><PolicyIcon policyKey={found.def.key}/></span>
-   <h1>{found.title}</h1>
+   <h1>{title}</h1>
   </div>
-  {found.isDefault&&<p className={styles.defaultNote} role="note">Ye aam rehnumai hai — <b>{found.store.name}</b> ne apni policy abhi khud nahi likhi. Order se pehle wapsi, delivery aur refund ki sharaait store se confirm kar lein.</p>}
+  {found.isDefault&&<p className={styles.defaultNote} role="note">Ye aam rehnumai hai — <b>{storeName}</b> ne apni policy abhi khud nahi likhi. Order se pehle wapsi, delivery aur refund ki sharaait store se confirm kar lein.</p>}
   <div className="sv-prose" dangerouslySetInnerHTML={{__html:renderPageBody(found.body)}}/>
   <hr className={styles.rule}/>
   <nav aria-label="Store ki sab policies" className={styles.nav}>
-   <Link className={styles.pill} href={`/s/${storeSlug}/policies`}>Sab policies</Link>
-   <span className={`${styles.pill} ${styles.pillCurrent}`} aria-current="page">{found.title}</span>
+   <Link className={styles.pill} href={`/s/${enc}/policies`}>Sab policies</Link>
+   <span className={`${styles.pill} ${styles.pillCurrent}`} aria-current="page">{title}</span>
    {found.others.map(p=>
-    <Link key={p.key} className={styles.pill} href={`/s/${storeSlug}/policies/${p.slug}`}>{POLICY_ROMAN[p.key].title}</Link>)}
+    <Link key={p.key} className={styles.pill} href={`/s/${enc}/policies/${p.slug}`}>{POLICY_ROMAN[p.key].title}</Link>)}
   </nav>
  </div>;
 }

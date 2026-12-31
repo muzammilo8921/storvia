@@ -63,6 +63,28 @@ export function orderNumberCandidates(raw: string): string[] {
     `#${bare}`, normalizeOrderNumber(exact)].filter(Boolean))];
 }
 
+/** dec30-next81: pick THE order a typed number + contact proof means.
+ *  Alternate spellings collide across distinct orders in one store
+ *  (#1001 imported vs 1001 imported vs SV-1001 native), and the old
+ *  candidates.find(contactMatch) bound whichever row the DB returned
+ *  first: typing your exact number could track / return / link a
+ *  different order, and returns could combine an email proof for one
+ *  order with a phone proof for another. Rules, fail-closed:
+ *  - an exact typed-spelling candidate exists: only it may be picked,
+ *    and only when the contact proof matches it (no substitution);
+ *  - otherwise exactly one contact-matching candidate may be picked
+ *    (the legit alternate-spelling lookup);
+ *  - zero or several contact matches: null (generic not-found). */
+export function pickOrderCandidate<T extends { number: string }>(
+  candidates: T[], raw: string, contactMatches: (o: T) => boolean,
+): T | null {
+  const exact = String(raw || '').trim().replace(/\s+/g, '');
+  const exactHit = candidates.find(o => o.number === exact);
+  if (exactHit) return contactMatches(exactHit) ? exactHit : null;
+  const hits = candidates.filter(contactMatches);
+  return hits.length === 1 ? hits[0] : null;
+}
+
 export function toTrackedOrder(order: any, currency = 'Rs', extra: {
   courier?: TrackedOrder['courier'];
   variantOptionsByProduct?: Record<string, string[]>;

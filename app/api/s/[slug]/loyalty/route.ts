@@ -7,6 +7,7 @@ import { clientIp } from '@/lib/rate-limit';
 import { loyaltyEnabled, loyaltyConfig, loyaltyBalance, quoteRedemption, pointsForAmount, loyaltyHistory } from '@/lib/loyalty';
 import { getCustomerSession } from '@/lib/customer-account';
 import {jsonRoute} from '@/lib/api-error';
+import {canonicalEmailIdentity} from '@/lib/email-identity';
 
 /** Storefront loyalty: balance lookup + redemption quote (no deduction here;
  *  points are spent atomically inside checkout — see complete100/059.md). */
@@ -30,7 +31,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
   // Cap AFTER the session check, keyed email+IP, durable: the old
   // pre-auth in-memory bucket keyed by email alone let anyone burn a
   // victim's 20 lookups/hour and lock them out of their own balance.
-  if (await sharedRateLimited(null, 'loyalty:' + slug, email + '|' + clientIp(req.headers), 60, 3600_000))
+  if (await sharedRateLimited(null, 'loyalty:' + slug, canonicalEmailIdentity(email) + '|' + clientIp(req.headers), 60, 3600_000))
     return NextResponse.json({ error: 'Too many lookups. Try later.' }, { status: 429 });
   const cfg = loyaltyConfig(store as any);
   const bal = await loyaltyBalance(store.id, email);
@@ -50,7 +51,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const session = await getCustomerSession(store.id).catch(() => null);
   if (!session || session.email.toLowerCase() !== p.data.email.toLowerCase())
     return NextResponse.json({ error: 'Sign in with your account to spend loyalty points.', signInRequired: true }, { status: 401 });
-  if (await sharedRateLimited(null, 'loyalty-quote:' + slug, p.data.email.toLowerCase() + '|' + clientIp(req.headers), 60, 3600_000))
+  if (await sharedRateLimited(null, 'loyalty-quote:' + slug, canonicalEmailIdentity(p.data.email) + '|' + clientIp(req.headers), 60, 3600_000))
     return NextResponse.json({ error: 'Too many requests. Try later.' }, { status: 429 });
   const cfg = loyaltyConfig(store as any);
   const bal = await loyaltyBalance(store.id, p.data.email);

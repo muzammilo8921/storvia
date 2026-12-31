@@ -4,6 +4,7 @@
 import { prisma } from './prisma';
 import { parseTags, isPaidOrder, type CustomerFacts } from './customer-segments';
 import type { CustomerExportRow } from './customer-csv';
+import { maskedActorIdentity } from './whatsapp-otp-shared'; // dec31-next118: reserved phone-only actor masked
 
 export type CrmCustomer = CustomerFacts & {
   address: string; note: string; cancelledCount: number;
@@ -60,7 +61,7 @@ export const toExportRow = (c: CrmCustomer): CustomerExportRow => ({
 export async function logCustomerEvent(storeId: string, customerId: string, type: string, body: string, actor = '') {
   try {
     await prisma.customerEvent.create({
-      data: { storeId, customerId, type, body: body.slice(0, 2000), actor: actor.slice(0, 200) },
+      data: { storeId, customerId, type, body: body.slice(0, 2000), actor: maskedActorIdentity(actor).slice(0, 200) },
     });
   } catch { /* timeline is best-effort, the mutation itself already succeeded */ }
 }

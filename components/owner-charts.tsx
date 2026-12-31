@@ -1,8 +1,27 @@
 import type { DayPoint, Slice } from '@/lib/owner-analytics';
 import { money } from '@/lib/utils';
+import { planLabel } from '@/components/panel-label';
 
 /** Dependency-free SVG charts (server-rendered, glass styling) for the owner portal. */
 const COLORS = ['#8b5cf6', '#f59e0b', '#38bdf8', '#34d399', '#f472b6', '#facc15', '#94a3b8', '#fb7185'];
+/* Corrupt series/slices (null rows, object labels, string/negative/
+   Infinity counts) crashed owner analytics or printed NaN shares.
+   Normalise every chart input to real rows and finite counts. */
+const cnum=(v:any)=>typeof v!=='boolean'&&v!=null&&v!==''&&Number.isFinite(Number(v))?Math.max(0,Number(v)):0;
+const ctxt=(v:any,fb='—')=>typeof v==='string'&&v.trim()?v:typeof v==='number'&&Number.isFinite(v)?String(v):fb;
+const normSeries=(raw:any):DayPoint[]=>{
+  /* Duplicate dates plotted as two days: Dec 30 twice, best-day and
+     averages split one day in two (next92 probe). One row per date,
+     figures summed — totals were already summed, days were not. */
+  const byDate=new Map<string,DayPoint>();
+  (Array.isArray(raw)?raw:[]).filter((p:any)=>p&&typeof p==='object')
+   .forEach((p:any,i:number)=>{
+    const date=ctxt(p.date,'day-'+i);
+    const cur=byDate.get(date)||{date,label:ctxt(p.label),revenue:0,orders:0,newUsers:0,newStores:0};
+    cur.revenue+=cnum(p.revenue);cur.orders+=Math.round(cnum(p.orders));
+    cur.newUsers+=Math.round(cnum(p.newUsers));cur.newStores+=Math.round(cnum(p.newStores));
+    byDate.set(date,cur);});
+  return [...byDate.values()];};
 const glass: React.CSSProperties = {
   background: 'linear-gradient(145deg,rgba(255,255,255,.82),rgba(237,233,254,.55))',
   backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)',
@@ -58,12 +77,13 @@ function Empty({ text }: { text: string }) {
 }
 
 /** Smooth revenue area + orders line over time, with per-day <title> tooltips. */
-export function RevenueAreaChart({ series }: { series: DayPoint[] }) {
+export function RevenueAreaChart({ series: seriesRaw }: { series: DayPoint[] }) {
+  const series=normSeries(seriesRaw);
   if (!series.some(p => p.revenue > 0 || p.orders > 0)) return <Empty text="No orders in this period yet — revenue will chart here as stores sell." />;
   const W = 720, H = 240, pad = 34;
   const maxRev = Math.max(...series.map(p => p.revenue), 1);
   const maxOrd = Math.max(...series.map(p => p.orders), 1);
-  const x = (i: number) => pad + (i / Math.max(series.length - 1, 1)) * (W - pad * 2);
+  const x = (i: number) => series.length===1 ? W/2 : pad + (i / Math.max(series.length - 1, 1)) * (W - pad * 2); // one day sat clipped at the left edge
   const yRev = (v: number) => H - 26 - (v / maxRev) * (H - 56);
   const yOrd = (v: number) => H - 26 - (v / maxOrd) * (H - 56);
   const line = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
@@ -100,7 +120,8 @@ export function RevenueAreaChart({ series }: { series: DayPoint[] }) {
 }
 
 /** Daily new users vs new stores (grouped bars). */
-export function GrowthBars({ series }: { series: DayPoint[] }) {
+export function GrowthBars({ series: seriesRaw }: { series: DayPoint[] }) {
+  const series=normSeries(seriesRaw);
   if (!series.some(p => p.newUsers > 0 || p.newStores > 0)) return <Empty text="No new signups or stores in this period yet." />;
   const W = 720, H = 200, pad = 30;
   const max = Math.max(...series.map(p => Math.max(p.newUsers, p.newStores)), 1);
@@ -131,8 +152,29 @@ export function GrowthBars({ series }: { series: DayPoint[] }) {
 }
 
 /** Donut with legend + shares; used for order status, plans, payments. */
-export function DonutChart({ slices, emptyText }: { slices: Slice[]; emptyText: string }) {
+export function DonutChart({ slices: slicesRaw, emptyText }: { slices: Slice[]; emptyText: string }) {
+  /* Duplicate labels were dropped, not merged: Delivered 1 +
+     delivered 2 read total 4 for 6 orders (next92 probe). */
+  const byLabel=new Map<string,{label:string;value:number}>();
+  (Array.isArray(slicesRaw)?slicesRaw:[]).filter((x:any)=>x&&typeof x==='object')
+    // next130: slices are stored codes (ready_for_pickup, bank_transfer,
+    // trial) — legend/aria/title read them raw under capitalize CSS.
+    // planLabel humanizes all four donut kinds; trial = Free month.
+    .forEach((x:any)=>{const label=planLabel(ctxt(x.label,''))||'Unknown',value=Math.round(cnum(x.value));
+      if(value<=0)return;const k=label.toLowerCase();
+      const cur=byLabel.get(k)||{label,value:0};cur.value+=value;byLabel.set(k,cur);});
+  const slices=[...byLabel.values()];
   const total = slices.reduce((a, s) => a + s.value, 0);
+  /* Rounded shares summed to 99/101; largest-remainder keeps 100,
+     and a real slice never reads 0% (shows <1%). */
+  const sharePct=(()=>{if(!total)return slices.map(()=>0);
+    const exact=slices.map(s=>s.value/total*100);
+    const base=exact.map(v=>Math.floor(v));
+    let left=100-base.reduce((a,v)=>a+v,0);
+    exact.map((v,i)=>[v-base[i],i] as const).sort((a,b)=>b[0]-a[0])
+      .forEach(([,i])=>{if(left>0){base[i]++;left--;}});
+    return base;})();
+  const shareLabel=(i:number)=>sharePct[i]===0&&slices[i].value>0?'<1':String(sharePct[i]);
   if (!total) return <Empty text={emptyText} />;
   const R = 62, C = 2 * Math.PI * R;
   let offset = 0;
@@ -143,17 +185,17 @@ export function DonutChart({ slices, emptyText }: { slices: Slice[]; emptyText: 
           const frac = s.value / total;
           const el = <circle className="oa-donut-seg" key={s.label} cx="80" cy="80" r={R} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth="24"
             strokeDasharray={`${Math.max(frac * C - 2, 0)} ${C}`} strokeDashoffset={-offset * C} transform="rotate(-90 80 80)">
-            <title>{`${s.label}: ${s.value} (${Math.round(frac * 100)}%)`}</title></circle>;
+            <title>{`${s.label}: ${s.value} (${shareLabel(i)}%)`}</title></circle>;
           offset += frac; return el;
         })}
         <text x="80" y="78" textAnchor="middle" fontSize="24" fontWeight="800" fill="#111827">{total}</text>
         <text x="80" y="96" textAnchor="middle" fontSize="11" fill="#6b7280">total</text>
       </svg>
-      <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 7, fontSize: 14, textTransform: 'capitalize' }}>
+      <ul className="oa-legend" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 7, fontSize: 13 }}>
         {slices.map((s, i) => (
           <li key={s.label} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <span style={{ width: 11, height: 11, borderRadius: 3, background: COLORS[i % COLORS.length], display: 'inline-block' }} />
-            {s.label} <b>{s.value}</b> <span className="muted">({Math.round((s.value / total) * 100)}%)</span>
+            {s.label} <b>{s.value}</b> <span className="muted">({shareLabel(i)}%)</span>
           </li>
         ))}
       </ul>
@@ -162,18 +204,20 @@ export function DonutChart({ slices, emptyText }: { slices: Slice[]; emptyText: 
 }
 
 /** Ranked horizontal bars (top stores / products by revenue). */
-export function RankedBars({ rows, format }: { rows: { label: string; sub?: string; value: number }[]; format: (n: number) => string }) {
+export function RankedBars({ rows: rowsRaw, format }: { rows: { label: string; sub?: string; value: number }[]; format: (n: number) => string }) {
+  const rows=(Array.isArray(rowsRaw)?rowsRaw:[]).filter((r:any)=>r&&typeof r==='object')
+    .map((r:any)=>({label:ctxt(r.label),sub:typeof r.sub==='string'&&r.sub?r.sub:undefined,value:cnum(r.value)}));
   if (!rows.length) return <Empty text="Nothing to rank in this period yet." />;
   const max = Math.max(...rows.map(r => r.value), 1);
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       {rows.map((r, i) => (
         <div key={`${r.label}-${i}`}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13 }}>
             <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}><b>{i + 1}. {r.label}</b>{r.sub && <span className="muted"> · {r.sub}</span>}</span><b style={{ flexShrink: 0 }}>{format(r.value)}</b>
           </div>
           <div style={{ height: 9, borderRadius: 99, background: 'rgba(139,92,246,.14)', marginTop: 5, overflow: 'hidden' }}>
-            <div className="oa-rank-fill" style={{ animationDelay: `${i * 90}ms`, height: '100%', width: `${Math.max(2, (r.value / max) * 100)}%`, borderRadius: 99, background: `linear-gradient(90deg,${COLORS[i % COLORS.length]},#7c3aed)` }} />
+            <div className="oa-rank-fill" style={{ animationDelay: `${i * 90}ms`, height: '100%', width: `${r.value>0?Math.max(2, (r.value / max) * 100):0}%` /* zero drew a 2% bar */, borderRadius: 99, background: `linear-gradient(90deg,${COLORS[i % COLORS.length]},#7c3aed)` }} />
           </div>
         </div>
       ))}
@@ -182,7 +226,8 @@ export function RankedBars({ rows, format }: { rows: { label: string; sub?: stri
 }
 
 export function Delta({ value }: { value: number | null }) {
-  if (value === null) return <span className="muted" style={{ fontSize: 13 }}>new this period</span>;
-  const up = value >= 0;
-  return <span style={{ fontSize: 13, fontWeight: 700, color: up ? '#059669' : '#dc2626' }}>{up ? '▲' : '▼'} {Math.abs(value)}% vs previous period</span>;
+  if (value === null || typeof value !== 'number' || !Number.isFinite(value)) return <span className="muted" style={{ fontSize: 13 }}>new this period</span>;
+  if (value === 0) return <span className="muted" style={{ fontSize: 13, fontWeight: 700 }}>±0.0% vs previous period</span>;
+  const up = value > 0;
+  return <span style={{ fontSize: 13, fontWeight: 700, color: up ? '#059669' : '#dc2626' }}>{up ? '▲' : '▼'} {Math.abs(value).toFixed(1)}% vs previous period</span>;
 }

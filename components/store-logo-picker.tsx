@@ -25,8 +25,14 @@ export function StoreLogoPicker({file,onChange,storeName}:{file:File|null;onChan
   if(!f)return;
   const keep=file?' Purana logo hi rahega.':'';
   const extOk=/\.(png|jpe?g|webp|gif|avif)$/i.test(f.name);
-  if(!LOGO_ACCEPT.split(',').includes(f.type)&&!(!f.type&&extOk)){setErr('Logo PNG, JPG, WebP, GIF ya AVIF image hona chahiye.'+keep);return}
-  if(f.size>LOGO_MAX_BYTES){setErr('Logo bohat bara hai — zyada se zyada 5 MB chalega.'+keep);return}
+  // Rejected pick stayed in the hidden input, so choosing the same
+  // file again fired no change event and looked dead. Clear it.
+  const reject=(msg:string)=>{setErr(msg+keep);if(input.current)input.current.value='';};
+  if(!LOGO_ACCEPT.split(',').includes(f.type)&&!(!f.type&&extOk)){reject('Logo PNG, JPG, WebP, GIF ya AVIF image hona chahiye.');return}
+  // A 0-byte "image" previewed as a broken box and only failed at
+  // store creation, far from this picker (next83 probe).
+  if(f.size===0){reject('Yeh file khaali hai — koi aur logo image chunein.');return}
+  if(f.size>LOGO_MAX_BYTES){reject('Logo bohat bara hai — zyada se zyada 5 MB chalega.');return}
   setErr('');onChange(f);
  }
  return <div>
@@ -47,7 +53,7 @@ export function StoreLogoPicker({file,onChange,storeName}:{file:File|null;onChan
      :<span style={{fontSize:26,fontWeight:800,color:'#65a30d'}}>{(storeName.trim()[0]||'S').toUpperCase()}</span>}
    </div>
    <div style={{flex:1,minWidth:180}}>
-    <b style={{display:'block',color:'#1a2e05'}}>{file?file.name:'Apni store ka logo lagayein'}</b>
+    <b style={{display:'block',color:'#1a2e05',overflowWrap:'anywhere'}} title={file?file.name:undefined}>{file?(file.name.length>60?file.name.slice(0,57)+'…':file.name):'Apni store ka logo lagayein'}</b>
     <span style={{fontSize:13,color:'#6b7a52'}}>{file?'Yeh store ke header mein dikhega.':'PNG, JPG, WebP, GIF ya AVIF, 5 MB tak. Chhor bhi sakte hain — phir store ka naam hi logo hoga.'}</span>
     <div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>
      <button type="button" ref={uploadRef} className="ob-ghost" style={{padding:'10px 18px',minHeight:52}} onClick={()=>input.current?.click()}>

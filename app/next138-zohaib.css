@@ -1,0 +1,23 @@
+/* next138 zohaib (public/mobile QA): hero dashboard-mock order rows
+   overflowed their card on small phones. .sv-orders is a grid whose
+   implicit column sized to the row's min-content (266px: thumb +
+   nowrap "Cash on delivery" + amount), so at 280px the row ran to
+   x=299 — past the 264px dashboard card and the screen edge, amount
+   clipped to "Rs 4,9" — and at 320px it poked 12px past the mock's
+   content column, misaligned with the KPI row above. Page h-scroll
+   stayed false (shell clips), so earlier sweeps missed it.
+   Fix: cap the grid column at the container and let the row shrink
+   (label ellipsizes, amount stays pinned and whole). On the
+   smallest phones the decorative thumb (aria-hidden mock) drops so
+   the label + "Cash on delivery" keep readable width.
+   Specificity: page-level home/home-mobile CSS loads after the
+   layout bundle, so selectors carry .sv-dash to win regardless of
+   import order. COORDINATOR: import after app/next137-adaa.css. */
+.sv-home .sv-dash .sv-orders { grid-template-columns: minmax(0, 1fr); }
+.sv-home .sv-dash .sv-order { min-width: 0; }
+@media (max-width: 340px) {
+  .sv-home .sv-dash .sv-order { gap: 8px; padding: 12px; }
+  .sv-home .sv-dash .sv-order img { display: none; }
+  /* City name wraps instead of ellipsizing away ("New order · …"). */
+  .sv-home .sv-dash .sv-order b { white-space: normal; }
+}

@@ -1,0 +1,30 @@
+/* next149 (Zohaib, public/mobile): small-phone footer text spilling +
+   icon-only logo under the 48px house tap standard.
+   Measured before (isolated copy, headless): support/legal
+   .inner-foot links are flex 1 1 30% nowrap (next118), so at
+   280px each box is 77px and "Developer docs" needs 88px
+   (scrollWidth 88 > client 77, next148's flagged residual,
+   confirmed: label + underline spill past the tap box and crowd
+   the neighbours) and "Accessibility" needs 79px; at 320px box
+   is 91px vs 95px needed. 360px+ fits (104px box). Legal pages
+   share the footer, so they get the same 2-per-row treatment
+   (their labels fit 3-per-row, but one footer rhythm per width
+   beats support-only special casing; the odd 5th legal link
+   keeps sibling width via next121's max-width and centres).
+   Logo: next136 widened the wordmark-hidden logo to 44px;
+   next140 then raised short-label taps to 48px everywhere else
+   but missed this one (44x48 measured home/faq/support at
+   280px, support/legal to 380px). min-width only: with the
+   wordmark shown the logo is already wider, so 390px+ and
+   desktop are no-ops. Header slack checked: support 280
+   Login/Start shift +2px, logo-to-Login gap 10->8px.
+   Coordinator: import AFTER next148-zohaib.css in app/layout.tsx
+   (same specificity as next118's flex rule, order decides). */
+@media(max-width:340px){
+  .auth-glass.inner-shell .inner-foot a{
+    flex:1 1 calc(50% - 4px)}
+}
+.auth-glass.inner-shell .inner-header .logo.logo{
+  min-width:48px;justify-content:center}
+.sv-home.sv-home .sv-nav .sv-logo{
+  min-width:48px;justify-content:center}

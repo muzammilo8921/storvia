@@ -43,7 +43,7 @@
 .maintenanceNote{margin-top:8px;font-size:13px;color:#92400e;background:rgba(254,243,199,.8);
   border:1px solid rgba(245,158,11,.4);border-radius:12px;padding:9px 12px;word-break:break-word}
 .previewEmpty{font-size:13px;color:#7a8a68}
-.bar{position:sticky;bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:22px;
+.bar{position:sticky;bottom:14px;z-index:5;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:22px;
   padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.82);
   border:1px solid rgba(255,255,255,.95);box-shadow:0 16px 36px rgba(101,163,13,.18);
   backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2)}
@@ -63,3 +63,7 @@
   .form,.announceBar{animation:none}.dot{animation:none}
   .input,.toggleBtn,.save,.discard,.expand{transition:none}
 }
+
+/* dec30-next87: phone bar clears the fixed bottom nav + safe area,
+   same offset as .set-savebar (was bottom:14, under the nav). */
+@media(max-width:820px){.bar{bottom:calc(78px + env(safe-area-inset-bottom,0px))}}

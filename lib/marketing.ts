@@ -15,6 +15,9 @@ import {
 export * from './marketing-core';
 import { sanitizeEmailHtml, htmlToText, fillEmailVars } from './email-html';
 import { safePublicHttpUrl } from './url-guard';
+import { canonicalEmailIdentity, emailCandidateWhere, sameEmailIdentity, isPlusTagDomain } from './email-identity';
+import { collectCandidates } from './candidate-scan'; // dec29-next68
+import { maskedActorIdentity } from './whatsapp-otp-shared'; // dec31-next117
 
 /**
  * Marketing server engine (parity §13): double opt-in, signed unsubscribe +
@@ -47,6 +50,12 @@ export function marketingFooter(storeName: string, slug: string | null, storeId:
 }
 
 const norm = (e: string) => e.toLowerCase().trim().replace(/\.+$/,''); // trailing-dot domain = same mailbox (suppression/identity)
+// dec29-next57: abuse/suppression identity is the canonical mailbox
+// (a.b+tag@gmail.com == ab@gmail.com, lib/email-identity). Subscriber
+// ROW identity stays the stored spelling; caps, suppression checks and
+// confirm-mail guards merge alias spellings so they cannot reset a cap
+// or resurrect an opt-out. Merging here only fails closed.
+const canon = (e: string) => canonicalEmailIdentity(e);
 
 /** Durable (DB-backed) subscribe abuse caps. The old in-memory IP30/email5
  *  counters reset per serverless instance and rotating IPs/emails had no
@@ -60,7 +69,7 @@ export async function subscribeLimited(req: Request, scope: string, email: strin
   if (honeypot && honeypot.trim()) return true;
   const { sharedRateLimited, requestIp } = await import('./auth-guard');
   const H = 3600_000;
-  if (await sharedRateLimited(null, `subscribe:${scope}`, norm(email), 5, H)) return true;
+  if (await sharedRateLimited(null, `subscribe:${scope}`, canon(email), 5, H)) return true; // alias rotations share the mailbox bucket
   if (await sharedRateLimited(null, `subscribe-ip:${scope}`, requestIp(req), 30, H)) return true;
   if (await sharedRateLimited(null, 'subscribe-scope', scope, 200, H)) return true;
   if (await sharedRateLimited(null, 'subscribe-global', 'all', 2000, H)) return true;
@@ -81,10 +90,17 @@ export async function subscribeTimingFloor(startedAt: number, floorMs = 600) {
 export async function isSuppressed(storeId: string | null, email: string): Promise<boolean> {
   // No .catch: a failed suppression lookup must fail CLOSED (throw and
   // stop the send), never silently treat the address as mailable.
-  const row = await prisma.subscriber.findFirst({
-    where: { storeId, email: norm(email) }, select: { status: true },
-  });
-  if (row && (!isSubscriberStatus(row.status) || row.status === 'unsubscribed')) return true;
+  // Candidate fetch + exact canonical compare: an unsubscribed row
+  // stored under either spelling suppresses the mailbox (dashboard
+  // flip writes no suppression-table row to catch the alias).
+  // dec29-next68: paged — take:200 truncation read as not suppressed.
+  const scan = await collectCandidates((skip, take) => prisma.subscriber.findMany({
+    where: { storeId, OR: emailCandidateWhere(email) },
+    select: { email: true, status: true }, orderBy: { id: 'asc' }, skip, take,
+  }), (r: any) => sameEmailIdentity(r.email, email));
+  if (scan.truncated) return true; // cannot prove mailable: suppressed
+  const rows = scan.rows;
+  if (rows.some((r: any) => !isSubscriberStatus(r.status) || r.status === 'unsubscribed')) return true;
   if (storeId) { // notifications-centre suppression list (bounce/complaint/manual too)
     const { suppressionFor } = await import('./notifications-center');
     if (await suppressionFor(storeId, email)) return true;
@@ -104,12 +120,20 @@ export async function suppressedEmails(storeId: string, onlyEmails?: string[]): 
   const out = new Set<string>();
   const chunks: (string[] | null)[] = [];
   if (onlyEmails) {
-    const uniq = [...new Set(onlyEmails.map(norm).filter(e => e.includes('@')))];
+    const uniq = [...new Set(onlyEmails.map(canon).filter(e => e.includes('@')))];
     for (let i = 0; i < uniq.length; i += 500) chunks.push(uniq.slice(i, i + 500));
     if (!chunks.length) return out;
   } else chunks.push(null);
   for (const chunk of chunks) {
-    const emailWhere = chunk ? { email: { in: chunk } } : {};
+    // Exact in-list misses alias-stored rows (suppression recorded as
+    // ab@gmail.com, recipient a.b+tag@gmail.com): also fetch rows on
+    // the recipients' domains and canonical-filter below. Set values
+    // are canonical; callers must check canon(recipient).
+    const domains = chunk ? [...new Set(chunk.map(e => e.slice(e.lastIndexOf('@') + 1))
+      .filter(isPlusTagDomain)
+      .flatMap(d => d === 'gmail.com' ? [d, 'googlemail.com'] : [d]))] : [];
+    const emailWhere = chunk ? { OR: [{ email: { in: chunk } },
+      ...domains.map(d => ({ email: { endsWith: '@' + d, mode: 'insensitive' as const } }))] } : {};
     // Page unscoped reads by id cursor so no arbitrary cap truncates.
     let cursor: string | undefined;
     for (;;) {
@@ -117,8 +141,8 @@ export async function suppressedEmails(storeId: string, onlyEmails?: string[]): 
         where: { storeId, ...emailWhere }, select: { id: true, email: true },
         orderBy: { id: 'asc' }, take: 5000,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
-      rows.forEach(r => out.add(norm(r.email)));
-      if (chunk || rows.length < 5000) break;
+      rows.forEach(r => { const c = canon(r.email); if (!chunk || chunk.includes(c)) out.add(c); });
+      if (rows.length < 5000) break;
       cursor = rows[rows.length - 1].id;
     }
     cursor = undefined;
@@ -127,8 +151,8 @@ export async function suppressedEmails(storeId: string, onlyEmails?: string[]): 
         where: { storeId, status: { not: 'subscribed' }, ...emailWhere },
         select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
-      subs.forEach(r => out.add(norm(r.email)));
-      if (chunk || subs.length < 5000) break;
+      subs.forEach(r => { const c = canon(r.email); if (!chunk || chunk.includes(c)) out.add(c); });
+      if (subs.length < 5000) break;
       cursor = subs[subs.length - 1].id;
     }
   }
@@ -170,7 +194,21 @@ async function suppressionSince(storeId: string | null, email: string): Promise<
 export async function requestDoubleOptIn(opts: { store: StoreLike | null; email: string }) {
   const email = norm(opts.email);
   const storeId = opts.store?.id ?? null;
-  const existing = await prisma.subscriber.findFirst({ where: { storeId, email } });
+  // Alias spellings are one mailbox: subscribing a.b+tag@gmail.com
+  // when ab@gmail.com is already subscribed/bounced/unsubscribed must
+  // not mint a fresh pending row + confirm mail past that state.
+  const candScan = await collectCandidates((skip, take) => prisma.subscriber.findMany({
+    where: { storeId, OR: emailCandidateWhere(email) }, orderBy: { id: 'asc' }, skip, take,
+  }), (r: any) => sameEmailIdentity(r.email, email));
+  // Truncated: an existing unsubscribed/bounced row may be unseen —
+  // answer pending, send nothing (same shape as unknown status below).
+  if (candScan.truncated)
+    return { alreadySubscribed: false as const, pending: true, dev: false };
+  const candidates = candScan.rows;
+  const existing = candidates.find((r: any) => norm(r.email) === email)
+    || candidates.find((r: any) => r.status === 'subscribed')
+    || candidates.find((r: any) => r.status === 'unsubscribed' || !isSubscriberStatus(r.status))
+    || candidates[0] || null;
   // Unknown legacy status: fail closed, send nothing, uniform answer.
   if (existing && !isSubscriberStatus(existing.status))
     return { alreadySubscribed: false as const, pending: true, dev: false };
@@ -178,8 +216,8 @@ export async function requestDoubleOptIn(opts: { store: StoreLike | null; email:
   if (storeId) {
     // No .catch: fail closed — a DB error must not send confirm mail to
     // a bounced/complained address as if it were clean.
-    sup = await (prisma as any).emailSuppression.findUnique({
-      where: { storeId_email: { storeId, email } }, select: { reason: true } });
+    const { suppressionFor } = await import('./notifications-center');
+    sup = await suppressionFor(storeId, email); // canonical candidate fetch (next56)
     // Bounced/complained/unknown-reason addresses must not keep receiving
     // confirmation mail (re-subscribing hourly burns sender reputation).
     // Answer like a normal pending signup — no address-status oracle.
@@ -209,7 +247,7 @@ export async function requestDoubleOptIn(opts: { store: StoreLike | null; email:
       where: { id: existing.id, status: 'pending' }, data: { status: 'pending' } });
   }
   const name = opts.store?.name || 'Storvia';
-  const url = confirmUrl(opts.store?.slug ?? null, makeConsentToken('confirm', storeId || '', email));
+  const url = confirmUrl(opts.store?.slug ?? null, makeConsentToken('confirm', storeId || '', existing?.email || email));
   const subject = `Confirm your subscription to ${name}`;
   const html = `<div style="font-family:sans-serif;max-width:520px;margin:auto"><h2>Confirm your subscription</h2>
     <p>Tap the button to confirm you want emails from <b>${escapeHtml(name)}</b>. If you did not ask for this, ignore this email — you will not be subscribed.</p>
@@ -218,7 +256,7 @@ export async function requestDoubleOptIn(opts: { store: StoreLike | null; email:
   const r: any = await sendMail(email, subject, html,
     `Confirm your subscription to ${name}: ${url}\nIf you did not ask for this, ignore this email. Link expires in 48 hours.`,
     { ...(opts.store ? { storeId: opts.store.id } : {}), queue: true, kind: 'newsletter_confirm',
-      idempotencyKey: `newsletter-confirm:${storeId || 'platform'}:${email}:${createHash('sha256').update(url).digest('hex').slice(0, 24)}` });
+      idempotencyKey: `newsletter-confirm:${storeId || 'platform'}:${canon(email)}:${createHash('sha256').update(url).digest('hex').slice(0, 24)}` });
   return { alreadySubscribed: false as const, pending: true, dev: !!r?.dev, queued: !!r?.queued && !r?.sent };
 }
 
@@ -475,6 +513,7 @@ export async function resolveSegmentAudience(
 ): Promise<{ recipients: string[]; suppressedCount: number }> {
   if (!isSegmentId(seg)) throw new Error('Unknown segment.');
   const recipients: string[] = [];
+  const seenMailbox = new Set<string>(); // alias rows = one mailbox, one mail
   let suppressedCount = 0;
   await subscriberChunks(storeId, async emails => {
     const facts = await customerFacts(storeId, new Set(emails));
@@ -482,7 +521,9 @@ export async function resolveSegmentAudience(
     if (!matched.length) return;
     const suppressed = await suppressedEmails(storeId, matched);
     for (const e of matched) {
-      if (suppressed.has(norm(e))) { suppressedCount++; continue; }
+      if (suppressed.has(canon(e))) { suppressedCount++; continue; }
+      if (seenMailbox.has(canon(e))) continue;
+      seenMailbox.add(canon(e));
       recipients.push(e);
       if (recipients.length > cap) throw new SegmentTooLargeError(cap);
     }
@@ -552,7 +593,7 @@ async function claimStoreCampaignSlot(
     const used = Math.max(...counts);
     if (used >= limit) return false;
     await tx.activityLog.create({ data: {
-      actor: actorEmail,
+      actor: maskedActorIdentity(actorEmail), // dec31-next117: no reserved-address phone leak
       action: kind === 'test' ? 'store.campaign.test' : 'store.campaign.claim',
       detail: `${store.slug} claimed`, storeId: store.id } });
     return true;
@@ -571,7 +612,9 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
   // Templates ship subjects like 'Sale at {{store}}' — fill before sending.
   const subject = input.subject.trim().slice(0, 200)
     .replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_m, k) =>
-      ({ store: store.name, name: '', subject: '' } as Record<string, string>)[k.toLowerCase()] ?? '')
+      // dec30-next78: {{constructor}} put function text in the subject.
+      (Object.prototype.hasOwnProperty.call({ store: 1, name: 1, subject: 1 }, k.toLowerCase())
+        ? ({ store: store.name, name: '', subject: '' } as Record<string, string>)[k.toLowerCase()] : ''))
     .replace(/\s+/g, ' ').trim();
   if (!subject || (!input.body?.trim() && !input.html?.trim())) return { ok: false as const, status: 400, error: 'Subject and message (or HTML design) are required.' };
   const safeUrl = safePublicHttpUrl(input.ctaUrl || ''); // no loopback/userinfo CTA in customer mail
@@ -660,8 +703,8 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
     const alreadySent = new Set(((await (prisma as any).emailLog.findMany({
       where: { storeId: store.id, templateKey: campaignKey, status: { in: ['sent', 'queued'] } },
       select: { toEmail: true }, take: 5000 })) as any[])
-      .map((r: any) => norm(r.toEmail)));
-    const pending = recipients.filter(e => !alreadySent.has(norm(e)));
+      .map((r: any) => canon(r.toEmail)));
+    const pending = recipients.filter(e => !alreadySent.has(canon(e)));
     // Pure re-click of a finished campaign: report, don't consume a daily
     // slot or log a second campaign.
     if (recipients.length && !pending.length)
@@ -681,7 +724,7 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
     let sent = 0, queued = 0, failed = 0, dev = 0, skippedAlready = 0, skippedSuppressed = 0, sinceBeat = 0, processed = 0, seen = 0, lastBeatAt = Date.now();
     let lastError = ''; let lockLost = false; let suspendedMidSend = false;
     for (const to of recipients) {
-      if (alreadySent.has(norm(to))) { skippedAlready++; continue; }
+      if (alreadySent.has(canon(to))) { skippedAlready++; continue; }
       // Refresh on SEEN, not attempted: suppressed skips never advanced
       // `processed`, so the old check either never refreshed (stale
       // suppression set for the rest of the blast) or, once processed
@@ -696,12 +739,12 @@ export async function sendStoreCampaign(store: StoreLike, actorEmail: string, in
         if (!freshNow || freshNow.status !== 'active') { suspendedMidSend = true; break; }
       }
       seen++;
-      if (suppressed.has(norm(to))) { skippedSuppressed++; continue; }
+      if (suppressed.has(canon(to))) { skippedSuppressed++; continue; }
       const m = render(to);
       try {
         const r: any = await sendMail(to, subject, m.html, m.text,
           { storeId: store.id, headers: m.headers, queue: true, kind: 'newsletter',
-            idempotencyKey: `${campaignKey}:${norm(to)}` });
+            idempotencyKey: `${campaignKey}:${canon(to)}` });
         if (r?.dev) { dev++; failed++; await logEmail(store.id, campaignKey, to, subject, 'dev'); }
         else if (r?.sent) { sent++; await logEmail(store.id, campaignKey, to, subject, 'sent'); }
         else if (r?.queued) { queued++; await logEmail(store.id, campaignKey, to, subject, 'queued', 'Queued in email outbox for retry'); }
@@ -838,7 +881,7 @@ export async function runMarketingFlows(opts: { storeId?: string; deadlineMs?: n
         await subscriberChunks(store.id, async emails => {
           if (batch >= 50) return;
           const suppressed = await suppressedEmails(store.id, emails);
-          const subs = new Set(emails.filter(e => !suppressed.has(e)));
+          const subs = new Set(emails.filter(e => !suppressed.has(canon(e))));
           if (!subs.size) return;
           const facts = await customerFacts(store.id, subs);
           for (const f of facts) {

@@ -1,0 +1,90 @@
+/* next121 zohaib — NEW public residuals after next120 (LOCAL ONLY).
+   Token scale 13/16/20/28 (+40 display), 8pt spacing, layered glass.
+   Scoped to public surfaces only; panels/storefront/OTP/POS untouched
+   (auth rule is visual only). Pricing truth untouched.
+   Fresh human-POV probe (probe1/2-before.log + before shots):
+   - Short landscape hero regressed: the Dec 27 compact rule is
+     overridden by later CSS (h1 56px, pad-top 64px measured), so
+     Start CTA sits at y=358..414 in a 740x360 viewport and
+     366..422 at 844x390 — below the first screen again.
+   - Orphan rows stretch full-width: refund TOC 3rd chip 308px vs
+     150px siblings (654 vs 323 at 768), support footer
+     Accessibility 248 vs 77 at 280, home footer legal orphan 198
+     vs 95 at 280, theme filter "Luxury" 288 vs ~140 at 320,
+     login "Email code" pill 238 vs 115 at 320.
+   - Lone last cards hug the left edge with empty columns beside
+     them: apps 10th card at 1440 (3-col), themes 9th at 768
+     (2-col), docs start cards 3rd at 768.
+   - Docs "#" anchors + pager NEXT label are lime rgb(101,163,13)
+     on near-white = 3.1:1, under AA for 13-16px text.
+   - Print keeps sticky chrome: inner-header on legal/support and
+     home navwrap on home/faq both print (display:block measured
+     under print emulation; skip link already hidden).
+   - Support status line wraps ragged 2+1 at 768/1024. */
+
+/* --- Short landscape hero: headline, sub and CTA on screen one.
+   Re-asserts the Dec 27 intent at the end of the cascade, on the
+   real class names (.sv-hero-sub, not .sv-sub). --- */
+@media(max-height:500px) and (min-width:601px){
+  .sv-home.sv-home .sv-hero{padding-top:16px!important;padding-bottom:32px}
+  .sv-home.sv-home .sv-hero h1{font-size:40px;line-height:1.05;margin-top:8px}
+  .sv-home.sv-home .sv-hero .sv-hero-sub{
+    margin-top:16px;font-size:16px;line-height:1.5}
+  .sv-home.sv-home .sv-hero .sv-ctas{margin-top:16px}
+}
+
+/* --- Orphan rows keep sibling width, centred — never stretched --- */
+@media(max-width:640px){
+  .auth-glass.inner-shell .inner-foot a{max-width:calc(50% - 4px)}
+  .sv-home .sv-foot-grid2+div>span:nth-of-type(2) a{
+    max-width:calc(50% - 4px)}
+  .sv-home .sv-tstore .sv-tstore-filters button{
+    max-width:calc(50% - 4px)}
+}
+@media(max-width:380px){
+  .auth-glass.auth-glass .auth-card.auth-card
+    div:has(>button.btn.small[aria-pressed]){justify-content:center}
+  .auth-glass.auth-glass .auth-card.auth-card
+    div:has(>button.btn.small[aria-pressed])>button.btn.small{
+    max-width:calc(50% - 4px)}
+}
+/* Refund TOC: odd last chip is sibling-width and centred in its
+   full row instead of a 654px banner at tablet width. */
+@media(max-width:900px){
+  .auth-glass.inner-shell:has(.legal-layout)
+    .legal-nav a:last-child:nth-child(odd){
+    grid-column:1/-1;justify-self:center;width:calc(50% - 4px);
+    justify-content:center;text-align:center}
+}
+
+/* --- Lone last cards centre in the grid instead of hugging left --- */
+@media(min-width:1250px){
+  .sv-home.sv-home .sv-appgrid>*:last-child:nth-child(3n+1){
+    grid-column:2}
+}
+@media(min-width:640px) and (max-width:1023px){
+  .sv-home.sv-home .sv-tstore-grid>*:last-child:nth-child(odd){
+    grid-column:1/-1;justify-self:center;width:calc(50% - 12px)}
+}
+@media(min-width:640px) and (max-width:860px){
+  .sv-docs-main.sv-docs-main .grid3>*:last-child:nth-child(odd){
+    grid-column:1/-1;justify-self:center;width:calc(50% - 12px)}
+}
+
+/* --- Docs anchors + pager direction: AA lime (4.99:1 on white) --- */
+.sv-docs-main.sv-docs-main .sv-docs-anchor,
+.sv-docs-main.sv-docs-main .sv-docs-pager .dir{color:#4d7c0f}
+
+/* --- Support status: three even columns, no ragged 2+1 wrap --- */
+@media(min-width:768px){
+  .auth-glass.inner-shell:has(.help-search,.help-skel) .inner-status{
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+}
+
+/* --- Print: content only, no sticky/fixed chrome --- */
+@media print{
+  .sv-skip-link,.sv-progress,
+  .auth-glass.inner-shell .inner-header,
+  .header.sv-docs-header,
+  .sv-home.sv-home .sv-navwrap{display:none!important}
+}

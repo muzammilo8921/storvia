@@ -62,6 +62,33 @@ export function assertStoreSellable(store: StoreLike | null | undefined, setting
   return { ok: true };
 }
 
+/**
+ * dec31-next110: is the public storefront closed? Route handlers bypass
+ * the storefront layout's suspended/plan-paused/seller-closed gate, so
+ * crawler/feed routes (blog RSS, per-store sitemap/robots) must ask the
+ * same question checkout does — RSS had no check at all and sitemap/
+ * robots missed plan-pause + corrupt settings, enumerating a closed
+ * store's posts/products to the public. One definition: not sellable
+ * = closed (status, corrupt blob, plan pause, storeOpen).
+ */
+export function isStorefrontClosed(
+  store: StoreLike | null | undefined, settings?: SettingsLike,
+): boolean {
+  return !assertStoreSellable(store, settings).ok;
+}
+
+/** dec31-next112: Prisma select fragment carrying every field
+ *  isStorefrontClosed reads. Shopper API routes selected only
+ *  {id,status} (+apps), so seller-closed/plan-paused/corrupt stores
+ *  read as open there even though pages/checkout blocked them.
+ *  Spread into the store select: select:{id:true,...this}. */
+export const STOREFRONT_CLOSED_SELECT = {
+  status: true, settings: true, plan: true, planStatus: true,
+  trialStartedAt: true, currentPeriodEndsAt: true,
+  paymentPending: true, paymentPendingSince: true, pausedAt: true,
+  createdAt: true,
+} as const;
+
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**

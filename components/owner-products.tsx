@@ -41,12 +41,15 @@ export function OwnerProductStatus({id,status,title}:{id:string;status:string;ti
    const r=await fetch('/api/owner/products',{method:'PATCH',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({id,status:next})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok||d.ok===false)throw new Error(humanError({status:r.status,action:'Product status change',permissionFrom:'an owner account',dataSafe:'The product status was not changed.'}));
-   toast.success(`${d.title||title||'Product'} is now ${plain(next)}.`,
+   // ok:'false'/empty-200 toasted "now Draft"; corrupt title printed
+   // [object Object]; a disagreeing status echo is no proof (next69).
+   // Another product's title in the echo toasted that ghost as done.
+   if(!r.ok||d?.ok!==true||d?.status!==next||(title?d?.title!==title:typeof d?.title!=='string'||!d.title))throw new Error(r.ok?'That status change could not be confirmed — refresh and check the status.':humanError({status:r.status,action:'Product status change',permissionFrom:'an owner account',dataSafe:'The product status was not changed.'}));
+   toast.success(`${typeof d.title==='string'&&d.title?d.title:title||'Product'} is now ${plain(next)}.`,
     {action:{label:'Undo',onClick:()=>{void change(prev,{from:next,skipConfirm:true});}}});
    router.refresh();
   }catch(e:any){setValue(prev);
-   setErr(e?.message?.includes("didn't go through")?e.message:NETWORK_ERROR('Product status change')); }
+   setErr(e?.message?.includes("didn't go through")||e?.message?.includes('could not be confirmed')?e.message:NETWORK_ERROR('Product status change')); }
   finally{lockRef.current=false;setBusy(false);}
  }
  return <span className="op-status" data-status={value}>
@@ -59,7 +62,7 @@ export function OwnerProductStatus({id,status,title}:{id:string;status:string;ti
    </CustomSelect>
   </span>
   <span aria-live="polite">
-   {busy?<span className="muted" style={{fontSize:12}}>Saving…</span>
+   {busy?<span className="muted" style={{fontSize:13}}>Saving…</span>
     :err?<span className="op-error" role="alert">{err}</span>:null}
   </span>
  </span>;

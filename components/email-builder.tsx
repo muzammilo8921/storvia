@@ -16,6 +16,7 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
   const [mode, setMode] = useState<'simple' | 'html'>(html ? 'html' : 'simple');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
   const ta = useRef<HTMLTextAreaElement>(null);
+  const cursor = useRef<{s:number;e:number}|null>(null);
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   // The parent swaps form.html when another campaign is opened for editing;
   // mode must follow it, or the editor shows Simple while Send ships the
@@ -26,7 +27,7 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
   const subjectRef = useRef(subject); subjectRef.current = subject;
   const confirmLock = useRef(false); // double-tap must not queue a 2nd confirm
   useEffect(() => {
-    if (html !== ownHtml.current) { ownHtml.current = html; setMode(html.trim() ? 'html' : 'simple'); }
+    if (html !== ownHtml.current) { ownHtml.current = html; cursor.current = null; setMode(html.trim() ? 'html' : 'simple'); }
   }, [html]);
 
   const preview = useMemo(() => {
@@ -40,15 +41,33 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
     return `<!doctype html><html><body style="margin:0;background:#f4f7ec;padding:24px 12px;font-family:Arial,sans-serif"><div style="max-width:600px;margin:auto;background:#fff;border-radius:24px;padding:32px 30px"><p style="margin:0 0 4px;color:#4d7c0f;font-weight:800;letter-spacing:2px;font-size:12px">${(brand || storeName || 'STORVIA').toUpperCase().replace(/&/g,'&amp;').replace(/</g,'&lt;')}</p><h1 style="margin:0 0 16px;font-size:25px;color:#111827">${(subject || 'Your subject line').replace(/&/g,'&amp;').replace(/</g,'&lt;')}</h1>${paras}</div>${foot}</body></html>`;
   }, [mode, html, body, subject, storeName, brand]);
 
+  // Cursor the seller actually placed in the HTML box. Without it,
+  // selectionStart reads 0 on a never-focused textarea, so the first
+  // Insert-block tap dropped the block at the very top of the design
+  // (next83 probe) instead of appending where new blocks belong.
   function insert(snippet: string) {
     const el = ta.current;
     const base = ownHtml.current; // prop is stale on a same-tick second insert
-    if (!el) { setHtmlTracked(base + '\n' + snippet); return; }
-    const s = Math.min(el.selectionStart ?? base.length, base.length), e = Math.min(el.selectionEnd ?? base.length, base.length);
+    if (!el || !cursor.current) { setHtmlTracked(base ? base + '\n' + snippet : snippet);
+      cursor.current = {s: base.length + 1 + snippet.length, e: base.length + 1 + snippet.length}; return; }
+    const s = Math.min(cursor.current.s, base.length), e = Math.min(cursor.current.e, base.length);
     const next = base.slice(0, s) + snippet + base.slice(e);
     setHtmlTracked(next);
+    cursor.current = {s: s + snippet.length, e: s + snippet.length};
     requestAnimationFrame(() => { el.focus(); el.selectionStart = el.selectionEnd = s + snippet.length; });
   }
+  // {{nmae}} in the design filled to blank when sent, and {{name}} in
+  // simple text went out exactly as typed — neither warned (next94).
+  const htmlUnknown = [...new Set([...html.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)]
+    .map(m => m[1].toLowerCase()))]
+    .filter(v => !['name', 'store', 'subject', 'store_url', 'unsubscribe_url'].includes(v));
+  const simpleVars = [...new Set([...body.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)]
+    .map(m => m[1].toLowerCase()))];
+  const varWarn = mode === 'html' && htmlUnknown.length
+    ? `Unknown variable ${htmlUnknown.map(v => `{{${v}}}`).join(', ')} — it will appear blank when sent. Use the variable buttons above.`
+    : mode === 'simple' && simpleVars.length
+    ? `Variable ${simpleVars.map(v => `{{${v}}}`).join(', ')} will be sent exactly as typed — variables only fill in the HTML editor.`
+    : '';
   const tab = (m: 'simple' | 'html', label: string) =>
     <button type="button" className={mode === m ? 'btn small' : 'btn secondary small'} style={B44} aria-pressed={mode === m}
       onClick={async () => {
@@ -92,8 +111,8 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
           <textarea id={`email-body-${uid}`} className="input" rows={10} value={body} onChange={e => setBody(e.target.value)}
             placeholder={'Assalam o Alaikum,\n\nWrite your update here. Blank lines make new paragraphs.'} />
         </> : <>
-          <label>Start from a template</label>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 12px' }}>
+          <label id={`email-template-label-${uid}`}>Start from a template</label>
+          <div role="group" aria-labelledby={`email-template-label-${uid}`} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 12px' }}>
             {EMAIL_TEMPLATES.map(t => <button key={t.id} type="button" className="btn secondary small" style={B44}
               onClick={async () => {
                 if (confirmLock.current) return;
@@ -109,23 +128,28 @@ export function EmailBuilder({ body, setBody, html, setHtml, subject, setSubject
                 } finally { confirmLock.current = false; }
               }}>{t.name}</button>)}
           </div>
-          <label>Insert block</label>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 12px' }}>
+          <label id={`email-block-label-${uid}`}>Insert block</label>
+          <div role="group" aria-labelledby={`email-block-label-${uid}`} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 12px' }}>
             {EMAIL_BLOCKS.map(b => <button key={b.label} type="button" className="btn secondary small" style={B44} onClick={() => insert(b.html)}>{b.label}</button>)}
             {['{{name}}', '{{store}}', '{{store_url}}', '{{unsubscribe_url}}'].map(v =>
               <button key={v} type="button" className="btn secondary small" style={B44} onClick={() => insert(v)}>{v}</button>)}
           </div>
           <label htmlFor={`email-html-${uid}`}>HTML</label>
-          <textarea ref={ta} id={`email-html-${uid}`} className="input" rows={16} value={html} onChange={e => setHtmlTracked(e.target.value)} spellCheck={false}
+          <textarea ref={ta} id={`email-html-${uid}`} className="input" rows={16} value={html} spellCheck={false}
+            onChange={e => { setHtmlTracked(e.target.value);
+              cursor.current = {s: e.target.selectionStart ?? e.target.value.length, e: e.target.selectionEnd ?? e.target.value.length}; }}
+            onSelect={e => { const el = e.currentTarget;
+              cursor.current = {s: el.selectionStart ?? 0, e: el.selectionEnd ?? 0}; }}
             style={{ fontFamily: 'ui-monospace,Menlo,Consolas,monospace', fontSize: 13, lineHeight: 1.5 }}
             placeholder="<div style=&quot;...&quot;>Your email HTML</div>" />
           <p className="muted" style={{ fontSize: 13 }}>Unsafe code is removed before sending. Unsubscribe footer is added automatically.</p>
         </>}
+        {varWarn && <p role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5,margin:'8px 0 0'}}>{varWarn}</p>}
       </div>
 
       <div>
-        <label>Live preview <span className="muted" style={{fontWeight:400}}>(sample name — each reader sees their own)</span></label>
-        <div style={{ marginTop: 6, background: '#e8eedd', borderRadius: 18, padding: 12, display: 'flex', justifyContent: 'center' }}>
+        <label id={`email-preview-label-${uid}`}>Live preview <span className="muted" style={{fontWeight:400}}>(sample name — each reader sees their own)</span></label>
+        <div role="group" aria-labelledby={`email-preview-label-${uid}`} style={{ marginTop: 6, background: '#e8eedd', borderRadius: 18, padding: 12, display: 'flex', justifyContent: 'center' }}>
           <iframe title="Email preview" sandbox="" srcDoc={preview}
             style={{ width: device === 'mobile' ? 375 : '100%', maxWidth: '100%', height: 560, border: 0, borderRadius: 14, background: '#fff', transition: 'width .25s ease' }} />
         </div>

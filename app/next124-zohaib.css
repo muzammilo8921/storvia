@@ -1,0 +1,37 @@
+/* next124 zohaib — public pages + mobile visual QA (31 Dec 2026)
+   Fresh angles: support form states (filled / long paste / submit
+   error), blog, pricing+themes+apps at odd widths (700/900),
+   forced-colors, reduced-motion, dark scheme, keyboard viewport,
+   newsletter token states, 320px form. Measured before in
+   shots-dec31-next124/zohaib probe logs. Pricing copy untouched:
+   Growth Rs 1,499 / Pro Rs 3,499 identical features, free first
+   month no card, Pakistan plan payment not confirmed. */
+
+/* --- Support category select read as a text field ---
+   appearance:none (ui-fix) + the pill-glass background shorthand in
+   later sheets replaced the chevron background-image, so the one
+   dropdown in the ticket form had no arrow at all; it also sat
+   48px tall beside 58px inputs in the same grid row (desktop
+   525x48 vs 525x58, phone 308x48 vs 308x58). Layer the same
+   chevron the FAQ/apps selects use over the glass gradient and
+   match the sibling field height. */
+.auth-glass.inner-shell .guest-form select.input{
+  min-height:58px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='m6 9 6 6 6-6' stroke='%2365a30d' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"),
+    linear-gradient(165deg,rgba(255,255,255,.97),rgba(255,255,255,.82));
+  background-repeat:no-repeat;
+  background-position:right 16px center,0 0;
+  background-size:16px 16px,cover;
+}
+/* (measured: sibling inputs stay 58px even at 320x700, so no
+   short-viewport shrink for the select either) */
+
+/* --- Near-limit character counters (subject 160 / details 5000) ---
+   Pasting a long subject silently truncated at 160 with no sign
+   anything was cut. The counter only appears near the limit, so
+   the form stays minimal for everyone else. */
+.auth-glass.inner-shell .guest-form.guest-form p.guest-count{
+  margin:8px 4px 0;text-align:right;
+  font-size:13px;line-height:1.5;color:#5b6650;
+  font-variant-numeric:tabular-nums;
+}

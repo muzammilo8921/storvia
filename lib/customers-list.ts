@@ -1,6 +1,7 @@
 // Customers list helpers (agent 39): pure, shared by the dashboard page + client list.
 import { builtinSegment, BUILTIN_LABELS, type BuiltinSegment } from './customer-segments';
 import { customersExportCsv } from './customer-csv';
+import { matchPanelSearch } from './text-fold';
 export type CustomerOrder = { id: string; number: string; status: string; total: number; createdAt: string };
 export type CustomerRow = {
   id: string; name: string; email: string; phone: string; address: string; city: string;
@@ -17,11 +18,12 @@ export const customerSegment = builtinSegment;
 export const SEGMENT_LABELS = BUILTIN_LABELS;
 
 export function filterCustomers(rows: CustomerRow[], q: string, segment: CustomerSegment): CustomerRow[] {
-  const needle = q.trim().toLowerCase();
   return rows.filter((c) => {
     if (segment !== 'all' && customerSegment(c) !== segment) return false;
-    if (!needle) return true;
-    return [c.name, c.email, c.phone, c.city, c.address, ...(c.tags||[])].some((v) => (v || '').toLowerCase().includes(needle));
+    // dec31-next119: folded any-order + phone-trunk search (was raw
+    // substring: "khan ahmed" / "0300…" hid the customer).
+    return matchPanelSearch(
+      [c.name, c.email, c.phone, c.city, c.address, ...(c.tags || [])].join(' '), q);
   });
 }
 
@@ -34,7 +36,7 @@ export function sortCustomers(rows: CustomerRow[], sort: CustomerSort): Customer
     'last-order': (a, b) => (b.lastOrderAt || '').localeCompare(a.lastOrderAt || ''),
     points: (a, b) => b.points - a.points,
   };
-  return [...rows].sort(by[sort] || by.recent);
+  return [...rows].sort(Object.prototype.hasOwnProperty.call(by, sort) ? by[sort] : by.recent);
 }
 
 export function customersCsv(rows: CustomerRow[]): string {

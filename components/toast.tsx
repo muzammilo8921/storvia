@@ -20,7 +20,8 @@ type ToastItem={id:number;kind:ToastKind;message:string;duration:number;action?:
 const EVENT='storvia:toast';
 let seq=0;
 function emit(kind:ToastKind,message:string,opts?:ToastOptions){
-  if(typeof window==='undefined'||!String(message||'').trim())return;
+  // dec29-next72: object message '[object Object]' ban kar dikhta tha.
+  if(typeof window==='undefined'||(typeof message!=='string'&&typeof message!=='number')||!String(message).trim())return;
   window.dispatchEvent(new CustomEvent(EVENT,{detail:{kind,message,opts}}));
 }
 export const toast={
@@ -59,12 +60,19 @@ export default function ToastProvider(){
      resumed it even though the pointer was still over it. */
   const pauses=useRef(new Map<number,Set<'hover'|'focus'|'hidden'>>());
   const firedRef=useRef(new Set<number>()); // toast action (Undo) fires once, not per double-tap
+ const returnFocus=useRef(new Map<number,Element|null>()); // dismissing a focused toast dropped focus to body
   const setAll=useCallback((next:ToastItem[])=>{itemsRef.current=next;setItems(next);},[]);
   const clearTimer=useCallback((id:number)=>{
     const rec=timers.current.get(id); if(rec){clearTimeout(rec.tm);timers.current.delete(id);}
   },[]);
   const dismiss=useCallback((id:number)=>{
     clearTimer(id);pauses.current.delete(id);
+    const ae=document.activeElement as HTMLElement|null;
+    if(ae?.closest?.(`[data-toast-id="${id}"]`)){
+      const back=returnFocus.current.get(id) as HTMLElement|null;
+      if(back&&document.contains(back))back.focus?.();else ae.blur?.();
+    }
+    returnFocus.current.delete(id);
     if(!itemsRef.current.some(t=>t.id===id&&!t.leaving))return;
     setAll(itemsRef.current.map(t=>t.id===id?{...t,leaving:true,paused:false}:t));
     setTimeout(()=>setAll(itemsRef.current.filter(t=>t.id!==id)),220);
@@ -92,21 +100,39 @@ export default function ToastProvider(){
   },[arm,setAll]);
   useEffect(()=>{
     const on=(e:Event)=>{
-      const {kind,message,opts}=(e as CustomEvent).detail as {kind:ToastKind;message:string;opts?:ToastOptions};
-      const duration=opts?.duration??(kind==='error'?5200:3400);
-      const dup=itemsRef.current.find(t=>t.kind===kind&&t.message===String(message)&&!t.leaving);
+      const raw=(e as CustomEvent).detail as {kind:ToastKind;message:string;opts?:ToastOptions};
+      // dec30-next82: object action label poori app gira deta tha (provider
+      // root layout mein hai), javascript: href aur kabhi-na-band duration bhi.
+      const kind:ToastKind=(['success','error','info','warning'] as string[]).includes(raw?.kind)?raw.kind:'info';
+      const message=raw?.message;const opts=raw?.opts;
+      if((typeof message!=='string'&&typeof message!=='number')||!String(message).trim())return;
+      const rawAction=opts?.action;
+      const safeHref=typeof rawAction?.href==='string'&&(/^\/(?!\/)/.test(rawAction.href.trim())||/^https:\/\//i.test(rawAction.href.trim()))?rawAction.href.trim():undefined;
+      const action=rawAction&&typeof rawAction==='object'&&(safeHref||typeof rawAction.onClick==='function')
+       ?{label:(typeof rawAction.label==='string'&&rawAction.label.trim())?rawAction.label.trim().slice(0,60):'Dekhein',
+         href:safeHref,onClick:typeof rawAction.onClick==='function'?rawAction.onClick:undefined}:undefined;
+      const duration=Number.isFinite(opts?.duration)&&Number(opts?.duration)>0?Math.min(15000,Number(opts?.duration)):(kind==='error'?5200:3400); // dec29-next72: NaN/negative duration wala toast kabhi band nahi hota tha
+      // Same words, different kind stacked "✓ Saved." over "✕ Saved."
+      // (dec30-next81): one banner per message, newest kind wins.
+      const dup=itemsRef.current.find(t=>t.message===String(message)&&!t.leaving);
       if(dup){ // refresh timer + restart progress bar instead of stacking a copy
         const held=(pauses.current.get(dup.id)?.size??0)>0;
-        setAll(itemsRef.current.map(t=>t.id===dup.id?{...t,duration,action:opts?.action??t.action,paused:held,tick:t.tick+1}:t));
+        setAll(itemsRef.current.map(t=>t.id===dup.id?{...t,kind,duration,action,paused:held,tick:t.tick+1}:t));
         if(held){ // still hovered/focused: reset the frozen remainder, stay paused
           const rec=timers.current.get(dup.id);
           if(rec){clearTimeout(rec.tm);timers.current.set(dup.id,{...rec,remaining:duration});}
         }else arm(dup.id,duration);
         return;
       }
-      const item:ToastItem={id:++seq,kind,message:String(message),duration,action:opts?.action,tick:0};
-      const next=[...itemsRef.current.slice(-3),item]; // max 4 stacked
-      itemsRef.current.slice(0,itemsRef.current.length-next.length+1).forEach(t=>{clearTimer(t.id);pauses.current.delete(t.id);});
+      const item:ToastItem={id:++seq,kind,message:String(message).slice(0,400),duration,action,tick:0};
+      returnFocus.current.set(item.id,document.activeElement);
+      // dec29-next72: Undo wala toast bharne par khamoshi se gir jata tha —
+      // pehle baghair-action wala purana toast hatayein.
+      let kept=[...itemsRef.current];
+      while(kept.length>=4){const idx=kept.findIndex(x=>!x.action||x.leaving);
+       const drop=kept[idx>=0?idx:0];clearTimer(drop.id);pauses.current.delete(drop.id);
+       kept=kept.filter(x=>x.id!==drop.id);}
+      const next=[...kept,item]; // max 4 stacked
       setAll(next);
       arm(item.id,duration);
       if(document.hidden)pause(item.id,'hidden'); // born in a background tab: wait for the user
@@ -139,7 +165,7 @@ export default function ToastProvider(){
 @keyframes sv-toast-enter{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
 .sv-toast-enter{animation:sv-toast-enter 320ms cubic-bezier(.34,1.4,.64,1) backwards}
 @media (prefers-reduced-motion:reduce){.sv-toast-enter{animation:none}.sv-toast-bar{animation:none!important}}`}</style>
-    {items.map(t=><div key={t.id} role={t.kind==='error'?'alert':'status'} className="sv-toast-enter"
+    {items.map(t=><div key={t.id} data-toast-id={t.id} role={t.kind==='error'?'alert':'status'} className="sv-toast-enter"
       onMouseEnter={()=>pause(t.id,'hover')}
       onMouseLeave={()=>resume(t.id,'hover')}
       onFocus={()=>pause(t.id,'focus')}
@@ -151,7 +177,7 @@ export default function ToastProvider(){
       {t.action&&(t.action.href
         ?<a href={t.action.href} onClick={()=>dismiss(t.id)} style={{flex:'0 0 auto',display:'inline-flex',alignItems:'center',minHeight:44,padding:'0 6px',color:'#4d7c0f',fontWeight:800,textDecoration:'none'}}>{t.action.label}</a>
         :<button type="button" onClick={()=>{if(firedRef.current.has(t.id))return;firedRef.current.add(t.id);t.action?.onClick?.();dismiss(t.id);}} style={{flex:'0 0 auto',display:'inline-flex',alignItems:'center',minHeight:44,background:'none',border:0,color:'#4d7c0f',fontWeight:800,cursor:'pointer',font:'inherit',padding:'0 6px'}}>{t.action.label}</button>)}
-      <button type="button" aria-label="Dismiss notification" onClick={()=>dismiss(t.id)} style={{flex:'0 0 auto',background:'none',border:0,color:'rgba(28,42,30,.55)',cursor:'pointer',fontSize:16,lineHeight:1,padding:4,borderRadius:8,minWidth:44,minHeight:44}}>✕</button>
+      <button type="button" aria-label="Khabar band karein" onClick={()=>dismiss(t.id)} style={{flex:'0 0 auto',background:'none',border:0,color:'rgba(28,42,30,.55)',cursor:'pointer',fontSize:16,lineHeight:1,padding:4,borderRadius:8,minWidth:44,minHeight:44}}>✕</button>
       {t.duration>0&&<span key={t.tick} aria-hidden className="sv-toast-bar" style={{position:'absolute',left:0,bottom:0,height:3,width:'100%',transformOrigin:'left',background:ACCENT[t.kind],animation:`sv-toast-bar ${t.duration}ms linear forwards`,animationPlayState:t.paused?'paused':'running'}}/>}
     </div>)}
   </div>;

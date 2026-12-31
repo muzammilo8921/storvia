@@ -1,0 +1,27 @@
+/* next130 Zohaib — public pages + mobile visual QA (LOCAL ONLY).
+   COORDINATOR: import AFTER app/next129-zohaib.css in app/layout.tsx
+   (layout/globals not edited in this slice).
+   Defect: in forced-colors mode (Windows High Contrast) the selected
+   public pill is indistinguishable from its unselected siblings.
+   Selected state is carried by background/shadow colour alone, which
+   the OS palette strips: login/signup mode pills measured identical
+   to siblings in every visual property (bg, colour, 1px border,
+   outline none, shadow none, weight 800) at 390 + 1440, and the
+   home theme filter "All 9" differed only by bg alpha .72 vs 1 on
+   white. A high-contrast visitor cannot tell which login mode or
+   theme filter is active. Give the pressed pill a Highlight outline
+   (the OS selection colour; no layout shift, 8-pt geometry kept)
+   and the current docs/blog nav link an underline, in public
+   shells only. Normal-mode rendering is untouched. */
+@media (forced-colors: active) {
+  .sv-home [aria-pressed="true"],
+  .auth-glass [aria-pressed="true"] {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+  .sv-docs-nav [aria-current="page"] {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+  }
+}

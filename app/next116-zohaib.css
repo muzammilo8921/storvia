@@ -1,0 +1,46 @@
+/* next116 zohaib — public residuals after next115 (LOCAL ONLY).
+   Token scale 13/16/20/28 (+40/56 display), 8pt spacing, glass,
+   48px taps. Scoped so panels/storefront/OTP/POS are untouched:
+   - .mc-brand-card only renders on platform newsletter pages
+     (brand prop); storefront consent pages never get the class.
+   - .auth-glass.forgot-white is the forgot-password shell only.
+   - .sv-home .sv-tstore is the home themes section; the scaled
+     miniature storefront interior (.m-*) stays jan's scope. */
+
+/* --- Newsletter confirm/unsubscribe (was 15/19/32, plain white) --- */
+.card.mc-brand-card{
+  margin-top:clamp(48px,12vh,96px)!important;
+  padding:32px;border-radius:24px;
+  background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(255,255,255,.68));
+  border:1px solid rgba(255,255,255,.85);
+  box-shadow:0 24px 64px rgba(101,163,13,.14),0 8px 24px rgba(120,100,40,.10),
+    inset 0 1px 0 #fff;
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.card.mc-brand-card h1{font-size:28px;line-height:1.2;letter-spacing:-.02em;margin:0 0 16px}
+.card.mc-brand-card p,.card.mc-brand-card .muted,
+.card.mc-brand-card .error,.card.mc-brand-card .success{
+  font-size:16px;line-height:1.55}
+.card.mc-brand-card .muted{margin:0 0 24px}
+.card.mc-brand-card .error,.card.mc-brand-card .success{
+  padding:16px;border-radius:16px;margin:0 0 16px}
+.card.mc-brand-card .btn{font-size:16px;min-height:48px;border-radius:999px}
+.card.mc-brand-card a{font-size:16px;min-height:48px}
+@media(max-width:480px){.card.mc-brand-card{padding:24px}}
+
+/* --- Forgot-password step labels 11px -> 13px on-scale --- */
+.auth-glass.forgot-white .forgot-steps li{font-size:13px;gap:8px}
+.auth-glass.forgot-white .forgot-steps{margin:24px 2px 8px}
+
+/* --- Auth header logo tap 44 -> 48px (login/signup/forgot) --- */
+body .auth-glass.inner-shell .inner-header a.logo{min-height:48px;flex:none}
+
+/* --- Home themes: public labels on-scale (mock interior untouched) --- */
+.sv-home .sv-tstore .sv-tcard-bar em{font-size:13px;padding:4px 8px}
+.sv-home .sv-tstore .sv-sample-badge{font-size:13px;padding:4px 8px}
+.sv-home .sv-tstore .sv-tcard-preview-chip{font-size:13px}
+.sv-home .sv-tstore .sv-tstore-filters button span{font-size:13px}
+@media(max-width:640px){
+  /* filter pills fill their row evenly instead of ragged orphans */
+  .sv-home .sv-tstore .sv-tstore-filters button{
+    flex:1 1 auto;justify-content:center;font-size:16px;min-height:48px}
+}

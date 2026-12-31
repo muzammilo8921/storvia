@@ -4,6 +4,7 @@ import {parseJSON,defaultSettings} from '@/lib/utils';
 import {getStoreAnalytics,parseRange,parseCompare} from '@/lib/store-analytics';
 import {StoreAnalytics} from '@/components/store-analytics';
 export const dynamic='force-dynamic';
+export const metadata={title:'Analytics'}; // dec30-next99 own tab title (was layout default)
 export default async function Page({params,searchParams}:
  {params:Promise<{storeSlug:string}>;
   searchParams:Promise<{range?:string;compare?:string;from?:string;to?:string;sort?:string}>}){

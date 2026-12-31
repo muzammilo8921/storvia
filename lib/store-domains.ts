@@ -1,5 +1,6 @@
 import {randomBytes} from 'node:crypto';
 import {resolve4,resolveCname,resolveTxt} from 'node:dns/promises';
+import {domainToUnicode} from 'node:url';
 import {prisma} from './prisma';
 import {parseJSON} from './utils';
 import {platformIntegrations} from './platform-integrations';
@@ -197,9 +198,27 @@ export function validateDomain(raw:string,platformDomain:string=PLATFORM_DOMAIN)
   // Platform impersonation, same shapes the slug guard refuses
   // (storvia-login.com, login.storvia.example.com, st0rvia.com):
   // a verified lookalike storefront harvests trust and codes.
-  if(domain.split('.').slice(0,-1).some(label=>isStorviaLookalike(label)))
+  // dec30-next91: check the DECODED IDN labels — normalizeDomain
+  // punycodes first, so stоrviа.com arrived as xn--strvi-8ve8g.com
+  // and no label resembled the name. An xn-- label that does not
+  // decode is not a real IDN at all: refuse it fail-closed instead
+  // of letting it squat as a claim that can never verify honestly.
+  if(domain.split('.').some(label=>label.startsWith('xn--')&&domainToUnicode(label)===label))
+    return{ok:false,error:'That domain format is not valid.'};
+  if(isLookalikeDomain(domain))
     return{ok:false,error:'That domain looks like Storvia itself, so it cannot be connected. Use your own brand domain.'};
   return{ok:true,domain};
+}
+/** dec30-next91: does any non-TLD label of this (possibly punycoded)
+ *  domain read as the platform name once IDN-decoded and confusable-
+ *  folded? Used at claim time AND at serve/verify time, so a homograph
+ *  domain verified before this fix stops serving instead of keeping
+ *  its grandfathered lookalike storefront. */
+export function isLookalikeDomain(domain:unknown):boolean{
+ const d=String(domain||'').trim().toLowerCase();
+ if(!d||!d.includes('.'))return false;
+ return domainToUnicode(d).split('.').slice(0,-1)
+  .some(label=>isStorviaLookalike(label));
 }
 export type DomainStatus='pending'|'ownership-verified'|'verified'|'live'|'failed';
 export type DomainSettings={
@@ -319,6 +338,7 @@ export async function domainClaimedByOther(domain:string,exceptStoreId:string,cl
  *  Unverified/unknown hosts resolve to null — middleware answers 404. */
 export async function slugForHost(host:string):Promise<string|null>{
  const h=normalizeDomain(host);if(!h||h==='localhost')return null;
+ if(isLookalikeDomain(h))return null; // dec30-next91: legacy homograph rows serve nothing
  const {platformDomain}=await effectiveDomainConfig();
  if(h.endsWith(`.${platformDomain}`)){
   const slug=h.slice(0,-platformDomain.length-1);
@@ -326,6 +346,11 @@ export async function slugForHost(host:string):Promise<string|null>{
   const store=await prisma.store.findUnique({where:{slug},select:{slug:true}});
   return store?.slug||null;
  }
+ // dec30-next92: consumption-side revalidation — a legacy verified row
+ // naming an IP, the platform domain itself, a reserved suffix or a
+ // hosting-platform subdomain (all refused at claim time today) must
+ // not serve just because its stored status says verified/live.
+ if(!validateDomain(h,platformDomain).ok)return null;
  // Narrow by the JSON blob first (exact domainOf check still decides), so
  // domain serving never scans every store's settings on a cache miss.
  // Twin hosts are not in the blob, so also try the twin's stored form.
@@ -357,7 +382,11 @@ export async function liveDomainForSlug(slug:string):Promise<string|null>{
  const store=await prisma.store.findUnique({where:{slug},select:{settings:true}});
  if(!store)return null;
  const d=domainOf(store);
- return d.customDomain&&d.domainStatus==='live'?d.customDomain:null;
+ // dec30-next91: never canonical-redirect shoppers onto a legacy
+ // homograph lookalike, even if it reached 'live' before the fix.
+ // dec30-next92: same for every claim-time refusal (IP/platform/
+ // reserved/hosting subdomain) — stored status is not revalidation.
+ return d.customDomain&&d.domainStatus==='live'&&validateDomain(d.customDomain).ok?d.customDomain:null;
 }
 
 export type DomainDnsCheck={ownership:boolean;routing:boolean;verified:boolean;detail:string};
@@ -371,6 +400,13 @@ export async function verifyDomainDns(domain:string,token:string,cnameTarget:str
  token=typeof token==='string'?token:'';
  let ownership=false,routing=false;
  if(!domain)return{ownership:false,routing:false,verified:false,detail:'No custom domain is connected.'};
+ // dec30-next91: a pending homograph claim from before the fix must
+ // not verify its way into serving; refuse before any DNS lookup.
+ if(isLookalikeDomain(domain))return{ownership:false,routing:false,verified:false,detail:'That domain looks like Storvia itself, so it cannot be connected. Use your own brand domain.'};
+ // dec30-next92: a legacy pending claim on an IP/platform/reserved/
+ // hosting domain must not verify its way into serving either.
+ const dv=validateDomain(domain);
+ if(!dv.ok)return{ownership:false,routing:false,verified:false,detail:dv.error};
  try{const txt=(await resolveTxt(`_storvia-verify.${domain}`)).map(r=>Array.isArray(r)?r.join(''):'');
   ownership=Boolean(token)&&txt.some(t=>t.trim()===token)}catch{}
  try{const cnames=(await resolveCname(domain)).map(c=>c.toLowerCase().replace(/\.$/,''));

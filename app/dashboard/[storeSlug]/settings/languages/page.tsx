@@ -6,6 +6,7 @@ import { contrastRatio, meetsAA } from '@/lib/accessibility';
 import { sanitizeColorsFonts } from '@/lib/theme-editor';
 import { LanguageSettings } from '@/components/language-settings';
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Languages'}; // dec30-next99 own tab title (was layout default)
 
 /* Settings → Languages & accessibility (parity 09-D, 22-E, 24-C13).
    Languages: seller-published EN/Urdu + default, free on all plans.

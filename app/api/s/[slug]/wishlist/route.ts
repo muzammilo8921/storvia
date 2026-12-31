@@ -6,6 +6,7 @@ import {hasApp} from '@/lib/apps';
 import {liveProductWhere} from '@/lib/products';
 import {WISH_MAX} from '@/lib/wishlist';
 import {jsonRoute} from '@/lib/api-error';
+import {isStorefrontClosed,STOREFRONT_CLOSED_SELECT} from '@/lib/tenant'; // dec31-next112
 import {sessionIsMember} from '@/lib/member-access';
 import {sharedRateLimited} from '@/lib/auth-guard';import {clientIp} from '@/lib/rate-limit';
 import {minPurchasablePrice,priceRangeOf,isBuyable,bundleCap,headlineCompareAt} from '@/lib/catalog';
@@ -20,9 +21,9 @@ const bodySchema=z.object({ids:z.array(z.string().trim().min(1).max(64)).max(WIS
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;
  if(await sharedRateLimited(null,'wishlist-resolve:'+slug,clientIp(req.headers),120,60_000))return NextResponse.json({error:'Too many requests. Try again in a minute.'},{status:429,headers:{'Retry-After':'60'}});
- const store=await prisma.store.findUnique({where:{slug},select:{id:true,apps:true,status:true}});
+ const store=await prisma.store.findUnique({where:{slug},select:{id:true,apps:true,...STOREFRONT_CLOSED_SELECT}});
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
- if(store.status!=='active'||!hasApp(store,'wishlist'))
+ if(isStorefrontClosed(store)||!hasApp(store,'wishlist')) // dec31-next112: closed/paused = disabled, history not pruned
   return NextResponse.json({products:[],disabled:true});
  const parsed=bodySchema.safeParse(await readJsonCapped(req,65536));
  if(!parsed.success)return NextResponse.json({error:'Invalid ids.'},{status:400});
@@ -30,9 +31,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!ids.length)return NextResponse.json({products:[]});
  const rows=await prisma.product.findMany({
   where:{storeId:store.id,...liveProductWhere(),id:{in:ids}},
-  select:{id:true,title:true,price:true,compareAt:true,image:true,stock:true,kind:true,preorderReleaseAt:true,preorderDepositPercent:true,reviewsEnabled:true,memberOnly:true,requiresShipping:true,weightKg:true,
-   variants:{where:{active:true},orderBy:{position:'asc'},
-    select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,trackStock:true,backorder:true,requiresShipping:true,weightKg:true}}}});
+  // dec29-next48: inactive variants bhi parhein (sirf ginne ke liye) —
+  // active-only query mein sab-inactive product no-variant ban kar
+  // product.stock par buyable dikhta tha, checkout reject karta hai.
+  // Product trackStock/backorder: no-variant backorder buyable hai.
+  select:{id:true,title:true,price:true,compareAt:true,image:true,stock:true,kind:true,preorderReleaseAt:true,preorderDepositPercent:true,reviewsEnabled:true,memberOnly:true,requiresShipping:true,weightKg:true, // dec29-next56 product track/backorder select mein thay hi nahi — no-variant backorder sold out dikhta tha
+   variants:{orderBy:{position:'asc'},
+    select:{id:true,title:true,price:true,compareAt:true,stock:true,image:true,trackStock:true,backorder:true,requiresShipping:true,weightKg:true,active:true}}}});
  // Rating summary via DB aggregate, not every approved review row.
  const ratingRows=hasApp(store,'reviews')&&rows.length
   ?await prisma.review.groupBy({by:['productId'],
@@ -49,12 +54,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // (incl. backorder/untracked), digital/membership, or live preorder.
   // Product.stock alone is 0 for variant-only products, which showed
   // "Stock khatam" + disabled cart button for in-stock items.
-  const variantBuyable=(v:any)=>v.stock>0||v.trackStock===false||String(v.backorder||'').startsWith('allow');
+  const variantBuyable=(v:any)=>v.stock>0||v.trackStock===false||(v.backorder==='allow'||v.backorder==='allow_notify');
   // dec28-next24: price = cheapest purchasable (base price promised a
   // sold-out size / nobody-pays price; total + price-drop lied with it).
   // Variant stock bucketed (<=5 exact, else 99) so the move-to-cart cap
   // is truthful without leaking exact inventory.
-  const buyable=isBuyable(r);
+  const deadVariants=((r as any).variants||[]).length>0&&!((r as any).variants||[]).some((v:any)=>v.active!==false);
+  const buyable=!deadVariants&&isBuyable(r); // dec29-next48
   // dec28-next26: virtual variants sell at stock 0 (bucket 99, else the
   // wishlist variant picker disabled every option of a buyable item);
   // compare-at strike only beside a purchasable/no-variant price.
@@ -63,8 +69,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // dec28-next34: bundle cap from components (bucketed), not own stock.
   const bc=bundleCap(r);
   return [r.id,{id:r.id,title:r.title,price:minPurchasablePrice(r),priceRange:priceRangeOf(r),kind:r.kind,preorderReleaseAt:r.preorderReleaseAt,preorderDepositPercent:r.preorderDepositPercent,requiresShipping:r.requiresShipping,weightKg:r.weightKg,
-   compareAt:headlineCompareAt(r),image:r.image,stock:bc!==undefined?bc:buyable?99:0,
-   variants:(r.variants||[]).map((v:any)=>({...v,stock:virtual?99:bc!==undefined?bc:!variantBuyable(v)?0:(v.trackStock===false||String(v.backorder||'').startsWith('allow')||v.stock>5)?99:v.stock})),reviewCount:agg?.count||0,
+   compareAt:buyable?headlineCompareAt(r):null,image:r.image,stock:!buyable?0:bc!==undefined?bc:virtual?99:((r as any).variants||[]).some((v:any)=>v.active!==false)?99:((r as any).trackStock===false||(r as any).backorder==='allow'||(r as any).backorder==='allow_notify'||r.stock>5)?99:Math.max(0,r.stock), // dec29-next56 no-variant stock 2 par cap 99 jhoot tha (variant bucket jaisa)
+   variants:((r as any).variants||[]).filter((v:any)=>v.active!==false).map((v:any)=>({...v,stock:virtual?99:bc!==undefined?bc:!variantBuyable(v)?0:(v.trackStock===false||(v.backorder==='allow'||v.backorder==='allow_notify')||v.stock>5)?99:v.stock})),reviewCount:agg?.count||0,
    ratingAverage:agg?.count?Math.round(agg.avg*10)/10:0}];
  }));
  return NextResponse.json({products:ids.map(id=>byId.get(id)).filter(Boolean)});

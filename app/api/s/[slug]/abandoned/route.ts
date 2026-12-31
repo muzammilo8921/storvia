@@ -9,6 +9,8 @@ import { getCustomerSession } from '@/lib/customer-account';
 import { jsonRoute } from '@/lib/api-error';
 import { readTextCapped } from '@/lib/capped-body';
 import { isPreorder, preorderSplit, planPrice } from '@/lib/product-types';
+import { canonicalEmailIdentity, emailCandidateWhere, sameEmailIdentity } from '@/lib/email-identity';
+import {findCandidate} from '@/lib/candidate-scan'; // dec29-next68
 
 export const dynamic = 'force-dynamic';
 
@@ -71,7 +73,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   let session: Awaited<ReturnType<typeof getCustomerSession>>;
   try { session = await getCustomerSession(store.id); }
   catch { return ok(); }
-  const verifiedSelf = !!session && session.email.toLowerCase() === email;
+  const verifiedSelf = !!session && sameEmailIdentity(session.email, email); // dec29-next57: alias of own mailbox is self
   if (session && !verifiedSelf) return ok();
 
   const ids = [...new Set(p.data.items.map((i) => i.productId).filter(Boolean))] as string[];
@@ -147,29 +149,43 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     try {
       const { blockedBySuppression } = await import('@/lib/notifications-center');
       if (await blockedBySuppression(store.id, email, 'abandoned_cart')) return ok();
-      const blockedCust = await prisma.customer.findUnique({
-        where: { storeId_email: { storeId: store.id, email } }, select: { status: true } as any,
-      }).catch(() => null);
-      if ((blockedCust as any)?.status === 'blocked') return ok();
+      // dec29-next56: alias spelling of a blocked mailbox must not plant
+      // a cart either (candidate fetch + exact canonical compare).
+      const blockedScan = await findCandidate((skip, take) => prisma.customer.findMany({
+        where: { storeId: store.id, status: 'blocked', OR: emailCandidateWhere(email) },
+        select: { email: true } as any, orderBy: { id: 'asc' }, skip, take,
+      }), (r: any) => sameEmailIdentity(r.email, email)).catch(() => null);
+      if (!blockedScan) return ok(); // failed blocklist read: fail closed
+      if (blockedScan.row || blockedScan.truncated) return ok();
     } catch { return ok(); }
     // Fail CLOSED: a failed verified-identity lookup must not read as
     // "not verified" and allow planting a cart on that email.
     let verified: { id: string } | null;
     try {
-      verified = await prisma.subscriber.findFirst({
-        where: { storeId: store.id, email, status: 'subscribed' }, select: { id: true },
-      });
+      const vScan = await findCandidate((skip, take) => prisma.subscriber.findMany({
+        where: { storeId: store.id, status: 'subscribed', OR: emailCandidateWhere(email) },
+        select: { id: true, email: true }, orderBy: { id: 'asc' }, skip, take,
+      }), (r: any) => sameEmailIdentity(r.email, email));
+      // Truncated cannot prove unverified: plant nothing.
+      if (vScan.truncated && !vScan.row) return ok();
+      verified = vScan.row;
     } catch { return ok(); }
     if (verified) return ok();
   }
   // Write-time victim caps (see above): only a capture that can actually
   // create/refresh a cart counts against the email. Cross-store cap stops
   // planting one victim on many stores, each under its per-store cap.
-  if (await sharedRateLimited(null, 'abandoned-email:' + slug, email, 20, 3600_000)) return ok();
-  if (await sharedRateLimited(null, 'abandoned-victim', email, 10, 3600_000)) return ok();
-  const existing = await prisma.abandonedCart.findUnique({
-    where: { storeId_email: { storeId: store.id, email } },
-  });
+  // dec29-next57: caps + cart dedupe key on the canonical mailbox —
+  // alias rotations planted many carts / recovery mails for one victim.
+  const canonEmail = canonicalEmailIdentity(email);
+  if (await sharedRateLimited(null, 'abandoned-email:' + slug, canonEmail, 20, 3600_000)) return ok();
+  if (await sharedRateLimited(null, 'abandoned-victim', canonEmail, 10, 3600_000)) return ok();
+  const existingScan = await findCandidate((skip, take) => prisma.abandonedCart.findMany({
+    where: { storeId: store.id, OR: emailCandidateWhere(email) }, orderBy: { id: 'asc' }, skip, take,
+  }), (r: any) => sameEmailIdentity(r.email, email));
+  // Truncated: an existing cart may be unseen — never plant/overwrite.
+  if (existingScan.truncated && !existingScan.row) return ok();
+  const existing = existingScan.row;
   if (existing) {
     // Unverified capture NEVER overwrites an existing cart: anyone can type
     // a victim's email at checkout, so swapping the contents / bumping

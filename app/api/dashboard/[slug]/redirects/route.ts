@@ -7,6 +7,7 @@ import {validateRedirectForStore,validateRedirectShape,isLivePath,isExternalTo,p
 const MAX_REDIRECTS=5000;
 import {csvDownloadResponse} from '@/lib/csv-export';
 import {jsonRoute} from '@/lib/api-error';
+import {sanitizeTelemetryPath,sanitizeTelemetryReferrer} from '@/lib/telemetry-url'; // dec30-next88
 /** Redirects manager API (FEATURE-PARITY §12): list/create, CSV import
  * (POST ?import=1 with {csv}) and export (GET ?export=1). Owner/admin
  * write, staff read. All plans free — no gating. */
@@ -21,7 +22,9 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
   // Shared export response: no-store + BOM + sanitized filename
   // (this was the last hand-rolled CSV download without them).
   return csvDownloadResponse(redirectsToCsv(redirects),`${slug}-redirects.csv`);
- return NextResponse.json({data:{redirects,notFound}});
+ // dec30-next88: legacy 404 rows may hold proof/token referrers or
+ // discount-code paths; staff read gets the sanitised shape only.
+ return NextResponse.json({data:{redirects,notFound:notFound.map((n:any)=>({...n,path:sanitizeTelemetryPath(n.path,500),referrer:sanitizeTelemetryReferrer(n.referrer)}))}});
 }
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const ctx=await requireStore(slug);

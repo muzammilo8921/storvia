@@ -8,6 +8,8 @@ import LanguageToggle,{useLocale} from '@/components/language-toggle';
 import {translateChromeLabel,type Locale} from '@/lib/i18n';
 import {PanelMobileNav,type PanelNavItem} from '@/components/panel-mobile-nav';
 import {matchesSettingsQuery} from '@/lib/settings-search';
+import {sellerPlanPill,storeStatusLabel} from '@/components/panel-entry-labels'; // dec31-next133
+import {panelLabel} from '@/components/panel-label';
 
 /**
  * Agent 89 — Glass sidebar (seller / store dashboard).
@@ -97,7 +99,9 @@ const KEYWORDS:Record<string,string>={
  settings:'settings bank paisa payment delivery charges tax staff otp code',
  'settings/activity':'activity log kis ne kya kiya',
 };
-const fmt=(n:number)=>n>=1000?`${(n/1000).toFixed(n>=10000?0:1).replace(/\.0$/,'')}k`:String(n);
+// dec30-next85: a corrupt 1e21 count printed a 16-char badge wall.
+const fmt=(n:number)=>n>=999500?`${Math.min(999,Math.max(1,Math.round(n/1000000)))}M`
+ :n>=1000?`${(n/1000).toFixed(n>=10000?0:1).replace(/\.0$/,'')}k`:String(n);
 
 export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,locale:initialLocale='en'}:{
  storeSlug:string;storeName:string;role:string;plan?:string;status?:string;
@@ -129,7 +133,14 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
   const onKey=(e:KeyboardEvent)=>{
    const t=e.target as HTMLElement|null;
    const typing=!!t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable);
-   if(e.key==='/'&&!typing&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+   // A dialog owns the keyboard: '/' must not steal focus to the
+   // sidebar search behind it.
+   // Mobile: the sidebar is hidden, '/' only ate the keystroke (and
+   // flipped the persisted collapse). A select menu owns '/' too:
+   // stealing focus left its menu orphaned over the page (next85).
+   if(e.key==='/'&&!typing&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.isComposing
+    &&!window.matchMedia('(max-width:820px)').matches
+    &&!document.querySelector('[aria-modal="true"],.sv-select-menu')){
     e.preventDefault();
     if(collapsed){wantFocus.current=true;setCollapsed(false);
      try{localStorage.setItem('storvia-seller-sidebar','open')}catch{}}
@@ -164,7 +175,9 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
   }
  },[pathname,query]); // query dep: re-runs once the filter clears on navigation
  useEffect(()=>{try{setCollapsed(localStorage.getItem('storvia-seller-sidebar')==='collapsed')}catch{}},[]);
- const toggle=()=>setCollapsed(c=>{try{localStorage.setItem('storvia-seller-sidebar',c?'open':'collapsed')}catch{};return !c});
+ // Collapsing hides the search box; a filter left on kept the rail
+ // filtered with no visible way to clear it (owner rail already clears).
+ const toggle=()=>{setQuery('');setCollapsed(c=>{try{localStorage.setItem('storvia-seller-sidebar',c?'open':'collapsed')}catch{};return !c})};
 
  // Longest-prefix match wins so analytics/funnel beats analytics,
  // and settings/checkout beats settings.
@@ -183,7 +196,9 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
  // settings/payments/billing/theme/apps, staff list) — those routes 403.
  const STAFF_HIDDEN=['discounts','giftcards','staff','analytics','analytics/funnel','analytics/cohorts',
   'newsletter','email-templates','apps','theme','header-footer','menus','settings/shipping','settings',
-  'b2b'];
+  // dec31-next121: product-types page redirects staff home silently —
+  // it was the one owner/admin page still in the staff sidebar.
+  'b2b','product-types'];
  const visible=GROUPS.map(g=>({...g,items:g.items.filter(i=>role==='staff'
    ?!STAFF_HIDDEN.includes(i.path)
    :i.path!=='settings/activity')})).filter(g=>g.items.length);
@@ -235,7 +250,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
    .ssb-store span{display:block;color:#5b6b4a;font-size:12.5px;margin-top:3px;word-break:break-all}
    .ssb-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
    .ssb-chip{background:#ecfccb;color:#3f6212;border:1px solid #bef264;font-size:11px;font-weight:750;
-    padding:2px 9px;border-radius:999px;text-transform:capitalize}
+    padding:2px 9px;border-radius:999px}
    .ssb-chip.ssb-chip-plain{background:rgba(255,255,255,.85);color:#4b5a3c;border-color:rgba(190,242,100,.7)}
    .ssb-search{width:100%;margin:12px 0 2px;padding:10px 14px;border-radius:999px;font:inherit;font-size:13.5px;
     color:#1c2a12;background:rgba(255,255,255,.78);border:1px solid rgba(190,242,100,.85);outline:none}
@@ -339,17 +354,19 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
   `}</style>
   <Link href="/" className="ssb-logo"><img src="/logo-96.webp" alt="Storvia" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
   <div className="ssb-store">
-   <b>{storeName}</b>
-   <span>/{storeSlug} · {role}</span>
+   <b>{typeof storeName==='string'&&storeName?storeName:'Store'}</b>
+   <span>/{typeof storeSlug==='string'?storeSlug:''}{panelLabel(role)?` · ${panelLabel(role)}`:''}</span>
    <div className="ssb-chips">
-    {plan&&<span className="ssb-chip">{plan} plan</span>}
-    {status&&<span className="ssb-chip ssb-chip-plain">{status}</span>}
+    {typeof plan==='string'&&plan.trim()&&<span className="ssb-chip">{sellerPlanPill(plan)}</span>}
+    {typeof status==='string'&&status.trim()&&<span className="ssb-chip ssb-chip-plain">{storeStatusLabel(status)}</span>}
    </div>
   </div>
-  <input ref={searchRef} className="ssb-search" type="search" value={query} placeholder={t('findPage')}
+  <input dir="auto" ref={searchRef} className="ssb-search" type="search" value={query} placeholder={t('findPage')}
     aria-label={t('filterPages')} aria-describedby={q?'ssb-search-hint':undefined}
     onChange={e=>setQuery(e.target.value)}
-    onKeyDown={e=>{if(e.key==='Enter'&&firstMatch){e.preventDefault();
+    onKeyDown={e=>{if(e.nativeEvent.isComposing||e.keyCode===229)return;
+     if(e.key==='Enter'&&firstMatch){e.preventDefault();
+     if(firstMatch.path===activePath)return; // already here: no guard prompt
      // Click the real nav link so the unsaved-changes guard runs;
      // router.push jumped straight past it and discarded edits.
      const href=firstMatch.path?`${base}/${firstMatch.path}`:base;
@@ -358,7 +375,7 @@ export function SellerSidebar({storeSlug,storeName,role,plan,status,counts,local
   {q&&<p className="ssb-search-hint" id="ssb-search-hint" role="status">
    {firstMatch?<><kbd>Enter</kbd> opens <b>{tr(firstMatch.label)}</b> · {matchCount} match{matchCount===1?'':'es'}</>
     :<>No matches — <kbd>Esc</kbd> clears</>}</p>}
-  {groups.length===0&&<p className="ssb-empty" role="status">No page matches “{query}”.</p>}
+  {groups.length===0&&<p className="ssb-empty" role="status" style={{overflowWrap:'anywhere'}}>No page matches “{query.trim().slice(0,60)}{query.trim().length>60?'…':''}”.</p>}
   {groups.map(g=><div key={g.title}>
    <h4>{tr(g.title)}</h4>
    <nav aria-label={tr(g.title)}>{g.items.map(i=>{

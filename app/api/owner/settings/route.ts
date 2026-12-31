@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {readJsonCapped} from '@/lib/capped-body';
-import bcrypt from 'bcryptjs';
+import {hashPassword,verifyPassword} from '@/lib/password';
 import {prisma} from '@/lib/prisma';
 import {requireOwner, logActivity} from '@/lib/auth';
 import {sharedRateLimited} from '@/lib/auth-guard';
@@ -8,6 +8,7 @@ import {sendMail, mailErrorCode, mailErrorDetail} from '@/lib/mailer';
 import {getPlatformSettings, savePlatformSettings, PLATFORM_OWNER_EMAIL} from '@/lib/owner-settings';
 import {platformMailStatus, savePlatformMailConfig, clearPlatformMailConfig} from '@/lib/platform-mail';
 import {platformIntegrationsStatus, savePlatformIntegration, clearPlatformIntegration, testPlatformIntegration} from '@/lib/platform-integrations';
+import {whatsappGatewayStatus, saveWhatsAppGateway, clearWhatsAppGateway, testWhatsAppGateway} from '@/lib/whatsapp-gateway';
 import {ownerProviderStatuses} from '@/lib/billing-server';
 import {isOwnerEmail} from '@/lib/owner-role';
 import {makePlatformOwner, removePlatformOwner} from '@/lib/owner-admin';
@@ -32,13 +33,14 @@ async function ownersList() {
 async function GETHandler() {
   const owner = await requireOwner();
   if (!owner) return NextResponse.json({error: 'Owner only.'}, {status: 403});
-  const [settings, mail, providers, owners, integrations] = await Promise.all([
+  const [settings, mail, providers, owners, integrations, whatsapp] = await Promise.all([
     getPlatformSettings(), platformMailStatus(),
     ownerProviderStatuses().catch(() => []), ownersList(),
     platformIntegrationsStatus().catch(() => null),
+    whatsappGatewayStatus().catch(() => null),
   ]);
   return NextResponse.json({
-    ok: true, settings, mail, providers, owners, integrations,
+    ok: true, settings, mail, providers, owners, integrations, whatsapp,
     ownerEmail: PLATFORM_OWNER_EMAIL || owner.email,
     smtpConfigured: mail.configured, smtp: mail,
   });
@@ -47,7 +49,7 @@ async function GETHandler() {
 async function reauth(owner: any, password: unknown) {
   if (await sharedRateLimited(null, 'owner-settings-reauth', owner.id, 20, 3600_000))
     return 'Too many attempts. Try again later.';
-  const ok = await bcrypt.compare(String(password || ''), owner.passwordHash || '');
+  const ok = await verifyPassword(String(password || ''), owner.passwordHash || '');
   if (ok) { const { assertOwnerFresh } = await import('@/lib/owner-admin');
     const stale = await assertOwnerFresh(owner);
     if (stale && !stale.ok) return stale.error; }
@@ -147,6 +149,29 @@ async function POSTHandler(req: Request) {
       await logActivity(owner.email, body.action, group);
       return NextResponse.json({ok: true, integrations,
         message: body.action === 'integration.save' ? 'Saved in panel.' : 'Panel copy removed. If a server env value exists, that one will now be used.'});
+    }
+    // dec31-next113: WhatsApp OTP gateway — Owner Settings panel only,
+    // encrypted + masked, owner password reauth for every action.
+    if (body?.action === 'whatsapp.save' || body?.action === 'whatsapp.clear' || body?.action === 'whatsapp.test') {
+      const err = await reauth(owner, body.password);
+      if (err) return NextResponse.json({error: err}, {status: 401});
+      if (body.action === 'whatsapp.test') {
+        if (await sharedRateLimited(null, 'owner-whatsapp-test', owner.id, 5, 3600_000))
+          return NextResponse.json({error: 'Bohat test ho gaye. Thodi dair baad try karein.'}, {status: 429});
+        const t = await testWhatsAppGateway(body.phone, body.country);
+        await logActivity(owner.email, 'whatsapp.test', t.ok ? 'ok' : 'failed');
+        return NextResponse.json({ok: t.ok, message: t.message, whatsapp: t.status},
+          {status: t.ok ? 200 : 502});
+      }
+      const whatsapp = body.action === 'whatsapp.save'
+        ? await saveWhatsAppGateway(body.values || {})
+        : await clearWhatsAppGateway();
+      await logActivity(owner.email, body.action,
+        body.action === 'whatsapp.save' ? whatsapp.provider : 'disconnected');
+      return NextResponse.json({ok: true, whatsapp,
+        message: body.action === 'whatsapp.save'
+          ? 'WhatsApp gateway connect ho gaya. Ab test message bhej kar check karein.'
+          : 'WhatsApp gateway disconnect ho gaya. Ab codes sirf email par jayenge.'});
     }
     const result = await savePlatformSettings(body?.settings ?? body);
     if (!result.ok) return NextResponse.json({error: result.error}, {status: 400});

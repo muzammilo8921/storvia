@@ -76,7 +76,11 @@ const falsy = (v: string) => ['false', 'no', '0', 'n'].includes(v.trim().toLower
 const money = (v: string) => {
   const cleaned = String(v).trim().replace(/,/g, '')
     .replace(/^(?:rs\.?|pkr|usd|\$|€|£)\s*/i, '').replace(/\s*(?:rs\.?|pkr|usd)$/i, '');
-  return /^-?\d+(?:\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
+  if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) return NaN;
+  const n = Number(cleaned);
+  // dec29-next60: overflow (Infinity) / underflow (nonzero -> 0 = free
+  // product / zeroed order total) cells are corrupt, callers error.
+  return Number.isFinite(n) && !(n === 0 && /[1-9]/.test(cleaned)) ? n : NaN;
 };
 const htmlText = (v: string) => v.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 

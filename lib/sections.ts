@@ -4,7 +4,7 @@
 // max 40 sections, settings: Record<string,string>). Per-section options
 // live in `settings` so no schema/API change is needed.
 import type {Section} from './utils';
-import {isPublicHttpUrl} from './url-guard';
+import {isPublicHttpUrl,isSafeInternalPath} from './url-guard';
 export type {Section};
 /* String({...}) rendered "[object Object]" as a section title/text
    (next44 probe): only real text/numbers survive coercion. */
@@ -158,7 +158,7 @@ export function safeSectionLink(link:string,fallback:string){
  // Public https only: loopback/userinfo button links probe/phish shoppers
  // (next34 sibling doors; this render choke re-filters stored sections).
  if(isPublicHttpUrl(l,{httpsOnly:true}))return l;
- if(l.startsWith('/')&&!l.startsWith('//')&&!l.startsWith('/\\')&&!/[\u0000-\u0020\u007f\\]/.test(l)){
+ if(isSafeInternalPath(l)){ // central guard: dot-segment escape (next63)
   // Bare store paths taught by AI prompts (/shop, /cart…) 404 at platform
   // root — rewrite inside this store using the fallback's /s/<slug> base.
   const base=fallback.match(/^\/s\/[^/]+/)?.[0];
@@ -169,13 +169,40 @@ export function safeSectionLink(link:string,fallback:string){
  }
  return fallback;
 }
-/** YouTube/Vimeo embed URL from a watch/share link, else ''. */
+/** YouTube/Vimeo embed URL from a watch/share link, else ''.
+   Real seller pastes the old regex rejected (next112 probe): a
+   YouTube Live link (youtube.com/live/ID — the sale-live link a
+   seller actually shares), watch links where v= is not the first
+   param (time_continue/list first), a youtube-nocookie embed
+   link copied from another site, and a bare youtube.com/… with
+   no scheme. It also accepted lookalike hosts (notyoutube.com,
+   evil.example/youtube.com/…) by substring. Parse the URL and
+   check the real host; keep the unlisted-Vimeo hash, without
+   which that embed refuses to play. */
 export function videoEmbedUrl(raw:string):string{
  const l=String(raw||'').trim();
- const yt=l.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
- if(yt)return`https://www.youtube-nocookie.com/embed/${yt[1]}`;
- const vm=l.match(/vimeo\.com\/(?:video\/)?(\d{5,15})/);
- if(vm)return`https://player.vimeo.com/video/${vm[1]}`;
+ if(!l)return'';
+ let u:URL;
+ try{u=new URL(/^[a-z][a-z0-9+.-]*:/i.test(l)?l:'https://'+l)}
+ catch{return''}
+ if(u.protocol!=='https:'&&u.protocol!=='http:')return'';
+ const host=u.hostname.toLowerCase();
+ const seg=u.pathname.split('/').filter(Boolean);
+ const ytId=(v:string|null)=>v&&/^[A-Za-z0-9_-]{6,20}$/.test(v)?v:'';
+ if(host==='youtu.be'||host==='www.youtu.be'){
+  const id=ytId(seg[0]||null);
+  return id?`https://www.youtube-nocookie.com/embed/${id}`:'';}
+ if(host==='youtube.com'||host.endsWith('.youtube.com')
+  ||host==='youtube-nocookie.com'||host.endsWith('.youtube-nocookie.com')){
+  const id=seg[0]==='watch'?ytId(u.searchParams.get('v'))
+   :['live','shorts','embed','v'].includes(seg[0]||'')?ytId(seg[1]||null):'';
+  return id?`https://www.youtube-nocookie.com/embed/${id}`:'';}
+ if(host==='vimeo.com'||host==='www.vimeo.com'||host==='player.vimeo.com'){
+  const id=seg[0]==='video'?seg[1]:seg[0];
+  if(!id||!/^\d{5,15}$/.test(id))return'';
+  const hash=(seg[0]==='video'?u.searchParams.get('h')||'':seg[1]||'')
+   .replace(/[^A-Za-z0-9]/g,'').slice(0,40);
+  return`https://player.vimeo.com/video/${id}${hash?`?h=${hash}`:''}`;}
  return'';
 }
 export const MAX_SECTIONS=40;

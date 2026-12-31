@@ -1,0 +1,7 @@
+/* dec31-next136 adaa — seller Gift cards label wrap (NOT wired;
+   coordinator imports). Reason/code cells wrap anywhere so long
+   notes never clip or push sideways. */
+.gc-wrap136 {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

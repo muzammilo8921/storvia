@@ -1,0 +1,10 @@
+/* dec31-next150 adaa: Discount ID rows wrap instead of pushing
+   sideways on mobile; long IDs never clip.
+   Import after next140-adaa.css in app/layout.tsx (coordinator). */
+.disc-id-row150 {
+  min-width: 0;
+}
+.disc-id-row150 code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

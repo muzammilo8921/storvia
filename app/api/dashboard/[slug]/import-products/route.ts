@@ -12,6 +12,7 @@ import { variantRows, skuConflict, barcodeConflict } from '@/lib/product-variant
 import { parseOptions } from '@/lib/product-options';
 import {jsonRoute} from '@/lib/api-error';
 import {readTextCapped} from '@/lib/capped-body';
+import {emitWebhook,productWebhookData} from '@/lib/webhooks-out'; // dec31-next142
 
 export const dynamic = 'force-dynamic';
 
@@ -163,6 +164,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   }
 
   let created = 0, updated = 0, skipped = 0;
+  // next142: product.created/updated parity — import minted/rewrote
+  // products silently. Collected per product (intra-file duplicate =
+  // one event, created wins, final row state) and emitted after the
+  // loop; preview returns above and skip/conflict rows never collect.
+  const webhookKinds=new Map<string,string>();
   const errors = [...parsed.errors, ...imageErrors];
   const warnings = [...parsed.warnings];
   // Collection lookup/creation inside the row transaction; the cache is
@@ -353,6 +359,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       if (!bySlug.has(wantedSlug)) bySlug.set(wantedSlug, entry as any);
       for (const v of row.variants) if (v.sku) bySku.set(v.sku.toLowerCase(), entry as any);
       if (outcome.kind === 'created') created++; else updated++;
+      if(outcome.kind==='created'||!webhookKinds.has(outcome.id))webhookKinds.set(outcome.id,outcome.kind);
     } catch (e: any) {
       const msg = String(e?.message || '');
       if (msg.startsWith('SKU_CONFLICT:'))
@@ -362,6 +369,15 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       else errors.push(`"${row.title}": could not save (duplicate slug/SKU?).`);
       skipped++;
     }
+  }
+  // Fresh final rows for the payloads; a failed read must not fail an
+  // already-committed import — it only loses these events.
+  if (webhookKinds.size) {
+    const fresh = await prisma.product.findMany({
+      where: { storeId: sid, id: { in: [...webhookKinds.keys()] } },
+    }).catch(() => [] as any[]);
+    for (const p of fresh as any[])
+      emitWebhook(sid,p.id&&webhookKinds.get(p.id)==='created'?'product.created':'product.updated',productWebhookData(p)).catch(()=>{});
   }
   await logActivity(ctx.user.email, 'store.import-products',
     `${slug} source=${parsed.source} created=${created} updated=${updated} skipped=${skipped} errors=${errors.length}`, sid);

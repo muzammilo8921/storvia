@@ -47,14 +47,14 @@ export function scorePassword(pw: string): PasswordStrength {
   if (pw.length < 8) points = Math.min(points, 1);
 
   const score = Math.max(pw.length ? 1 : 0, Math.min(4, points)) as PasswordStrength['score'];
-  const labels = ['', 'Weak', 'Okay', 'Good', 'Strong'];
+  const labels = ['', 'Kamzor', 'Theek hai', 'Acha', 'Mazboot'];
   const tip =
-    pw.length < 8 ? `${8 - pw.length} more character${8 - pw.length === 1 ? '' : 's'} to go.`
-    : common ? 'Avoid common words — try a short phrase only you know.'
-    : repeated || sequence ? 'Avoid repeats and sequences like abc or 123.'
-    : score < 3 && pw.length < 12 ? 'Longer is stronger — 12+ characters helps most.'
-    : score < 4 ? 'Add a symbol or a capital letter to strengthen it.'
-    : 'That is a strong password.';
+    pw.length < 8 ? `Abhi ${8 - pw.length} character aur likhein.`
+    : common ? 'Aam lafz na rakhein — apni koi khaas si line rakhein.'
+    : repeated || sequence ? 'abc ya 123 jaisi tartib aur dohraaye haroof na rakhein.'
+    : score < 3 && pw.length < 12 ? 'Lamba password mazboot hota hai — 12+ characters best hain.'
+    : score < 4 ? 'Mazboot karne ke liye symbol ya bara harf add karein.'
+    : 'Ye mazboot password hai.';
   return {score, label: labels[score], tip};
 }
 
@@ -66,7 +66,7 @@ export function SignupPasswordStrength({password}: {password: string}) {
       <div
         className="pw-meter-track"
         role="meter"
-        aria-label="Password strength"
+        aria-label="Password ki mazbooti"
         aria-valuemin={0}
         aria-valuemax={4}
         aria-valuenow={score}

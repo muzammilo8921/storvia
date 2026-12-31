@@ -9,9 +9,10 @@ import {prisma} from '@/lib/prisma';
 import {requireStore,logActivity} from '@/lib/auth';
 import {parseJSON} from '@/lib/utils';
 import {ALL_PROVIDERS,PROVIDER_META,marketsFromSettings,providerUnavailableReason,providerKeysUnavailableReason,type ProviderId} from '@/lib/markets';
-import {CREDENTIAL_FIELDS,REQUIRED_FIELDS,connectionStatuses,encryptCredentials,getCredentials} from '@/lib/payment-connections';
+import {CREDENTIAL_FIELDS,REQUIRED_FIELDS,connectionStatuses,credentialsComplete,encryptCredentials,getCredentials} from '@/lib/payment-connections';
 import {jsonRoute} from '@/lib/api-error';
 import {sharedRateLimited} from '@/lib/auth-guard';
+import {passwordReauthError} from '@/lib/password-reauth'; // dec31-next124
 
 async function ctx(slug:string){
   const c=await requireStore(slug);
@@ -59,6 +60,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   // Disconnect otherwise always works, even if the provider later became
   // unavailable in the store's country — sellers can always remove keys.
   if(action==='disconnect'){
+    // dec31-next124: disconnecting the real provider needs the actor's
+    // own password — a hijacked/left-open session alone must not cut
+    // off payment confirmation (bank destination next123, store delete
+    // next121 already reauth). Before the pending-count probe, so an
+    // unauthenticated-password session learns nothing either.
+    const denied=await passwordReauthError(req,c!.user,body?.password,'payments-disconnect-reauth');
+    if(denied)return denied;
     // No .catch(()=>0): a failed count read as "no unpaid orders" and
     // disconnected without the force warning that protects their payment confirmation.
     const pending=await prisma.order.count({where:{storeId:c!.store.id,paymentMethod:provider,paymentStatus:{in:['awaiting_payment','failed']}}});
@@ -73,11 +81,26 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
       return NextResponse.json({error:'Too many test attempts. Try again later.'},{status:429});
     const existing=await getCredentials(c!.store.id,provider); // DB error != "no keys saved"
     if(!existing)return NextResponse.json({error:'Save keys first, then test.'},{status:400});
+    // Complete set only (dec29-next77): an incomplete stored set read
+    // as "Keys saved and complete" (non-Stripe) and a secret-only
+    // Stripe row was marked connected — dashboard claimed connected
+    // while checkout refused the same row for missing webhook secret.
+    if(!credentialsComplete(provider,existing))
+      return NextResponse.json({ok:false,error:'Saved keys are incomplete — save the full set of keys, then test.'},{status:400});
     if(provider==='stripe'){try{const r=await fetch('https://api.stripe.com/v1/balance',{headers:{Authorization:`Bearer ${existing.secretKey}`},signal:AbortSignal.timeout(15_000)});
-      if(!r.ok)return NextResponse.json({ok:false,message:'Stripe rejected these keys — check you pasted the right secret key. Nothing was changed.'});
-      const now=new Date();await db.updateMany({where:{storeId:c!.store.id,provider},data:{status:'connected',lastVerifiedAt:now}});
+      // dec31-next129: failure must not ride HTTP 200 (false success for
+      // every status-based consumer; owner billing test already 400s).
+      // error+message both set: panel reads error on non-200, older
+      // clients reading message keep the same copy.
+      if(!r.ok)return NextResponse.json({ok:false,error:'Stripe rejected these keys — check you pasted the right secret key. Nothing was changed.',message:'Stripe rejected these keys — check you pasted the right secret key. Nothing was changed.'},{status:400});
+      const now=new Date();
+      // Pin usable status + count: a disconnect/disable landing during
+      // the Stripe ping was reported back as "connected" (and a
+      // disabled row resurrected) by the unconditional updateMany.
+      const marked=await db.updateMany({where:{storeId:c!.store.id,provider,status:{in:['keys_saved','connected']}},data:{status:'connected',lastVerifiedAt:now}});
+      if(marked.count!==1)return NextResponse.json({ok:false,error:'Connection changed while testing — refresh and try again.'},{status:409});
       return NextResponse.json({ok:true,status:'connected',lastVerifiedAt:now.toISOString(),message:'Stripe keys verified with Stripe.'});
-     }catch{return NextResponse.json({ok:false,message:'Could not reach Stripe — try again in a moment. Nothing was changed.'});}}
+     }catch{return NextResponse.json({ok:false,error:'Could not reach Stripe — try again in a moment. Nothing was changed.',message:'Could not reach Stripe — try again in a moment. Nothing was changed.'},{status:502});}}
     return NextResponse.json({ok:true,message:'Keys saved and complete. Live proof comes from the first verified webhook.'});
   }
   if(action!=='save')return NextResponse.json({error:'Unknown action.'},{status:400});
@@ -88,6 +111,17 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const reason=providerKeysUnavailableReason(provider,businessCountry);
   if(reason)return NextResponse.json({error:reason},{status:400});
   const fields=CREDENTIAL_FIELDS[provider]||[];
+  // Present-but-wrong-type is rejected, never coerced (dec29-next77,
+  // next76 platform-integrations sibling): String({})='[object Object]'
+  // passed the weak-secret length check and saved as a Safepay secret,
+  // arrays/numbers coerced through. Absent/null/blank = keep previous,
+  // exactly as before; legit strings unchanged.
+  const rawCreds=body?.credentials;
+  if(rawCreds!==undefined&&rawCreds!==null
+    &&(typeof rawCreds!=='object'||Array.isArray(rawCreds)
+      ||fields.some(f=>{const v=rawCreds[f.key];
+        return v!==undefined&&v!==null&&typeof v!=='string'})))
+    return NextResponse.json({error:'Payment keys must be text — paste each key and try again.'},{status:400});
   // No .catch(()=>null): blank fields mean "keep previous" — a failed
   // prev-read silently dropped stored fields from the overwritten connection.
   const prev=await getCredentials(c!.store.id,provider)||{};
@@ -117,6 +151,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(weakSecret)
     return NextResponse.json({error:`The ${weakSecret.label.toLowerCase()} looks too short — paste the full value from ${PROVIDER_META[provider].label}.`},{status:400});
   const mode=body?.mode==='test'||/^(sk|rk)_test_/.test(creds.secretKey||'')?'test':'live';
+  // dec31-next124: saving/replacing provider keys redirects where card
+  // money settles — the actor's own password is required, a hijacked/
+  // left-open session alone is not enough. After key validation (a typo
+  // in the keys must not burn a reauth attempt), before any mutation.
+  const denied=await passwordReauthError(req,c!.user,body?.password,'payments-keys-reauth');
+  if(denied)return denied;
   let encrypted:string;
   try{encrypted=encryptCredentials(creds)}
   catch{return NextResponse.json({error:'Payment encryption is not configured on the server yet.'},{status:503})}

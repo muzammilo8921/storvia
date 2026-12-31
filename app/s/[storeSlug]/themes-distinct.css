@@ -27,9 +27,9 @@
 
 /* ---------- Minimal: monochrome editorial ---------- */
 .sv-storefront.theme-minimal{background:#fff;color:#111}
-.sv-storefront.theme-minimal .announce{background:#111!important;color:#fff!important;letter-spacing:.28em;
+.sv-storefront.theme-minimal .announce{background:var(--sv-ann-bg,#111)!important;color:var(--sv-ann-fg,#fff)!important;letter-spacing:.28em;
  text-transform:uppercase;font-size:11px;font-weight:700}
-.sv-storefront.theme-minimal .header{background:rgba(255,255,255,.9)!important;
+.sv-storefront.theme-minimal .header{background:var(--sv-head-bg,rgba(255,255,255,.9))!important;
  border-bottom:1px solid #111;backdrop-filter:blur(14px)}
 .sv-storefront.theme-minimal .logo{font-weight:800;letter-spacing:.32em;text-transform:uppercase;font-size:17px}
 .sv-storefront.theme-minimal .header .nav a{font-size:11.5px;font-weight:700;
@@ -58,15 +58,15 @@
  letter-spacing:.14em;text-transform:uppercase;font-size:10.5px}
 .sv-storefront.theme-minimal .card{background:#fff;border:1px solid #e5e5e5;border-radius:0;box-shadow:none}
 .sv-storefront.theme-minimal .input{border-radius:0;border:1px solid #111;background:#fff;color:#111}
-.sv-storefront.theme-minimal .footer{background:#fff!important;color:#555;border-top:1px solid #111}
-.sv-storefront.theme-minimal .footer b{color:#111!important;letter-spacing:.24em;
+.sv-storefront.theme-minimal .footer{background:var(--sv-foot-bg,#fff)!important;color:#555;border-top:1px solid #111}
+.sv-storefront.theme-minimal .footer b{color:var(--sv-foot-head,#111)!important;letter-spacing:.24em;
  text-transform:uppercase;font-size:12px}
 
 /* ---------- Bold: neo-brutalist streetwear ---------- */
 .sv-storefront.theme-bold{background:#fff;color:#0a0a0a}
-.sv-storefront.theme-bold .announce{background:#ffd400!important;color:#0a0a0a!important;font-weight:950;
+.sv-storefront.theme-bold .announce{background:var(--sv-ann-bg,#ffd400)!important;color:var(--sv-ann-fg,#0a0a0a)!important;font-weight:950;
  text-transform:uppercase;letter-spacing:.12em}
-.sv-storefront.theme-bold .header{background:#0a0a0a!important;color:#fff}
+.sv-storefront.theme-bold .header{background:var(--sv-head-bg,#0a0a0a)!important;color:#fff}
 .sv-storefront.theme-bold .logo{font-weight:950;font-style:italic;text-transform:uppercase;
  letter-spacing:-.02em;font-size:24px;color:#fff!important}
 .sv-storefront.theme-bold .header .nav a{color:#fff;font-weight:900;font-style:italic;
@@ -95,14 +95,14 @@
 .sv-storefront.theme-bold .card{background:#fff;border:3px solid #0a0a0a;border-radius:0;
  box-shadow:8px 8px 0 #0a0a0a}
 .sv-storefront.theme-bold .input{border:3px solid #0a0a0a;border-radius:0;background:#fff;color:#0a0a0a;font-weight:700}
-.sv-storefront.theme-bold .footer{background:#0a0a0a!important;color:#d6d6d6;border-top:8px solid #ffd400}
-.sv-storefront.theme-bold .footer b{color:#ffd400!important;text-transform:uppercase;font-style:italic}
+.sv-storefront.theme-bold .footer{background:var(--sv-foot-bg,#0a0a0a)!important;color:#d6d6d6;border-top:8px solid #ffd400}
+.sv-storefront.theme-bold .footer b{color:var(--sv-foot-head,#ffd400)!important;text-transform:uppercase;font-style:italic}
 
 /* ---------- Elegant: ivory atelier ---------- */
 .sv-storefront.theme-elegant{background:#faf6ee;color:#2b2318}
-.sv-storefront.theme-elegant .announce{background:#3e3428!important;color:#e9dcc0!important;letter-spacing:.3em;
+.sv-storefront.theme-elegant .announce{background:var(--sv-ann-bg,#3e3428)!important;color:var(--sv-ann-fg,#e9dcc0)!important;letter-spacing:.3em;
  text-transform:uppercase;font-size:11px}
-.sv-storefront.theme-elegant .header{background:#faf6ee!important;
+.sv-storefront.theme-elegant .header{background:var(--sv-head-bg,#faf6ee)!important;
  border-bottom:1px solid #a67c2e;box-shadow:0 4px 0 -3px #faf6ee,0 5px 0 -3px rgba(166,124,46,.55)}
 .sv-storefront.theme-elegant .logo{color:#3e3428!important;font-size:22px}
 .sv-storefront.theme-elegant .header .nav a{font-size:12px;letter-spacing:.26em;
@@ -139,20 +139,20 @@
  border-radius:999px;letter-spacing:.18em;text-transform:uppercase;font-size:10.5px}
 .sv-storefront.theme-elegant .card{background:#fffdf7;border:1px solid #e3d5b8;border-radius:2px;box-shadow:none}
 .sv-storefront.theme-elegant .input{border-radius:0;border:1px solid #c9b183;background:#fffdf7;color:#2b2318}
-.sv-storefront.theme-elegant .footer{background:#241d14!important;color:#cfc6b8;
+.sv-storefront.theme-elegant .footer{background:var(--sv-foot-bg,#241d14)!important;color:#cfc6b8;
  border-top:1px solid #a67c2e;box-shadow:0 -5px 0 -3px rgba(166,124,46,.55)}
-.sv-storefront.theme-elegant .footer b{color:#e9dcc0!important;letter-spacing:.26em;
+.sv-storefront.theme-elegant .footer b{color:var(--sv-foot-head,#e9dcc0)!important;letter-spacing:.26em;
  text-transform:uppercase;font-size:12px;font-family:'Playfair Display',Georgia,serif}
 
 /* ---------- Fresh: organic grocer ---------- */
 .sv-storefront.theme-fresh{background:#f7fee7;color:#1a2e05;
  background-image:radial-gradient(rgba(101,163,13,.14) 1.6px,transparent 1.7px);
  background-size:26px 26px}
-.sv-storefront.theme-fresh .announce{background:#365314!important;color:#ecfccb!important;font-weight:800}
-.sv-storefront.theme-fresh .header{background:transparent!important;border:0;
+.sv-storefront.theme-fresh .announce{background:var(--sv-ann-bg,#365314)!important;color:var(--sv-ann-fg,#ecfccb)!important;font-weight:800}
+.sv-storefront.theme-fresh .header{background:var(--sv-head-bg,transparent)!important;border:0;
  padding:14px clamp(12px,3vw,36px) 0}
 .sv-storefront.theme-fresh .header-in{max-width:1240px;margin:0 auto;
- background:rgba(255,255,255,.88);backdrop-filter:blur(16px);
+ background:var(--sv-head-bg,rgba(255,255,255,.88));backdrop-filter:blur(16px);
  border:2px dashed rgba(132,204,22,.65);border-radius:999px;padding-inline:26px;
  box-shadow:0 18px 44px -20px rgba(101,163,13,.5)}
 .sv-storefront.theme-fresh .logo{color:#365314!important;font-weight:900;letter-spacing:-.02em}
@@ -176,15 +176,15 @@
  border-radius:30px 30px 30px 10px;box-shadow:0 18px 40px -22px rgba(101,163,13,.45)}
 .sv-storefront.theme-fresh .input{border-radius:999px;border:2px dashed rgba(132,204,22,.7);
  background:#fff;color:#1a2e05}
-.sv-storefront.theme-fresh .footer{background:#22301c!important;color:#cfe0c2;
+.sv-storefront.theme-fresh .footer{background:var(--sv-foot-bg,#22301c)!important;color:#cfe0c2;
  border-radius:48px 48px 0 0}
-.sv-storefront.theme-fresh .footer b{color:#ecfccb!important}
+.sv-storefront.theme-fresh .footer b{color:var(--sv-foot-head,#ecfccb)!important}
 
 /* ---------- Dark Luxe: noir boutique ---------- */
 .sv-storefront.theme-luxe{background:#0c0c0d;color:#f5f0e6}
-.sv-storefront.theme-luxe .announce{background:#000!important;color:#d4af37!important;letter-spacing:.34em;
+.sv-storefront.theme-luxe .announce{background:var(--sv-ann-bg,#000)!important;color:var(--sv-ann-fg,#d4af37)!important;letter-spacing:.34em;
  text-transform:uppercase;font-size:11px;border-bottom:1px solid rgba(212,175,55,.4)}
-.sv-storefront.theme-luxe .header{background:rgba(8,8,9,.94)!important;color:#f5f0e6;
+.sv-storefront.theme-luxe .header{background:var(--sv-head-bg,rgba(8,8,9,.94))!important;color:#f5f0e6;
  border-bottom:1px solid rgba(212,175,55,.45);backdrop-filter:blur(16px)}
 .sv-storefront.theme-luxe .logo{color:#f5f0e6!important;font-family:'Playfair Display',Georgia,serif;
  letter-spacing:.3em;text-transform:uppercase;font-weight:600;font-size:19px}
@@ -223,18 +223,18 @@
 .sv-storefront.theme-luxe .card{background:#141416;border:1px solid rgba(212,175,55,.3);
  border-radius:2px;color:#f5f0e6}
 .sv-storefront.theme-luxe .input{background:#141416;color:#fff;border:1px solid rgba(212,175,55,.4);border-radius:0}
-.sv-storefront.theme-luxe .footer{background:#050505!important;color:#b8ae97;
+.sv-storefront.theme-luxe .footer{background:var(--sv-foot-bg,#050505)!important;color:#b8ae97;
  border-top:1px solid rgba(212,175,55,.5)}
-.sv-storefront.theme-luxe .footer b{color:#f0d98c!important;letter-spacing:.26em;
+.sv-storefront.theme-luxe .footer b{color:var(--sv-foot-head,#f0d98c)!important;letter-spacing:.26em;
  text-transform:uppercase;font-size:12px;font-family:'Playfair Display',Georgia,serif}
 
 /* ---------- Rose: romantic beauty boutique ---------- */
 .sv-storefront.theme-rose{background:#fff7fa;color:#500724;
  background-image:radial-gradient(rgba(236,72,153,.1) 1.5px,transparent 1.6px);
  background-size:30px 30px}
-.sv-storefront.theme-rose .announce{background:linear-gradient(90deg,#9d174d,#ec4899)!important;
- color:#fff!important;font-weight:800;letter-spacing:.14em}
-.sv-storefront.theme-rose .header{background:rgba(255,247,250,.92)!important;
+.sv-storefront.theme-rose .announce{background:var(--sv-ann-bg,linear-gradient(90deg,#9d174d,#ec4899))!important;
+ color:var(--sv-ann-fg,#fff)!important;font-weight:800;letter-spacing:.14em}
+.sv-storefront.theme-rose .header{background:var(--sv-head-bg,rgba(255,247,250,.92))!important;
  backdrop-filter:blur(16px);
  border-bottom:3px dotted #f9a8d4;box-shadow:0 10px 30px -18px rgba(219,39,119,.45)}
 .sv-storefront.theme-rose .logo{color:#9d174d!important;font-family:'Playfair Display',Georgia,serif;
@@ -269,8 +269,8 @@
 .sv-storefront.theme-rose .card{background:rgba(255,255,255,.85);border:1px solid #fbcfe8;
  border-radius:30px;box-shadow:0 20px 44px -26px rgba(219,39,119,.4)}
 .sv-storefront.theme-rose .input{border-radius:999px;border:1px solid #f9a8d4;background:#fff;color:#500724}
-.sv-storefront.theme-rose .footer{background:#3d0a20!important;color:#f3cfda}
-.sv-storefront.theme-rose .footer b{color:#fbcfe8!important;
+.sv-storefront.theme-rose .footer{background:var(--sv-foot-bg,#3d0a20)!important;color:#f3cfda}
+.sv-storefront.theme-rose .footer b{color:var(--sv-foot-head,#fbcfe8)!important;
  font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:18px}
 
 /* ---------- Pulse: dark tech stage ---------- */
@@ -299,14 +299,14 @@
 .sv-storefront.theme-zero .card{background:#10140d;border:1px solid #2b3a22;border-radius:28px;color:#f4f7f0}
 .sv-storefront.theme-zero .input{background:#10140d;color:#fff;border:1px solid rgba(163,230,53,.4);
  border-radius:999px}
-.sv-storefront.theme-zero .footer{background:#040504!important;color:#aebfa0;
+.sv-storefront.theme-zero .footer{background:var(--sv-foot-bg,#040504)!important;color:#aebfa0;
  border-top:1px solid rgba(163,230,53,.45)}
-.sv-storefront.theme-zero .footer b{color:#bef264!important;text-transform:uppercase;letter-spacing:.14em}
+.sv-storefront.theme-zero .footer b{color:var(--sv-foot-head,#bef264)!important;text-transform:uppercase;letter-spacing:.14em}
 
 /* ---------- Market: marketplace deals ---------- */
 .sv-storefront.theme-market{background:#eaeded;color:#17202a}
-.sv-storefront.theme-market .announce{background:#f26d21!important;color:#fff!important;font-weight:850}
-.sv-storefront.theme-market .header{background:#131a22!important;color:#fff}
+.sv-storefront.theme-market .announce{background:var(--sv-ann-bg,#f26d21)!important;color:var(--sv-ann-fg,#fff)!important;font-weight:850}
+.sv-storefront.theme-market .header{background:var(--sv-head-bg,#131a22)!important;color:#fff}
 .sv-storefront.theme-market .logo{color:#ffb02e!important;font-weight:950;letter-spacing:-.03em;font-size:25px}
 .sv-storefront.theme-market .store-hero .shade{background:linear-gradient(90deg,rgba(19,26,34,.88),rgba(19,26,34,.35) 55%,transparent 82%)}
 .sv-storefront.theme-market .store-hero h1{font-weight:950;letter-spacing:-.04em;
@@ -332,8 +332,8 @@
 .sv-storefront.theme-market .card{background:#fff;border:1px solid #e3e6ea;border-radius:12px;
  box-shadow:0 2px 10px rgba(19,26,34,.06)}
 .sv-storefront.theme-market .input{border-radius:8px;border:2px solid #f26d21;background:#fff;color:#17202a}
-.sv-storefront.theme-market .footer{background:#131a22!important;color:#c3ccd6;border-top:6px solid #f26d21}
-.sv-storefront.theme-market .footer b{color:#ffb02e!important}
+.sv-storefront.theme-market .footer{background:var(--sv-foot-bg,#131a22)!important;color:#c3ccd6;border-top:6px solid #f26d21}
+.sv-storefront.theme-market .footer b{color:var(--sv-foot-head,#ffb02e)!important}
 
 /* ---------- Studio: home showroom ---------- */
 .sv-storefront.theme-studio{background:#fff;color:#111}
@@ -351,7 +351,7 @@
 .sv-storefront.theme-studio .product-body>b{font-weight:750}
 .sv-storefront.theme-studio .card{background:#fff;border:1px solid #e5e5e5;border-radius:8px;box-shadow:none}
 .sv-storefront.theme-studio .input{border-radius:999px;border:1px solid #c9c9c9;background:#fff;color:#111}
-.sv-storefront.theme-studio .footer b{color:#111!important}
+.sv-storefront.theme-studio .footer b{color:var(--sv-foot-head,#111)!important}
 
 /* ---------- shop / collection grids keep each density ---------- */
 @media(min-width:1101px){
@@ -397,6 +397,26 @@
 .sv-storefront.theme-zero{--sv-geo-card:28px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #2b3a22;--sv-geo-pad:26px;--sv-geo-align:left;--sv-geo-img:20px;--sv-geo-surface:#10140d;--sv-geo-ink:#f4f7f0}
 .sv-storefront.theme-market{--sv-geo-card:12px;--sv-geo-btn:8px;--sv-geo-input:8px;--sv-geo-border:1px solid #e3e6ea;--sv-geo-pad:18px;--sv-geo-align:left;--sv-geo-img:8px;--sv-geo-surface:#ffffff;--sv-geo-ink:#17202a}
 .sv-storefront.theme-studio{--sv-geo-card:8px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-border:1px solid #dfdfdf;--sv-geo-pad:24px;--sv-geo-align:left;--sv-geo-img:4px;--sv-geo-surface:#ffffff;--sv-geo-ink:#111111}
+/* Custom/imported themes (theme-custom and any non-preset key) matched
+   the [class*="theme-"] consumers below but defined no geometry
+   tokens, so var(--sv-geo-*) was invalid and cards/buttons/inputs
+   collapsed to square 0px — the seller's Product card style and
+   Corner radius settings changed nothing live or in Customize
+   (next129 probe: cardStyle round + radius 0 previewed 0px/0px).
+   Give non-preset themes token defaults from the seller's own
+   radius/surface/text, and let their cardStyle choice set the
+   geometry. Presets keep their designed geometry untouched. */
+.sv-storefront[class*="theme-"]:not(.theme-minimal):not(.theme-bold):not(.theme-elegant):not(.theme-fresh):not(.theme-luxe):not(.theme-rose):not(.theme-zero):not(.theme-market):not(.theme-studio){
+ --sv-geo-card:var(--sv-radius,18px);--sv-geo-btn:var(--sv-radius,18px);
+ --sv-geo-input:var(--sv-radius,18px);--sv-geo-border:1px solid #e5e7eb;
+ --sv-geo-pad:24px;--sv-geo-align:left;--sv-geo-img:var(--sv-radius,18px);
+ --sv-geo-surface:var(--sv-surface,#ffffff);--sv-geo-ink:var(--sv-muted,#111111)}
+.sv-storefront.cardstyle-round:not(.theme-minimal):not(.theme-bold):not(.theme-elegant):not(.theme-fresh):not(.theme-luxe):not(.theme-rose):not(.theme-zero):not(.theme-market):not(.theme-studio){
+ --sv-geo-card:28px;--sv-geo-btn:999px;--sv-geo-input:999px;--sv-geo-img:28px}
+.sv-storefront.cardstyle-sharp:not(.theme-minimal):not(.theme-bold):not(.theme-elegant):not(.theme-fresh):not(.theme-luxe):not(.theme-rose):not(.theme-zero):not(.theme-market):not(.theme-studio){
+ --sv-geo-card:4px;--sv-geo-btn:4px;--sv-geo-input:4px;--sv-geo-img:4px}
+.sv-storefront.cardstyle-flat:not(.theme-minimal):not(.theme-bold):not(.theme-elegant):not(.theme-fresh):not(.theme-luxe):not(.theme-rose):not(.theme-zero):not(.theme-market):not(.theme-studio){
+ --sv-geo-card:0px;--sv-geo-img:0px}
 
 /* product + cart share .card/.btn/.input/.pill: geometry from tokens */
 .sv-storefront[class*="theme-"] .card{border-radius:var(--sv-geo-card)}
@@ -432,9 +452,9 @@
    rules), so Studio read as generic light theme. Room-set showroom:
    blue announce, white header + yellow rule, flat room tiles, yellow
    price tags, grey footer + yellow top rule. */
-.sv-storefront.theme-studio .announce{background:#0058a3!important;color:#fff!important;
+.sv-storefront.theme-studio .announce{background:var(--sv-ann-bg,#0058a3)!important;color:var(--sv-ann-fg,#fff)!important;
  font-weight:800;text-align:left;padding-inline:clamp(16px,4vw,56px)}
-.sv-storefront.theme-studio .header{background:#fff!important;
+.sv-storefront.theme-studio .header{background:var(--sv-head-bg,#fff)!important;
  border-bottom:4px solid #ffdb00;box-shadow:0 1px 0 #dfdfdf}
 .sv-storefront.theme-studio .logo{color:#0058a3!important;font-weight:950;letter-spacing:-.02em}
 .sv-storefront.theme-studio .btn{background:#0058a3!important;color:#fff!important;
@@ -448,7 +468,7 @@
 .sv-storefront.theme-studio .product-body .row b{background:#ffdb00;color:#111!important;
  padding:2px 10px;border-radius:2px;font-weight:950;box-shadow:2px 2px 0 #111}
 .sv-storefront.theme-studio .pill{background:#0058a3;color:#fff;border-radius:999px}
-.sv-storefront.theme-studio .footer{background:#f5f5f5!important;color:#484848;
+.sv-storefront.theme-studio .footer{background:var(--sv-foot-bg,#f5f5f5)!important;color:#484848;
  border-top:4px solid #ffdb00;text-align:left}
 
 /* contrast fixes found in geometry harness: Elegant buttons were white
@@ -538,3 +558,238 @@
    that stretches the whole row and leaves empty card bodies. */
 .sv-storefront.theme-studio .sv-store-home .grid4>.product-card:first-child img{
   aspect-ratio:16/8;max-height:340px}
+
+/* next144 jan: live phone header merged rows. Before (probe, real
+   StoreHeader, 390px, default nav + 3 languages): header 188-356px
+   in 4 stacked 52px rows (logo / language+search / Account+Cart /
+   nav, nav wrapping to 2 rows on letter-spaced themes) — the hero
+   started below the fold on most themes; a centered custom theme
+   stacked 6 rows (388px) and opening search made it 410px. The
+   Customize preview already merged to 3 rows (next143); live now
+   matches that arrangement: logo + Account + Cart / language+search
+   chips / nav pills. Masthead/centered keeps its centered logo row,
+   then chips, nav, Account+Cart centered. Targets stay >=44px
+   (WCAG); desktop is untouched (chips/cart wrappers are
+   display:contents above 760px, so spacing is unchanged). */
+.sv-storefront .sv-h-chips,.sv-storefront .sv-h-cart{display:contents}
+@media(max-width:760px){
+ .sv-storefront .header .header-in{flex-direction:row!important;flex-wrap:wrap;
+  height:auto!important;min-height:0;justify-content:flex-start!important;
+  align-items:center;gap:8px 10px;padding:10px 16px}
+ .sv-storefront .header.header .logo{order:1;min-height:44px;min-width:0;flex:0 1 auto}
+ .sv-storefront .header .sv-h-account{order:2;margin-inline-start:auto;
+  min-height:44px!important;white-space:nowrap}
+ .sv-storefront .header .sv-h-cart{order:3;display:inline-flex}
+ .sv-storefront .header .sv-h-cart button{min-height:44px;padding:8px 12px}
+ .sv-storefront .header .sv-h-chips{order:4;display:flex;flex:1 1 100%;
+  flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+ .sv-storefront .header .sv-h-chips [role="group"] button{
+  min-height:44px!important;padding:6px 10px!important}
+ .sv-storefront .header .sv-h-chips>button{width:44px!important;height:44px!important;flex:none}
+ /* search open: input takes the chips row instead of adding a
+    52px row of its own under a half-empty language row */
+ .sv-storefront .header .sv-h-chips>div{flex:1 1 200px;min-width:0}
+ .sv-storefront .header .sv-h-chips>div input{width:100%!important;min-height:44px!important}
+ .sv-storefront.sv-storefront.sv-storefront .header .nav{order:5;flex:1 1 100%;display:flex;flex-wrap:wrap;
+  gap:4px;justify-content:flex-start;padding:0}
+ .sv-storefront .header.header .nav a,.sv-storefront .header.header .nav summary{
+  min-height:44px;padding:6px 8px;letter-spacing:.04em}
+ /* centered / masthead: centered rows, same merge */
+ .sv-storefront .header.sv-h-centered .header-in{justify-content:center!important;text-align:center}
+ .sv-storefront .header.sv-h-centered .logo{flex:1 1 100%;justify-content:center;text-align:center}
+ .sv-storefront .header.sv-h-centered .sv-h-chips{order:2;flex:0 1 auto;justify-content:center}
+ .sv-storefront.sv-storefront.sv-storefront .header.sv-h-centered .nav{order:3;justify-content:center}
+ .sv-storefront .header.sv-h-centered .sv-h-account{order:4;margin-inline-start:0}
+ .sv-storefront .header.sv-h-centered .sv-h-cart{order:5}
+}
+
+/* next145 jan: live phone footer was 1186-1259px (full seller footer,
+   390px, all 9 presets) — brand/newsletter stacked (input full-width,
+   Join button wrapped under it), three link columns squeezed into
+   75-121px slivers in one row, Pages orphaned on its own row, every
+   link 52px + 8px gap; default footer 606px, 12-page footer 1355px
+   with a 744px Pages column. The Customize preview showed compact
+   ~24px link rows, so the seller judged a footer shoppers never saw.
+   Phone now: brand full width with newsletter input+button on one
+   row, link columns in a clean 2-column grid, 44px link targets
+   (WCAG, same as next144 header), legal/social/contact 44px.
+   Desktop untouched (media query only). */
+@media(max-width:760px){
+ .sv-storefront .footer{padding-top:36px;padding-bottom:24px}
+ .sv-storefront .footer .sv-f-cols{display:grid;grid-template-columns:1fr 1fr;
+  gap:26px 18px}
+ .sv-storefront .footer .sv-f-brand{grid-column:1/-1;max-width:none!important;min-width:0}
+ .sv-storefront .footer .sv-f-brand form{max-width:none!important}
+ .sv-storefront .footer .sv-f-brand form .row{flex-wrap:nowrap}
+ .sv-storefront .footer .sv-f-brand form input.input{min-width:0!important;flex:1 1 auto}
+ .sv-storefront .footer .sv-f-brand form button{white-space:nowrap;flex:none;padding-inline:16px}
+ .sv-storefront .footer .sv-f-col{min-width:0}
+ .sv-storefront .footer .sv-f-links{gap:0!important;margin-top:6px!important}
+ .sv-storefront .footer.footer a{min-height:44px}
+ .sv-storefront .footer .sv-f-contact{margin-top:18px!important}
+ .sv-storefront .footer .sv-f-contact>span{min-height:44px!important}
+ .sv-storefront .footer .sv-f-legal{gap:2px 16px;margin-top:14px!important}
+ .sv-storefront .footer .sv-f-social{gap:2px 16px}
+ .sv-storefront .footer .sv-f-copy{margin-top:16px!important}
+ /* centered presets keep their centered footer, links included */
+ .sv-storefront.theme-elegant .footer .sv-f-links a,
+ .sv-storefront.theme-luxe .footer .sv-f-links a,
+ .sv-storefront.theme-rose .footer .sv-f-links a,
+ .sv-storefront.theme-zero .footer .sv-f-links a{justify-content:center}
+ .sv-storefront.theme-elegant .footer .sv-f-legal,
+ .sv-storefront.theme-luxe .footer .sv-f-legal,
+ .sv-storefront.theme-rose .footer .sv-f-legal,
+ .sv-storefront.theme-zero .footer .sv-f-legal,
+ .sv-storefront.theme-elegant .footer .sv-f-social,
+ .sv-storefront.theme-luxe .footer .sv-f-social,
+ .sv-storefront.theme-rose .footer .sv-f-social,
+ .sv-storefront.theme-zero .footer .sv-f-social,
+ .sv-storefront.theme-elegant .footer .sv-f-contact,
+ .sv-storefront.theme-luxe .footer .sv-f-contact,
+ .sv-storefront.theme-rose .footer .sv-f-contact,
+ .sv-storefront.theme-zero .footer .sv-f-contact{justify-content:center}
+}
+/* next145 jan (cont.): a column with >6 links (12 CMS pages measured
+   744px tall) flows into 2 sub-columns instead of one endless list —
+   phone: full-width grid row; desktop: wider flex column. Columns
+   with <=6 links (the common footer) are untouched at every width. */
+.sv-storefront .footer .sv-f-col-many{flex:1 1 230px;min-width:0}
+.sv-storefront .footer .sv-f-col-many .sv-f-links{
+ grid-template-columns:1fr 1fr;column-gap:18px}
+@media(max-width:760px){
+ .sv-storefront .footer .sv-f-col-many{grid-column:1/-1}
+}
+
+/* next146 jan: centered/masthead phone header was the last 4-row
+   header (Elegant 236px, Rose 235px, custom centered 236px at
+   390px, probe-before) while every other preset merged to 3 rows /
+   169-186px in next144 — logo / language+search chips / nav /
+   Account+Cart, hero pushed down on exactly the themes whose
+   masthead is the identity. Account+Cart cannot join the chips row
+   (282+76+86+gaps > 358px inner) or the nav row, but they flank
+   the logo like a real masthead: Account left, logo centered,
+   Cart right (305-315px), then chips, then nav — 3 rows, logo
+   stays centered (Account/Cart widths near-equal). Long logo text
+   wraps inside its flex space, logo image shrinks to it instead
+   of forcing its own row. Desktop untouched (media query only);
+   targets stay 44px. */
+@media(max-width:760px){
+ .sv-storefront .header.sv-h-centered .sv-h-account{order:1;margin-inline-start:0}
+ .sv-storefront .header.sv-h-centered .header-in{gap:8px 16px}
+ .sv-storefront .header.sv-h-centered .logo{order:2;flex:1 1 0;min-width:0;
+  /* cap = row minus Account+Cart+gaps: a long name / wide logo image
+     ellipsizes/shrinks in the masthead instead of wrapping Account
+     and Cart onto their own rows (probe: 287-299px, 5 rows) */
+  max-width:calc(100% - 194px);overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;justify-content:safe center;text-align:center}
+ /* no Cart (seller hid it): balance Account so logo stays centered */
+ .sv-storefront .header.sv-h-centered .header-in:not(:has(.sv-h-cart)) .logo{
+  margin-inline-end:76px}
+ .sv-storefront .header.sv-h-centered .logo img{max-width:100%;height:auto}
+ .sv-storefront .header.sv-h-centered .sv-h-cart{order:3}
+ .sv-storefront .header.sv-h-centered .sv-h-chips{order:4;flex:1 1 100%;
+  justify-content:center;gap:8px}
+ .sv-storefront.sv-storefront.sv-storefront .header.sv-h-centered .nav{order:5;gap:8px}
+ /* reel 19:11 method 7 (micro-interactions) + 2 (8pt grid above):
+    every centered-header tap answers — press scale + visible focus,
+    transform/opacity only, off under reduced motion. No new colours
+    (60-30-10: theme accent stays the only accent), no new type sizes
+    except the narrow-screen logo step below. */
+ .sv-storefront .header.sv-h-centered .sv-h-account,
+ .sv-storefront .header.sv-h-centered .sv-h-cart button,
+ .sv-storefront .header.sv-h-centered .nav a,
+ .sv-storefront .header.sv-h-centered .nav summary,
+ .sv-storefront .header.sv-h-centered .sv-h-chips button{
+  transition:transform .15s ease,opacity .15s ease}
+ .sv-storefront .header.sv-h-centered .sv-h-account:active,
+ .sv-storefront .header.sv-h-centered .sv-h-cart button:active,
+ .sv-storefront .header.sv-h-centered .nav a:active,
+ .sv-storefront .header.sv-h-centered .nav summary:active,
+ .sv-storefront .header.sv-h-centered .sv-h-chips button:active{
+  transform:scale(.96);opacity:.85}
+ .sv-storefront .header.sv-h-centered a:focus-visible,
+ .sv-storefront .header.sv-h-centered button:focus-visible,
+ .sv-storefront .header.sv-h-centered summary:focus-visible{
+  outline:2px solid currentColor;outline-offset:2px}
+}
+@media(max-width:760px) and (prefers-reduced-motion:reduce){
+ .sv-storefront .header.sv-h-centered .sv-h-account,
+ .sv-storefront .header.sv-h-centered .sv-h-cart button,
+ .sv-storefront .header.sv-h-centered .nav a,
+ .sv-storefront .header.sv-h-centered .nav summary,
+ .sv-storefront .header.sv-h-centered .sv-h-chips button{transition:none}
+ .sv-storefront .header.sv-h-centered :active{transform:none}
+}
+@media(max-width:360px){
+ /* 320px: Account+logo+Cart still one row; logo steps down a type
+    size instead of breaking mid-word or pushing Cart to its own row */
+ .sv-storefront .header.sv-h-centered .header-in{gap:8px}
+ .sv-storefront .header.sv-h-centered .logo{font-size:20px;letter-spacing:.02em;
+  max-width:calc(100% - 178px)}
+}
+
+/* next147 jan: phone footer bottom stack (next145/146 residual,
+   footer 976-1070px at 390px) — legal was its own 2-row block
+   (104px), social its own row, copyright its own row, each with
+   margins, ~222px of stacked rows under the columns. Legal +
+   social + copyright are now one bottom bar (.sv-f-bottom in
+   store-chrome): one wrapping flex set under a hairline divider,
+   16px gaps (8pt grid), 44px targets kept, copyright rides the
+   same rows. Desktop untouched (media query only, wrapper is a
+   plain block there). Centered presets keep a centered bar. */
+.sv-storefront .footer .sv-f-bottom{display:contents}
+@media(max-width:760px){
+ .sv-storefront .footer .sv-f-bottom{display:flex;flex-wrap:wrap;
+  align-items:center;gap:0 16px;margin-top:16px;padding-top:8px;
+  border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+ .sv-storefront .footer .sv-f-legal,
+ .sv-storefront .footer .sv-f-social{display:contents!important}
+ .sv-storefront .footer .sv-f-copy{margin:0!important;min-height:44px;
+  display:flex;align-items:center;flex-wrap:wrap;gap:0 6px;flex:1 1 100%;font-size:13px}
+ .sv-storefront.theme-elegant .footer .sv-f-bottom,
+ .sv-storefront.theme-luxe .footer .sv-f-bottom,
+ .sv-storefront.theme-rose .footer .sv-f-bottom,
+ .sv-storefront.theme-zero .footer .sv-f-bottom{justify-content:center}
+ .sv-storefront.theme-elegant .footer .sv-f-copy,
+ .sv-storefront.theme-luxe .footer .sv-f-copy,
+ .sv-storefront.theme-rose .footer .sv-f-copy,
+ .sv-storefront.theme-zero .footer .sv-f-copy{justify-content:center}
+ .sv-storefront .footer .sv-f-bottom a{transition:transform .15s ease,opacity .15s ease}
+ .sv-storefront .footer .sv-f-bottom a:active{transform:scale(.96);opacity:.85}
+ .sv-storefront .footer .sv-f-bottom a:focus-visible{
+  outline:2px solid currentColor;outline-offset:2px}
+}
+@media(max-width:760px) and (prefers-reduced-motion:reduce){
+ .sv-storefront .footer .sv-f-bottom a{transition:none}
+ .sv-storefront .footer .sv-f-bottom a:active{transform:none}
+}
+
+/* next148 jan: contact joins the phone bottom bar (next147
+   residual, footer 942-976px at 390px) — address/phone/email were
+   their own 92px two-row block above the divider; they now flow
+   first in the same wrapping bar as legal/social, copyright last
+   on its own row. 44px targets kept (address span already capped
+   to 44px in next145). Desktop untouched (media query only;
+   wrapper + contact keep their desktop boxes via display:contents
+   on the wrapper only). */
+@media(max-width:760px){
+ .sv-storefront .footer .sv-f-bottom .sv-f-contact{display:contents!important}
+ .sv-storefront .footer .sv-f-bottom .sv-f-contact>span{
+  display:inline-flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
+}
+
+/* next149 jan: seller chrome colours were dead controls on every
+   preset — Customize offered announcement/header/footer
+   background + text colour, but the preset rules above forced
+   the designed colours !important, so picking pale yellow
+   changed nothing in the preview, the themes list or live
+   (probe: sellerbg identical to default on 5 presets x 3 bars).
+   Preset values are now var() fallbacks: blank = designed
+   colour exactly as before; a seller-set colour is passed as
+   --sv-*-bg/fg inline (store-chrome / announcement-bar /
+   editor preview / themes list) and wins. Header logo/nav had
+   their own preset colours, so a custom header recolours them
+   too (gated class, only when the seller set a colour). */
+.sv-storefront .header.sv-head-custom .logo{color:var(--sv-head-fg)!important}
+.sv-storefront .header.sv-head-custom .nav a{color:var(--sv-head-fg)}
+.sv-storefront .header.sv-head-custom .nav summary{color:var(--sv-head-fg)}

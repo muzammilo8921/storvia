@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {liveDomainForSlug,domainOf,domainHosts,normalizeDomain,RESERVED_SLUGS,effectiveDomainConfig} from '@/lib/store-domains';
+import {liveDomainForSlug,domainOf,domainHosts,normalizeDomain,RESERVED_SLUGS,effectiveDomainConfig,validateDomain} from '@/lib/store-domains';
 import {checkRateLimit,clientIp} from '@/lib/rate-limit';
 import {jsonRoute} from '@/lib/api-error';
 export const runtime='nodejs';
@@ -32,6 +32,12 @@ async function slugForHostStrict(host:string):Promise<string|null>{
   const store=await prisma.store.findUnique({where:{slug},select:{slug:true}});
   return store?.slug||null;
  }
+ // dec30-next92: this duplicate of lib slugForHost is the ACTUAL
+ // middleware serve path and had no lookalike check (next91 fixed
+ // only the lib copy) — a legacy verified homograph/IP/platform/
+ // hosting domain still served its storefront here. Revalidate the
+ // host exactly as claim time does; stored status alone is not trust.
+ if(!validateDomain(h,platformDomain).ok)return null;
  const candidates=[h,...domainHosts(h)].filter((v,i,a)=>a.indexOf(v)===i);
  // Cursor-paginated (see lib slugForHost): fixed take:25 could hide the
  // verified row behind expired claims, or hide a second verified row

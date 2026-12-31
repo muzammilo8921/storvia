@@ -22,8 +22,11 @@ const notFound=()=>new Response('Not found',{status:404,
  *  possible GPS/location data. (Other formats are stripped by
  *  verifyImage: JPEG APP1/APP13/COM, PNG eXIf/text, WebP EXIF/XMP.) */
 function avifHasMetadata(b:Uint8Array):boolean{
-  const s=Buffer.from(b).toString('latin1');
-  return s.includes('Exif')||s.includes('application/rdf+xml');
+  // dec30-next89: aligned with lib/image-verify — lowercase 'exif'
+  // item and uuid/loci boxes are metadata too, not just exact 'Exif'.
+  const s=Buffer.from(b).toString('latin1').toLowerCase();
+  return s.includes('exif')||s.includes('application/rdf+xml')
+    ||s.includes('uuid')||s.includes('loci');
 }
 
 /** Serve ONLY verified, metadata-stripped bytes whose sniffed type matches

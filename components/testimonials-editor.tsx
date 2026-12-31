@@ -1,7 +1,7 @@
 'use client';
 import CustomSelect from './custom-select';
 // Merchant editor for a testimonials section (agent 056). Structured rows
-// (name/city/rating/review/verified) that serialize into the section's
+// (name/city/rating/review) that serialize into the section's
 // existing `text` field — no schema or API change. Controlled: the
 // parent (theme editor) owns saving/guarding, so no second guard here.
 import {useEffect,useRef,useState} from 'react';
@@ -29,11 +29,13 @@ export function TestimonialsEditor({value,onChange}:{value:string;onChange:(text
    title:'Remove this review?',danger:true,confirmLabel:'Remove review',cancelLabel:'Keep it',
    description:'The name and words typed here will be deleted.'})))return;
   const next=rows.filter((_,j)=>j!==i);update(next.length?next:[blank()]);
+  // Remove unmounted the tapped button: focus fell to <body> (next89).
+  setTimeout(()=>document.querySelector<HTMLButtonElement>('[data-testi-add]')?.focus(),60);
  };
  return <div style={{display:'grid',gap:14}}>
   {rows.map((r,i)=><div key={i} className="card" style={{padding:16,display:'grid',gap:10}}>
    <div className="row" style={{gap:10,flexWrap:'wrap'}}>
-    <input className="input" style={{flex:'1 1 160px',minHeight:44}} placeholder="Customer name"
+    <input className="input" data-testi-name={i} style={{flex:'1 1 160px',minHeight:44}} placeholder="Customer name"
      aria-label={`Review ${i+1} customer name`}
      value={r.name} maxLength={60} onChange={e=>set(i,{name:e.target.value})}/>
     <input className="input" style={{flex:'1 1 120px',minHeight:44}} placeholder="City"
@@ -46,10 +48,14 @@ export function TestimonialsEditor({value,onChange}:{value:string;onChange:(text
       <option value="">No rating</option>
       {[5,4.5,4,3.5,3,2.5,2,1.5,1].map(n=><option key={n} value={n}>{n} ★</option>)}
      </CustomSelect></label>
-    <label style={{display:'flex',alignItems:'center',gap:6,fontSize:13.5,minHeight:44,cursor:'pointer'}}>
-     <input type="checkbox" style={{width:20,height:20}} checked={r.verified}
-      onChange={e=>set(i,{verified:e.target.checked})}/>Verified buyer</label>
-    <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>remove(i)}>Remove</button>
+    {/* dec31-next145: no verified-buyer tick — these are seller-shared
+        quotes with no order proof; that badge is system-set only on
+        real reviews. Offering the tick was a false trust claim. */}
+    {/* Two reviews by one customer gave identical Remove/Verified
+        labels (next58 probe dup=[Remove]) — number every row. */}
+    <button type="button" className="btn secondary small" style={{minHeight:44}}
+     aria-label={`Remove review ${i+1}${r.name.trim()?` by ${r.name.trim()}`:''}`}
+     onClick={()=>remove(i)}>Remove</button>
    </div>
    <textarea className="input" rows={2} maxLength={600} placeholder="What did they say?"
     aria-label={`Review ${i+1} text`}
@@ -59,11 +65,15 @@ export function TestimonialsEditor({value,onChange}:{value:string;onChange:(text
    {!r.text.trim()&&(r.name.trim()||r.city.trim()||r.rating!==null)&&<p role="status" style={{fontSize:13,margin:0}}>
     No review words yet — this row will not show on your store until you add what they said.</p>}
   </div>)}
-  <button type="button" className="btn secondary small" style={{minHeight:44}} disabled={rows.length>=24}
-   onClick={()=>update([...rows,blank()])}>+ Add review</button>
+  <button type="button" data-testi-add className="btn secondary small" style={{minHeight:44}} disabled={rows.length>=24}
+   title={rows.length>=24?'Maximum 24 reviews':undefined}
+   onClick={()=>{const n=rows.length;update([...rows,blank()]);
+     setTimeout(()=>document.querySelector<HTMLInputElement>(`input[data-testi-name="${n}"]`)?.focus(),60)}}>+ Add review</button>
+  {rows.length>=24&&<p role="status" style={{fontSize:12.5,margin:0}}>24/24 reviews — remove one to add another.</p>}
   <p className="muted" style={{fontSize:12.5,margin:0}}>
    Add only reviews real customers actually gave you — never invent names,
-   ratings or quotes. Only tick “Verified buyer” for real orders; it shows
-   a ✓ badge on your store. Leave this empty and the section stays hidden.</p>
+   ratings or quotes. These show as seller-shared quotes; the verified-buyer
+   badge appears only on real product reviews from paid/delivered orders.
+   Leave this empty and the section stays hidden.</p>
  </div>;
 }

@@ -39,7 +39,7 @@ GET    /api/dashboard/:slug/export-orders       CSV download (owner/admin, audit
 POST   /api/dashboard/:slug/import-products     product CSV import/migration, preview first (owner/admin)
 POST   /api/dashboard/:slug/import-orders       order CSV import/migration, preview first (owner/admin)
 GET    /api/dashboard/:slug/export-customers    CSV download (owner/admin, audited)
-GET    /api/dashboard/:slug/export-all[?format=zip]  full store export: JSON, or ZIP of CSVs+JSON+manifest (owner/admin, audited)
+POST   /api/dashboard/:slug/export-all[?format=zip]  full store export: JSON, or ZIP of CSVs+JSON+manifest (owner/admin, password reauth, audited)
 GET    /api/dashboard/:slug/plan-usage          plan/trial state + usage (no feature limits)
 POST   /api/dashboard/:slug/markets|payments|shipping-zones|checkout-settings
 POST   /api/dashboard/:slug/email-templates|header-footer|menus|meta-pixel

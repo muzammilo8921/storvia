@@ -6,9 +6,11 @@ import {subscribeStockAlert,unsubscribeStockAlert} from '@/lib/back-in-stock';
 import {verifyConsentToken} from '@/lib/marketing-core';
 import {readTextCapped} from '@/lib/capped-body';
 import {jsonRoute} from '@/lib/api-error';
+import {isStorefrontClosed,STOREFRONT_CLOSED_SELECT} from '@/lib/tenant'; // dec31-next112
 import {prisma} from '@/lib/prisma';
 import {sessionMemberEmail} from '@/lib/member-access';
 import {authSecret} from '@/lib/session-security';
+import {canonicalEmailIdentity,sameEmailIdentity} from '@/lib/email-identity';
 export const dynamic='force-dynamic';
 // POST /api/s/:slug/back-in-stock {email, productId, variantId?, action?, token?}
 // Notify-me for a sold-out product/variant. Unsubscribe is NEVER bare-email:
@@ -60,7 +62,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(!p.success)return NextResponse.json({error:'Please enter a valid email.'},{status:400});
  const email=p.data.email.toLowerCase().trim();
  const ip=clientIp(req.headers);
- const store=await prisma.store.findUnique({where:{slug},select:{id:true}});
+ const store=await prisma.store.findUnique({where:{slug},select:{id:true,...STOREFRONT_CLOSED_SELECT}});
  if(p.data.action==='unsubscribe'){
   // Rate by IP/store only — never the email bucket: an attacker burning
   // the victim's email bucket must not block a token holder's opt-out.
@@ -72,10 +74,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const consent=p.data.token?verifyConsentToken(p.data.token,'unsubscribe'):null;
   let proof=!!p.data.token&&(
    verifyStockToken(p.data.token,store.id,p.data.productId,p.data.variantId,email)
-   ||(!!consent&&consent.storeId===store.id&&consent.email===email));
+   ||(!!consent&&consent.storeId===store.id&&sameEmailIdentity(consent.email,email)));
   if(!proof){
    const memberEmail=await sessionMemberEmail(store.id);
-   proof=!!memberEmail&&memberEmail===email;
+   proof=!!memberEmail&&sameEmailIdentity(memberEmail,email);
   }
   if(!proof)return NextResponse.json(
    {error:'Use the unsubscribe link in one of our emails, or sign in, to remove this alert.'},
@@ -84,16 +86,20 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
   return NextResponse.json({ok:true,removed:r.removed});
  }
+ // dec31-next112: closed/paused store takes no new alerts (unsubscribe
+ // above stays ungated — opt-outs always process). Before the caps so a
+ // closed store cannot burn a victim's email bucket.
+ if(!store||isStorefrontClosed(store))return NextResponse.json({error:'Store not found'},{status:404});
  // Durable layered caps (email/IP/store) with an HONEST 429 — the old
  // in-memory limit returned {ok:true} while recording nothing (fake
  // success for both subscribe and unsubscribe).
- if(await sharedRateLimited(null,'backinstock-email:'+slug,email,10,3600_000)
+ if(await sharedRateLimited(null,'backinstock-email:'+slug,canonicalEmailIdentity(email),10,3600_000)
   ||await sharedRateLimited(null,'backinstock-ip:'+slug,ip,60,3600_000)
   ||await sharedRateLimited(null,'backinstock-store',slug,500,3600_000))
   return NextResponse.json({error:'Too many requests. Try again later.'},{status:429});
  // Member-only alerts bind to the signed-in member's OWN email.
  const memberEmail=store?await sessionMemberEmail(store.id):null;
- const memberAuthorized=!!memberEmail&&memberEmail===email;
+ const memberAuthorized=!!memberEmail&&sameEmailIdentity(memberEmail,email);
  const r=await subscribeStockAlert(slug,p.data.productId,email,p.data.variantId,memberAuthorized);
  if(!r.ok)return NextResponse.json({error:r.error},{status:r.status});
  // Removal token only when this call created/reset the alert (see header):

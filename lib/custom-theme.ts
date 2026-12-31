@@ -159,8 +159,22 @@ export function validateThemeJson(input:unknown):ThemeImportResult{
   if(!Number.isFinite(r))return{ok:false,error:'theme.radius must be a number (0-40).'};
   theme.radius=Math.min(40,Math.max(0,r));
  }
- for(const k of ['bodySize','headingSize','headingWeight']){
-  if(rawTheme[k]!=null&&Number.isFinite(Number(rawTheme[k])))theme[k]=Number(rawTheme[k]);
+ /* Unbounded sizes (headingSize 99999 / bodySize -50) imported as
+    fact (next82 probe) — clamp like sanitizeColorsFonts. */
+ const clampN=(v:any,min:number,max:number)=>Math.min(max,Math.max(min,Math.round(Number(v))));
+ if(rawTheme.bodySize!=null&&Number.isFinite(Number(rawTheme.bodySize)))theme.bodySize=clampN(rawTheme.bodySize,12,20);
+ if(rawTheme.headingSize!=null&&Number.isFinite(Number(rawTheme.headingSize)))theme.headingSize=clampN(rawTheme.headingSize,20,64);
+ if(rawTheme.headingWeight!=null)theme.headingWeight=[400,600,700,800,900].includes(Number(rawTheme.headingWeight))?Number(rawTheme.headingWeight):800;
+ /* announcementBg url(https://evil/pixel) / announcementLink +
+    heroImage javascript: imported as-is (next82 probe) — bar
+    colours are hex, links/images https or a store path only. */
+ for(const k of ['announcementBg','announcementFg']){
+  if(theme[k]!=null&&theme[k]!==''&&!HEX.test(String(theme[k]).trim()))
+   return{ok:false,error:`theme.${k} must be a hex color like "#111827", or blank.`};
+ }
+ for(const k of ['announcementLink','heroImage']){
+  if(theme[k]!=null&&theme[k]!==''&&!/^(https:\/\/|\/(?![\/\\]))/.test(String(theme[k]).trim()))
+   return{ok:false,error:`theme.${k} must be an https:// URL or a path starting with /.`};
  }
  if(typeof rawTheme.announcementOn==='boolean')theme.announcementOn=rawTheme.announcementOn;
  const unknownKeys=Object.keys(rawTheme).filter(k=>!(k in theme)&&
@@ -187,7 +201,10 @@ export function validateThemeJson(input:unknown):ThemeImportResult{
    ?[extractSectionCode(s.html||'').css,s.css||''].filter(Boolean).join('\n').slice(0,10000)
    :s.css,
  }));
- const name=String(data.name||theme.themeName||'Imported theme').slice(0,80);
+ /* name:{...} imported as "[object Object]" (next82 probe). */
+ const name=(typeof data.name==='string'&&data.name.trim()?data.name.trim()
+  :typeof theme.themeName==='string'&&theme.themeName.trim()?theme.themeName.trim()
+  :'Imported theme').slice(0,80);
  theme.themeName=theme.themeName||name;
  theme.preset=theme.preset||'custom';
  const header=(data.header&&typeof data.header==='object'&&!Array.isArray(data.header))?data.header:undefined;

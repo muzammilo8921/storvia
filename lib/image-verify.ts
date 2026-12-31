@@ -48,8 +48,14 @@ function verifyPng(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
   first=false;
   if(type==='IHDR'){if(len!==13||width)return bad('PNG header is corrupt.',sniffed);width=u32be(b,i+8);height=u32be(b,i+12)} // second IHDR could re-declare small dims over a huge first frame
   if(type==='IDAT')sawIdat=true;
-  if(['tEXt','zTXt','iTXt','eXIf','tIME'].includes(type))stripped.push(type);
-  else keep.push(b.subarray(i,end));
+  // dec30-next89: keep-list, not strip-list. Unknown ancillary chunks,
+  // iCCP (profile name + compressed profile) and sPLT (palette name)
+  // were kept verbatim — an arbitrary-payload/GPS carrier inside a
+  // "cleaned" public image. Only structural/colour chunks survive;
+  // APNG acTL/fcTL/fdAT are structural animation frames.
+  if(['IHDR','PLTE','tRNS','IDAT','IEND','gAMA','cHRM','sRGB','sBIT','bKGD','hIST','pHYs','acTL','fcTL','fdAT'].includes(type))
+   keep.push(b.subarray(i,end));
+  else stripped.push(type);
   i=end;
   if(type==='IEND'){sawIend=true;break}
  }
@@ -92,11 +98,20 @@ function verifyJpeg(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
    }
    keep.push(b.subarray(segEnd,j));i=j;continue;
   }
-  // Strip comments and every APPn metadata segment except APP0 (JFIF),
-  // APP2 (ICC colour profile) and APP14 (Adobe colour transform): EXIF/
-  // XMP (APP1), Photoshop IRB (APP13), Ducky (APP12) etc. can carry GPS/
-  // location or script and must never reach storage (DB or Blob).
-  if(marker===0xfe||(marker>=0xe0&&marker<=0xef&&marker!==0xe0&&marker!==0xe2&&marker!==0xee))
+  // Strip comments and every APPn metadata segment: EXIF/XMP (APP1),
+  // Photoshop IRB (APP13), Ducky (APP12) etc. can carry GPS/location
+  // or script and must never reach storage (DB or Blob).
+  // dec30-next89: the three formerly-kept APPn are exact-shape only.
+  // APP0 JFIF with a thumbnail (dims > 0 or trailing bytes) embeds a
+  // whole second JPEG whose own EXIF was never walked; APP2 ICC is a
+  // profile payload; a non-Adobe APP14 is arbitrary bytes. A clean
+  // JFIF header (no thumbnail) and the exact Adobe transform segment
+  // are structural and stay.
+  const seg=b.subarray(i+4,segEnd);
+  const jfifClean=marker===0xe0&&seg.length===14
+   &&ascii(seg,0,5)==='JFIF\0'&&seg[12]===0&&seg[13]===0;
+  const adobeClean=marker===0xee&&seg.length===12&&ascii(seg,0,5)==='Adobe';
+  if(marker===0xfe||(marker>=0xe0&&marker<=0xef&&!jfifClean&&!adobeClean))
    stripped.push(marker===0xfe?'COM':`APP${marker-0xe0}`);
   else keep.push(b.subarray(i,segEnd));
   i=segEnd;
@@ -127,8 +142,15 @@ function verifyGif(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
    // Keep only graphic-control (0xF9) and the looping application ids;
    // comments (0xFE), plain text (0x01) and other application extensions
    // (XMP 'XMP DataXMP', ICC, EXIF payloads) are stripped fail-closed.
+   // dec30-next89: exact shapes only — a fat GCE sub-block or a
+   // NETSCAPE id followed by arbitrary sub-blocks was kept verbatim
+   // as a payload carrier. Real GCE is one 4-byte block; the loop
+   // extension is the 11-byte id + one 3-byte [1,lo,hi] block.
    const appId=label===0xff&&i+14<=b.length?ascii(b,i+3,11):'';
-   if(label===0xf9||appId==='NETSCAPE2.0'||appId==='ANIMEXTS1.0')keep.push(b.subarray(i,end));
+   const gceClean=label===0xf9&&end-i===8&&b[i+2]===4&&b[i+7]===0;
+   const loopClean=(appId==='NETSCAPE2.0'||appId==='ANIMEXTS1.0')
+    &&b[i+2]===11&&end-i===19&&b[i+14]===3&&b[i+15]===1&&b[i+18]===0;
+   if(gceClean||loopClean)keep.push(b.subarray(i,end));
    else stripped.push(label===0xfe?'comment':`ext-${label.toString(16)}`);
    i=end;continue;
   }
@@ -154,12 +176,14 @@ function verifyWebp(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
   const type=ascii(b,i,4),len=u32le(b,i+4),end=i+8+len+(len%2);
   if(end>b.length)return bad('WebP file is truncated.',sniffed);
   if(type==='VP8X'&&len>=10){width=Math.max(width,u24le(b,i+8+4)+1);height=Math.max(height,u24le(b,i+8+7)+1); // max: canvas/frame mismatch must not hide huge frame dims
-   const chunk=Uint8Array.from(b.subarray(i,end));chunk[8]&=~0x0c;keep.push(chunk); // clear EXIF/XMP flags
+   const chunk=Uint8Array.from(b.subarray(i,end));chunk[8]&=~0x2c;keep.push(chunk); // clear ICC/EXIF/XMP flags (dec30-next89: ICC bit too)
   }else if(type==='VP8 '&&len>=10){width=Math.max(width,u16le(b,i+8+6)&0x3fff);height=Math.max(height,u16le(b,i+8+8)&0x3fff);sawImage=true;keep.push(b.subarray(i,end))}
   else if(type==='VP8L'&&len>=5){const v=u32le(b,i+8+1);width=Math.max(width,(v&0x3fff)+1);height=Math.max(height,((v>>14)&0x3fff)+1);sawImage=true;keep.push(b.subarray(i,end))}
   else if(type==='ANMF'){sawImage=true;if(len>=16){width=Math.max(width,u24le(b,i+8+6)+1);height=Math.max(height,u24le(b,i+8+9)+1)}keep.push(b.subarray(i,end))} // animated frame dims were never capped
-  else if(type==='EXIF'||type==='XMP '){stripped.push(type.trim())}
-  else keep.push(b.subarray(i,end));
+  else if(type==='ANIM'||type==='ALPH'){keep.push(b.subarray(i,end))}
+  // dec30-next89: keep-list — ICCP and unknown chunks were kept
+  // verbatim (payload carrier); only structural chunks survive.
+  else stripped.push(type.trim());
   i=end;
  }
  if(i!==b.length||!sawImage)return bad('WebP file is incomplete.',sniffed);
@@ -174,6 +198,7 @@ function verifyWebp(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
 function verifyAvif(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
  // Walk top-level ISO-BMFF boxes; dimensions from the ispe box inside meta.
  let i=0,width=0,height=0,sawMeta=false,sawMdat=false,metaStart=-1,metaEnd=-1;
+ const keep:Uint8Array[]=[];const stripped:string[]=[];
  while(i+8<=b.length){
   let len=u32be(b,i);const type=ascii(b,i+4,4);let header=8;
   if(len===1){if(i+16>b.length)return bad('AVIF file is truncated.',sniffed);len=Number((BigInt(u32be(b,i+8))<<32n)|BigInt(u32be(b,i+12)));header=16}
@@ -181,6 +206,12 @@ function verifyAvif(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
   if(len<header||i+len>b.length)return bad('AVIF file is truncated or has extra data.',sniffed);
   if(type==='meta'){sawMeta=true;metaStart=i;metaEnd=i+len}
   if(type==='mdat')sawMdat=true;
+  // dec30-next89: free/skip are padding boxes — dropped, never a
+  // payload stash in the served file. uuid (user data) and loci
+  // (location) cannot be stripped from inside meta here, so their
+  // presence anywhere refuses the file below.
+  if(type==='free'||type==='skip')stripped.push(type);
+  else keep.push(b.subarray(i,i+len));
   i+=len;
  }
  if(i!==b.length||!sawMeta||!sawMdat)return bad('AVIF file is incomplete.',sniffed);
@@ -188,8 +219,11 @@ function verifyAvif(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
  // uploads are served from the CDN with no serve-time re-check: an AVIF
  // carrying an Exif/XMP item is refused outright (fail closed) rather
  // than stored with possible GPS/location data.
- const latin=Buffer.from(b).toString('latin1');
- if(latin.includes('Exif')||latin.includes('application/rdf+xml')||latin.includes('<x:xmpmeta'))
+ // dec30-next89: case-insensitive — a lowercase 'exif' item type (and
+ // uuid/loci boxes) sailed past the exact-case search.
+ const latin=Buffer.from(b).toString('latin1').toLowerCase();
+ if(latin.includes('exif')||latin.includes('application/rdf+xml')||latin.includes('<x:xmpmeta')
+  ||latin.includes('uuid')||latin.includes('loci'))
   return bad('This AVIF carries EXIF/XMP metadata that cannot be stripped safely. Remove metadata or upload JPG/PNG/WebP instead.',sniffed);
  // ispe only inside meta, max across items: a fake small ispe planted
  // in a free/mdat box before meta previously satisfied the dimension
@@ -199,7 +233,7 @@ function verifyAvif(b:Uint8Array,sniffed:SniffedImage):ImageVerification{
    width=Math.max(width,u32be(b,j+12));height=Math.max(height,u32be(b,j+16));}
  }
  const d=dimsOk(width,height);if(d)return bad(d,sniffed);
- return{ok:true,sniffed,width,height,bytes:b,stripped:[]};
+ return{ok:true,sniffed,width,height,bytes:concat(keep),stripped};
 }
 
 /** Verify + clean an uploaded image. Anything structurally wrong is

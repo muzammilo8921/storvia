@@ -241,7 +241,8 @@ export function DocsShell({children}: {children: React.ReactNode}) {
           .sv-docs-link:hover,.sv-docs-pager a:hover,.sv-docs-copy:hover{transform:none}
         }
       `}</style>
-      <a className="sv-docs-skip" href="#docs-content">Skip to content</a>
+      {/* next123 zohaib: no second skip link — the global one now
+          lands on this shell's <main id="docs-content">. */}
       <header className="header sv-docs-header">
         <div className="container header-in">
           <Logo />

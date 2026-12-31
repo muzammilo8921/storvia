@@ -1,0 +1,105 @@
+/* next147 (Zohaib, reel 5-6): Three.js hero stage + GSAP dawn layer.
+   Imported in app/page.tsx AFTER home.css/hero-polish.css (homepage
+   scope only, no layout wiring needed). Light white glass only. */
+
+/* --- Reel 6: dawn ambient layer (fixed, below content, no CLS) --- */
+.sv-home .sv-dawn{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.sv-home .sv-dawn i{position:absolute;inset:0;opacity:0;will-change:opacity}
+.sv-home .sv-dawn-a{background:
+ radial-gradient(900px 520px at 50% -12%,rgba(165,180,252,.55),transparent 62%),
+ radial-gradient(700px 480px at 92% 18%,rgba(196,181,253,.4),transparent 65%),
+ linear-gradient(180deg,rgba(224,231,255,.6),transparent 72%)}
+.sv-home .sv-dawn-b{background:
+ radial-gradient(820px 520px at 86% 8%,rgba(253,224,171,.72),transparent 62%),
+ radial-gradient(760px 520px at 8% 52%,rgba(251,207,232,.48),transparent 65%),
+ linear-gradient(180deg,rgba(255,241,220,.45),transparent 75%)}
+.sv-home .sv-dawn-c{background:
+ radial-gradient(900px 540px at 12% -6%,rgba(217,249,157,.78),transparent 62%),
+ radial-gradient(820px 520px at 92% 22%,rgba(253,230,138,.6),transparent 64%),
+ linear-gradient(180deg,rgba(247,254,231,.5),transparent 75%)}
+.sv-home .sv-dawn-sun{inset:auto;right:6%;top:52%;width:440px;height:440px;
+ border-radius:50%;will-change:transform,opacity;
+ background:radial-gradient(circle,rgba(253,224,71,.5),rgba(253,224,71,0) 68%)}
+
+/* --- Reel 5: hero 3D stage (reserved height = no CLS) --- */
+.sv-home .sv-hero3d{position:relative;max-width:1020px;height:342px;
+ margin:30px auto 0}
+.sv-home .sv-hero .sv-dash{margin-top:26px}
+.sv-home .sv-hero3d-canvas{position:absolute;inset:0;opacity:0;
+ transition:opacity .65s ease}
+.sv-home .sv-hero3d-canvas canvas{display:block}
+.sv-home .sv-hero3d.is-live .sv-hero3d-canvas{opacity:1}
+.sv-home .sv-hero3d-fallback{position:absolute;inset:0;
+ transition:opacity .5s ease,visibility .5s}
+.sv-home .sv-hero3d.is-live .sv-hero3d-fallback{opacity:0;visibility:hidden}
+.sv-home .sv-hero3d-card{position:absolute;left:50%;top:50%;width:158px;
+ height:212px;padding:14px;border-radius:24px;text-align:left;
+ background:linear-gradient(155deg,rgba(255,255,255,.94),rgba(255,251,235,.82));
+ border:1px solid rgba(255,255,255,.95);backdrop-filter:blur(14px);
+ box-shadow:0 28px 56px rgba(120,100,40,.18),inset 0 1px 0 #fff}
+.sv-home .sv-hero3d-card i{display:block;height:88px;border-radius:16px;
+ margin-bottom:12px;position:relative;overflow:hidden}
+.sv-home .sv-hero3d-card i::after{content:"";position:absolute;width:74px;
+ height:74px;border-radius:50%;right:-22px;top:-26px;
+ background:rgba(255,255,255,.38)}
+.sv-home .sv-hero3d-card.tone-indigo i{background:linear-gradient(135deg,#c7d2fe,#818cf8)}
+.sv-home .sv-hero3d-card.tone-lime i{background:linear-gradient(135deg,#d9f99d,#84cc16)}
+.sv-home .sv-hero3d-card.tone-gold i{background:linear-gradient(135deg,#fde68a,#f59e0b)}
+.sv-home .sv-hero3d-card.tone-pink i{background:linear-gradient(135deg,#fbcfe8,#f472b6)}
+.sv-home .sv-hero3d-card.tone-cyan i{background:linear-gradient(135deg,#a5f3fc,#22d3ee)}
+.sv-home .sv-hero3d-card b{display:block;font-size:17px;letter-spacing:-.02em}
+.sv-home .sv-hero3d-card small{display:block;color:var(--mut);
+ font-weight:650;margin:2px 0 10px}
+.sv-home .sv-hero3d-card span{display:inline-block;padding:5px 12px;
+ border-radius:999px;font-weight:850;font-size:13.5px;color:#1a2e05;
+ background:linear-gradient(135deg,#d9f99d,#a3e635)}
+.sv-home .sv-hero3d-card.pos-0{transform:translate(-50%,-50%) translateX(-318px) rotate(-6deg) scale(.92);z-index:1}
+.sv-home .sv-hero3d-card.pos-1{transform:translate(-50%,-50%) translateX(-164px) translateY(16px) rotate(-3deg);z-index:2}
+.sv-home .sv-hero3d-card.pos-2{transform:translate(-50%,-50%) translateY(-12px) scale(1.1);z-index:3}
+.sv-home .sv-hero3d-card.pos-3{transform:translate(-50%,-50%) translateX(164px) translateY(16px) rotate(3deg);z-index:2}
+.sv-home .sv-hero3d-card.pos-4{transform:translate(-50%,-50%) translateX(318px) rotate(6deg) scale(.92);z-index:1}
+
+@media(max-width:980px){
+ .sv-home .sv-hero3d{height:300px}
+ .sv-home .sv-hero3d-card.pos-0{transform:translate(-50%,-50%) translateX(-252px) rotate(-6deg) scale(.88)}
+ .sv-home .sv-hero3d-card.pos-4{transform:translate(-50%,-50%) translateX(252px) rotate(6deg) scale(.88)}
+ .sv-home .sv-hero3d-card.pos-1{transform:translate(-50%,-50%) translateX(-132px) translateY(14px) rotate(-3deg) scale(.96)}
+ .sv-home .sv-hero3d-card.pos-3{transform:translate(-50%,-50%) translateX(132px) translateY(14px) rotate(3deg) scale(.96)}
+}
+/* Phones: static fallback only (three chunk never loads). Smaller fan,
+   outer cards tuck behind so nothing clips or side-scrolls at 320px. */
+@media(max-width:820px){
+ .sv-home .sv-hero3d{height:228px;margin-top:22px}
+ .sv-home .sv-hero3d-card{width:112px;height:156px;padding:10px;border-radius:18px}
+ .sv-home .sv-hero3d-card i{height:56px;border-radius:12px;margin-bottom:8px}
+ .sv-home .sv-hero3d-card b{font-size:14px}
+ .sv-home .sv-hero3d-card small{font-size:11.5px;margin-bottom:7px}
+ .sv-home .sv-hero3d-card span{font-size:11.5px;padding:4px 9px}
+ /* 3 cards on phones: 5 overlapped into clipped half-words
+    ("Your st", "New or") in the 390 shot — unreadable, not a fan. */
+ .sv-home .sv-hero3d-card.pos-0,.sv-home .sv-hero3d-card.pos-4{display:none}
+ .sv-home .sv-hero3d-card.pos-1{transform:translate(-50%,-50%) translateX(-104px) translateY(10px) rotate(-4deg)}
+ .sv-home .sv-hero3d-card.pos-3{transform:translate(-50%,-50%) translateX(104px) translateY(10px) rotate(4deg)}
+ .sv-home .sv-hero3d-card.pos-2{transform:translate(-50%,-50%) translateY(-8px) scale(1.04)}
+ .sv-home .sv-dawn-sun{width:280px;height:280px}
+}
+@media(max-width:360px){
+ .sv-home .sv-hero3d-card.pos-1{transform:translate(-50%,-50%) translateX(-88px) translateY(10px) rotate(-4deg) scale(.94)}
+ .sv-home .sv-hero3d-card.pos-3{transform:translate(-50%,-50%) translateX(88px) translateY(10px) rotate(4deg) scale(.94)}
+}
+
+/* Reduced motion: dawn OFF entirely, static cards, no fades. */
+@media(prefers-reduced-motion:reduce){
+ .sv-home .sv-dawn{display:none}
+ .sv-home .sv-hero3d-canvas,.sv-home .sv-hero3d-fallback{transition:none}
+}
+@media(forced-colors:active){
+ .sv-home .sv-dawn,.sv-home .sv-hero3d-canvas{display:none}
+ .sv-home .sv-hero3d.is-live .sv-hero3d-fallback{opacity:1;visibility:visible}
+ .sv-home .sv-hero3d-card{border:1px solid ButtonText;box-shadow:none}
+}
+@media print{
+ .sv-home .sv-dawn,.sv-home .sv-hero3d-canvas{display:none}
+ .sv-home .sv-hero3d.is-live .sv-hero3d-fallback{opacity:1;visibility:visible}
+ .sv-home .sv-hero3d-card{box-shadow:none}
+}

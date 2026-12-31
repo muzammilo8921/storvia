@@ -52,8 +52,11 @@ export function whatsappConfig(settings:any):WhatsAppConfig{
   // whatsappOff present-but-corrupt ("off"/"yes"/{}) read as not-off
   // and the phone fallback resurrected the button. Only explicit
   // false-ish means on; absent keeps the legacy number-driven state.
-  number:!(s.whatsappOff===undefined||s.whatsappOff===false||s.whatsappOff==='false'
-    ||s.whatsappOff===0||s.whatsappOff==='0')?'':normalizeWhatsAppNumber(s.whatsapp)||normalizeWhatsAppNumber(s.phone),
+  // dec30-next83: ' FALSE ' read as off-flag set, button vanished.
+  // Only explicit false-ish (trim/case) means on; any other present
+  // value stays off (corrupt must not resurrect via phone fallback).
+  number:!(s.whatsappOff===undefined||s.whatsappOff===false||s.whatsappOff===0
+    ||(typeof s.whatsappOff==='string'&&['false','0'].includes(s.whatsappOff.trim().toLowerCase())))?'':normalizeWhatsAppNumber(s.whatsapp)||normalizeWhatsAppNumber(s.phone),
   label:str(s.whatsappLabel,40).trim()||defaultWhatsApp.label,
   greeting:str(s.whatsappGreeting,300).trim()||defaultWhatsApp.greeting,
   message:str(s.whatsappMessage,500).trim()||defaultWhatsApp.message,

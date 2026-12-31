@@ -1,10 +1,15 @@
 import CustomSelect from '../../../components/custom-select';
 import Link from 'next/link';
 import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
-import {OwnerOrderStatus,ORDER_STATUSES} from '@/components/owner-orders';
+import {OwnerOrderStatus,ORDER_STATUSES,ownerStatusLabel} from '@/components/owner-orders'; // dec31-next125 adaa human labels
 import {zonedDayKey,zonedDayStart,shiftDayKey,DEFAULT_TIMEZONE} from '@/lib/analytics-insights';
 export const dynamic='force-dynamic';
+export const metadata={title:'All orders'}; // dec30-next99 own tab title (was layout default)
 import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
+import {panelDateTime} from '@/components/panel-date';
+import {panelSearchWordVariants} from '@/lib/text-fold'; // dec31-next119
+import {orderReactivationBlocked} from '@/lib/order-detail'; // dec31-next125
+import {orderPaymentLabel} from '@/components/panel-entry-labels'; // dec31-next133
 const PAGE=50;
 export default async function Page({searchParams}:{searchParams:Promise<any>}){
  const sp=await searchParams;
@@ -16,7 +21,8 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
  const where:any={};
  if(status)where.status=status;
  if(storeSlug)where.store={slug:storeSlug};
- if(q)where.OR=[{number:{contains:q}},{name:{contains:q}},{email:{contains:q}},{phone:{contains:q}},{city:{contains:q}}];
+ if(q)where.AND=panelSearchWordVariants(q).map(vs=>({OR:vs.flatMap(v=>
+  ['number','name','email','phone','city'].map(f=>({[f]:{contains:v,mode:'insensitive'}})))}));
  if(days)where.createdAt={gte:new Date(Date.now()-days*86400_000)};
  // Platform-wide KPIs / breakdowns come from DB aggregates, not an unbounded
  // findMany of every order row (which grew with the whole platform's history).
@@ -40,7 +46,8 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
  const pages=Math.max(1,Math.ceil(total/perPage));
  page=Math.min(page,pages);
  const orders=await prisma.order.findMany({where,orderBy:[{createdAt:'desc'},{id:'desc'}],skip:(page-1)*perPage,take:perPage,
-  include:{store:{select:{name:true,slug:true,owner:{select:{email:true}}}},items:true}});
+  // Live refunds only: cancelled-with-refund lock line (next125).
+  include:{store:{select:{name:true,slug:true,owner:{select:{email:true}}}},items:true,refunds:{where:{status:{in:['pending','processing','paid']}},select:{status:true}}}});
  const gmv=liveAgg._sum.total||0;
  const liveCount=liveAgg._count._all;
  const todayLiveSum=todayLiveAgg._sum.total||0;
@@ -61,12 +68,12 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
    <div className="card kpi"><span className="muted">Total orders</span><b>{totalAll}</b></div>
    <div className="card kpi"><span className="muted">Avg order value</span><b>{money(liveCount?gmv/liveCount:0)}</b></div>
    <div className="card kpi"><span className="muted">Orders today</span><b>{todayCount}</b><span className="muted">{money(todayLiveSum)}</span></div>
-   <div className="card kpi"><span className="muted">Pending fulfilment</span><b>{statusCount('pending')+statusCount('confirmed')}</b></div>
+   <div className="card kpi"><span className="muted">Pending fulfilment</span><b>{statusCount('pending')+statusCount('confirmed')+statusCount('ready_for_pickup')}</b></div>
    <div className="card kpi"><span className="muted">Cancelled</span><b>{statusCount('cancelled')}</b></div>
   </div>
   <form method="get" className="card sv-filter-row" style={{marginTop:18}}><input type="hidden" name="per" value={perPage}/>
    <input className="input" name="q" defaultValue={q} placeholder="Search…" aria-label="Search orders"/>
-   <CustomSelect className="input" name="status" aria-label="Status" defaultValue={status}><option value="">All statuses</option>{ORDER_STATUSES.map(s=><option key={s} value={s}>{s}</option>)}</CustomSelect>
+   <CustomSelect className="input" name="status" aria-label="Status" defaultValue={status}><option value="">All statuses</option>{ORDER_STATUSES.map(s=><option key={s} value={s}>{ownerStatusLabel(s)}</option>)}</CustomSelect>
    <CustomSelect className="input" name="store" aria-label="Store" defaultValue={storeSlug}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</CustomSelect>
    <CustomSelect className="input" name="days" aria-label="Range" defaultValue={days?String(days):''}><option value="">All time</option><option value="1">Last 24h</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></CustomSelect>
    <button className="btn" type="submit">Filter</button>
@@ -74,7 +81,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
   </form>
   <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',marginTop:20}}>
    <div className="card" style={{overflowX:'visible'}}><h3 style={{marginTop:0}}>By status</h3>
-    <table><tbody>{byStatus.map(r=><tr key={r.s}><td><Link href={`/owner/orders${qs({status:r.s})}`} style={{color:'#6d28d9',fontWeight:700}}>{r.s}</Link></td><td>{r.n} orders</td><td>{money(r.sum)}</td></tr>)}</tbody></table></div>
+    <table><tbody>{byStatus.map(r=><tr key={r.s}><td><Link href={`/owner/orders${qs({status:r.s})}`} style={{color:'#6d28d9',fontWeight:700}}>{ownerStatusLabel(r.s)}</Link></td><td>{r.n} orders</td><td>{money(r.sum)}</td></tr>)}</tbody></table></div>
    <div className="card" style={{overflowX:'visible'}}><h3 style={{marginTop:0}}>Top stores by revenue</h3>
     {topStores.length===0?<p className="muted">No orders yet.</p>:<table><tbody>{topStores.map(t=><tr key={t.slug}>
      <td><Link href={`/owner/orders${qs({store:t.slug})}`} style={{color:'#6d28d9',fontWeight:700}}>{t.name}</Link><div className="muted">/s/{t.slug}</div></td>
@@ -86,13 +93,13 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
    <table><thead><tr><th>Order</th><th>Store</th><th>Customer</th><th>Items</th><th>Status</th><th>Total</th><th>Date</th></tr></thead>
    <tbody>{orders.map(o=><tr key={o.id}>
     <td><b>{o.number}</b>
-     <div className="muted">{o.paymentMethod.toUpperCase()}{o.discountCode?` · ${o.discountCode}`:''}</div></td>
-    <td><Link href={`/s/${o.store.slug}`} target="_blank" style={{fontWeight:600}}>{o.store.name}</Link><div className="muted">{o.store.owner.email}</div></td>
-    <td>{o.name}<div className="muted">{o.email}{o.phone?` · ${o.phone}`:''}{o.city?` · ${o.city}`:''}</div></td>
-    <td>{o.items.reduce((a,i)=>a+i.quantity,0)}<div className="muted">{o.items.slice(0,2).map(i=>i.title).join(', ')}{o.items.length>2?` +${o.items.length-2} more`:''}</div></td>
-    <td><OwnerOrderStatus id={o.id} status={o.status} number={o.number}/></td>
-    <td>{money(o.total)}{o.discount>0?<div className="muted">-{money(o.discount)} off</div>:null}</td>
-    <td>{o.createdAt.toLocaleString()}</td></tr>)}</tbody></table>}
+     <div className="muted oo-pay133">{orderPaymentLabel(o.paymentMethod)}{o.discountCode?` · ${o.discountCode}`:''}</div></td>
+    <td data-label="Store"><Link href={`/s/${o.store.slug}`} target="_blank" style={{fontWeight:600}}>{o.store.name}</Link><div className="muted">{o.store.owner.email}</div></td>
+    <td data-label="Customer">{o.name}<div className="muted">{o.email}{o.phone?` · ${o.phone}`:''}{o.city?` · ${o.city}`:''}</div></td>
+    <td data-label="Items">{o.items.reduce((a,i)=>a+i.quantity,0)}<div className="muted">{o.items.slice(0,2).map(i=>i.title).join(', ')}{o.items.length>2?` +${o.items.length-2} more`:''}</div></td>
+    <td><OwnerOrderStatus id={o.id} status={o.status} number={o.number} reactivateBlocked={o.status==='cancelled'&&orderReactivationBlocked((o as any).paymentStatus,(o as any).refunds?.map((r:any)=>r.status))}/></td>
+    <td data-label="Total">{money(o.total)}{o.discount>0?<div className="muted">-{money(o.discount)} off</div>:null}</td>
+    <td data-label="Date">{panelDateTime(o.createdAt,'Asia/Karachi')}</td></tr>)}</tbody></table>}
    <PanelPagination page={page} perPage={perPage} total={total} label="Orders pages"
     hrefTemplate={`/owner/orders${qs({})}${qs({})?'&':'?'}page={page}&per={per}`}/>
   </div>

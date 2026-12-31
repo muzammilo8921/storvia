@@ -2,6 +2,7 @@ import {prisma} from '@/lib/prisma';
 import {ensureDefaultPlans} from '@/lib/plans';
 import {OwnerPlansView} from '@/components/owner-plans-view';
 export const dynamic='force-dynamic';
+export const metadata={title:'Plans'}; // next101 own tab title (was layout default)
 
 export default async function Page(){
  await ensureDefaultPlans();

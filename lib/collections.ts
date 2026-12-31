@@ -4,6 +4,7 @@
 // server-side) and product assignment to PATCH .../products/[id] {collectionId}
 // (Product.collectionId is single-valued in prisma/schema.prisma).
 import { isValidProductImageUrl } from './product-images';
+import { matchPanelSearch } from './text-fold';
 
 export type CollectionLike = {
   id: string; title: string; slug: string; description?: string; image?: string;
@@ -63,9 +64,8 @@ export function assignmentDiff(selected: string[], products: AssignableProduct[]
 }
 
 export function filterCollections(items: CollectionLike[], q: string, sort: string, only: string) {
-  const needle = q.trim().toLowerCase();
   let out = items.filter((c) =>
-    (!needle || `${c.title} ${c.slug} ${c.description || ''}`.toLowerCase().includes(needle)) &&
+    matchPanelSearch(`${c.title} ${c.slug} ${c.description || ''}`, q) &&
     (only === 'all' || (only === 'empty' ? productCountOf(c) === 0 : productCountOf(c) > 0)));
   out = [...out].sort((a, b) =>
     sort === 'title' ? a.title.localeCompare(b.title)

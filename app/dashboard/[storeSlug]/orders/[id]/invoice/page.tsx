@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireStore } from '@/lib/auth';
 import { OrderDocument } from '@/components/order-document';
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Invoice'}; // dec30-next99 own tab title (was layout default)
 export default async function Page({ params }: { params: Promise<{ storeSlug: string; id: string }> }) {
   const { storeSlug, id } = await params;
   const ctx = await requireStore(storeSlug);

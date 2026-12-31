@@ -1,0 +1,199 @@
+/* Design system — next113 (31 Dec 2026, Muzammil reel UI rules).
+   Imported LAST in app/layout.tsx. Scoped to the touched surfaces only:
+   homepage hero/pricing/themes (.sv-home) + seller dashboard home
+   (.seller-overview). Auth/signup/login/owner-settings untouched.
+   Rules applied:
+   1. Visual hierarchy — one dominant heading/number per surface,
+      everything else steps down hard (label 13 muted vs number 28).
+   2. 8-point grid — every margin/padding/gap below is 8/16/24/32/48/64/96.
+   3. Fixed type scale — 28/20/16/13 for all UI text, plus ONE display
+      size for the hero heading only (56 desktop / 40 phone: a single
+      responsive token, not a free size). No other sizes on these surfaces.
+   4. Layered glass — glass-1 base card, glass-2 raised, glass-3 floating
+      detail chips; depth shadows grow with the layer.
+   5. Ambient light — soft lime/gold radial glow behind hero, pricing,
+      themes and the dashboard numbers. Light white glass kept. */
+
+:root{
+  /* type scale (rule 3) */
+  --fs-display:56px;   /* hero heading only */
+  --fs-1:28px;         /* section heading + main number (price/stat/KPI) */
+  --fs-2:20px;         /* card title */
+  --fs-3:16px;         /* body / button */
+  --fs-4:13px;         /* label / small / muted */
+  /* 8-point spacing (rule 2) */
+  --sp-1:8px;--sp-2:16px;--sp-3:24px;--sp-4:32px;
+  --sp-6:48px;--sp-8:64px;--sp-12:96px;
+  /* layered glass (rule 4) */
+  --glass-1:linear-gradient(165deg,rgba(255,255,255,.72),rgba(255,255,255,.48));
+  --glass-2:linear-gradient(165deg,rgba(255,255,255,.9),rgba(255,255,255,.66));
+  --glass-3:linear-gradient(165deg,rgba(255,255,255,.97),rgba(255,255,255,.85));
+  --glass-line:rgba(255,255,255,.92);
+  --depth-1:0 8px 24px rgba(101,163,13,.08),inset 0 1px 0 rgba(255,255,255,.9);
+  --depth-2:0 24px 48px rgba(101,163,13,.14),inset 0 1px 0 rgba(255,255,255,.95);
+  --depth-3:0 32px 64px rgba(101,163,13,.2),inset 0 1px 0 #fff;
+  /* ambient light (rule 5) */
+  --glow-lime:radial-gradient(640px 400px at 50% 0%,rgba(190,242,100,.5),transparent 64%);
+  --glow-gold:radial-gradient(560px 360px at 85% 10%,rgba(253,230,138,.45),transparent 64%);
+  --r-2:16px;--r-3:24px;--r-4:32px;
+}
+@media(max-width:640px){:root{--fs-display:40px}}
+
+/* ============ HOMEPAGE — shared rhythm ============ */
+.sv-home .sv-wrap.sv-wrap{padding:0 var(--sp-3)}
+.sv-home section h2 .sv-eyebrow{font-size:var(--fs-4);margin:0 0 var(--sp-2)}
+.sv-home section h2 .sv-h{font-size:var(--fs-1);line-height:1.15;letter-spacing:-.02em}
+.sv-home .sv-sub.sv-sub{font-size:var(--fs-3);line-height:1.6;margin-top:var(--sp-2)}
+.sv-home .sv-btn.sv-btn.sv-btn{font-size:var(--fs-3);padding:var(--sp-2) var(--sp-3);min-height:48px}
+
+/* ============ HERO (hierarchy + ambient + floating glass) ============ */
+.sv-home .sv-hero.sv-hero{position:relative;overflow:clip;
+  padding:var(--sp-8) 0 var(--sp-12)!important}
+.sv-home .sv-hero::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--glow-lime),var(--glow-gold)}
+.sv-home .sv-hero .sv-wrap{position:relative;z-index:1}
+.sv-home .sv-hero.sv-hero h1{font-size:var(--fs-display);line-height:1.05;letter-spacing:-.03em;margin:0 auto}
+.sv-home .sv-hero .sv-hero-sub{font-size:var(--fs-3);line-height:1.6;margin:var(--sp-3) auto 0}
+.sv-home .sv-hero .sv-ctas.sv-ctas{gap:var(--sp-2);margin-top:var(--sp-4)}
+/* dashboard preview = raised glass layer over the glow */
+.sv-home .sv-hero .sv-dash{margin-top:var(--sp-6);border-radius:var(--r-4);
+  background:var(--glass-2);border:1px solid var(--glass-line);box-shadow:var(--depth-3);
+  backdrop-filter:blur(24px) saturate(1.25);-webkit-backdrop-filter:blur(24px) saturate(1.25)}
+.sv-home .sv-dash .sv-main{padding:var(--sp-4)}
+.sv-home .sv-dash .sv-main-head b{font-size:var(--fs-2)}
+.sv-home .sv-dash .sv-side{padding:var(--sp-3) var(--sp-2);gap:var(--sp-1)}
+.sv-home .sv-dash .sv-side .sv-logo{font-size:var(--fs-2);margin:0 var(--sp-1) var(--sp-3)}
+.sv-home .sv-dash .sv-side>span:not(.sv-logo){font-size:var(--fs-4);gap:var(--sp-1);
+  padding:var(--sp-1) var(--sp-2);margin:0}
+/* KPI detail cards float one layer above the preview */
+.sv-home .sv-dash .sv-kpis{gap:var(--sp-2);margin:var(--sp-3) 0}
+.sv-home .sv-dash .sv-kpi{padding:var(--sp-3);border-radius:var(--r-3);
+  background:var(--glass-3);border:1px solid var(--glass-line);box-shadow:var(--depth-2)}
+.sv-home .sv-dash .sv-kpi small{font-size:var(--fs-4)}
+.sv-home .sv-dash .sv-kpi b{font-size:var(--fs-1);margin:var(--sp-1) 0}
+.sv-home .sv-dash .sv-kpi span{font-size:var(--fs-4)}
+.sv-home .sv-dash .sv-orders{gap:var(--sp-1);margin-top:var(--sp-2)}
+.sv-home .sv-dash .sv-order{padding:var(--sp-2);gap:var(--sp-2);border-radius:var(--r-2);
+  background:var(--glass-1);border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.sv-home .sv-dash .sv-order b{font-size:var(--fs-3)}
+.sv-home .sv-dash .sv-order small{font-size:var(--fs-4)}
+.sv-home .sv-dash .sv-order .amt{font-size:var(--fs-3)}
+.sv-home .sv-dash .sv-order .tag{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+/* floating chips = top glass layer */
+.sv-home .sv-hero .sv-float{font-size:var(--fs-3);padding:var(--sp-2);border-radius:var(--r-3);
+  background:var(--glass-3);border:1px solid var(--glass-line);box-shadow:var(--depth-3);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.sv-home .sv-hero .sv-float small{font-size:var(--fs-4);margin-top:var(--sp-1)}
+
+/* proof stats — number dominant, label quiet */
+.sv-home .sv-proof.sv-proof{padding:var(--sp-8) 0}
+.sv-home .sv-stats.sv-stats{gap:var(--sp-2);margin-top:var(--sp-4)}
+.sv-home .sv-stat.sv-stat{padding:var(--sp-3);border-radius:var(--r-3);
+  background:var(--glass-1);border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.sv-home .sv-stat b{font-size:var(--fs-1);line-height:1.1}
+.sv-home .sv-stat span{font-size:var(--fs-4);margin-top:var(--sp-1)}
+
+/* ============ PRICING (ambient + raised recommended plan) ============ */
+.sv-home #pricing{position:relative;overflow:clip;padding:var(--sp-12) 0}
+.sv-home #pricing::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--glow-lime),var(--glow-gold)}
+.sv-home #pricing .sv-wrap{position:relative;z-index:1}
+.sv-home #pricing .sv-plan-included{font-size:var(--fs-3);margin:var(--sp-3) 0 0}
+.sv-home #pricing .sv-plans{gap:var(--sp-3);margin-top:var(--sp-4)}
+.sv-home #pricing .sv-plan{padding:var(--sp-4);border-radius:var(--r-4);
+  background:var(--glass-1);border:1px solid var(--glass-line);box-shadow:var(--depth-1);
+  backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2)}
+.sv-home #pricing .sv-plan.hot{background:var(--glass-2);box-shadow:var(--depth-3);
+  transform:translateY(calc(var(--sp-1) * -1))}
+.sv-home #pricing .sv-plan h3{font-size:var(--fs-4);text-transform:uppercase;letter-spacing:.12em}
+.sv-home #pricing .sv-price{font-size:var(--fs-1);line-height:1.1;margin:var(--sp-2) 0 var(--sp-1)}
+.sv-home #pricing .sv-price small{font-size:var(--fs-4)}
+.sv-home #pricing .sv-pop{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.sv-home #pricing .sv-plan .sv-plan-link{margin-top:var(--sp-3)}
+.sv-home #pricing .sv-plan-terms{font-size:var(--fs-4);margin:var(--sp-3) auto 0}
+
+/* ============ THEMES surface (homepage theme store) ============ */
+.sv-home #themes{position:relative;overflow:clip;padding:var(--sp-12) 0}
+.sv-home #themes::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--glow-gold)}
+.sv-home #themes .sv-wrap{position:relative;z-index:1}
+.sv-home #themes .sv-tstore{margin-top:var(--sp-4)}
+.sv-home #themes .sv-tstore-filters{gap:var(--sp-1)}
+.sv-home #themes .sv-tstore-filters button{font-size:var(--fs-4);
+  padding:var(--sp-1) var(--sp-2);gap:var(--sp-1);min-height:48px}
+.sv-home #themes .sv-tstore-filters button span{font-size:var(--fs-4);padding:var(--sp-1)}
+.sv-home #themes .sv-tstore-count{font-size:var(--fs-4);margin:var(--sp-2) 0 0}
+.sv-home #themes .sv-tstore-grid{gap:var(--sp-3);margin-top:var(--sp-4)}
+.sv-home #themes .sv-tcard{border-radius:var(--r-4);background:var(--glass-1);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.sv-home #themes .sv-tcard:hover{box-shadow:var(--depth-2)}
+.sv-home #themes .sv-tcard-body{gap:var(--sp-1);padding:var(--sp-3)}
+.sv-home #themes .sv-tcard-head{gap:var(--sp-2)}
+.sv-home #themes .sv-tcard-head h3{font-size:var(--fs-2);gap:var(--sp-1)}
+.sv-home #themes .sv-tcard-free{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.sv-home #themes .sv-tcard-style{font-size:var(--fs-4)}
+.sv-home #themes .sv-tcard-desc{font-size:var(--fs-3);line-height:1.6}
+.sv-home #themes .sv-tcard-actions{gap:var(--sp-1);padding-top:var(--sp-2)}
+
+/* ============ SELLER DASHBOARD HOME (.seller-overview) ============ */
+.seller-overview{position:relative}
+.seller-overview::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--glow-lime)}
+.seller-overview>*{position:relative;z-index:1}
+.seller-overview.seller-overview>h1{font-size:var(--fs-1);line-height:1.15;margin:0 0 var(--sp-2)}
+.seller-overview.seller-overview .so-live{gap:var(--sp-2);margin:0 0 var(--sp-3);padding:var(--sp-3);
+  border-radius:var(--r-3);background:var(--glass-2);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-2)}
+.seller-overview.seller-overview .so-live-pill{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);min-height:32px}
+.seller-overview.seller-overview .so-live-reason{font-size:var(--fs-3);margin:var(--sp-1) 0 0}
+.seller-overview.seller-overview .so-live-link{font-size:var(--fs-4);margin:var(--sp-1) 0 0}
+.seller-overview.seller-overview .so-live-actions{gap:var(--sp-1)}
+.seller-overview.seller-overview .so-actions{gap:var(--sp-1);margin:0 0 var(--sp-3)}
+.seller-overview.seller-overview .so-action{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);min-height:48px;
+  background:var(--glass-3);border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+/* main numbers dominant over quiet labels, raised glass */
+.seller-overview.seller-overview .so-numbers{gap:var(--sp-2);margin:0}
+.seller-overview.seller-overview .so-numbers .kpi{padding:var(--sp-3);border-radius:var(--r-3);
+  background:var(--glass-2);border:1px solid var(--glass-line);box-shadow:var(--depth-2)}
+.seller-overview.seller-overview .so-numbers .kpi .muted{font-size:var(--fs-4)}
+.seller-overview.seller-overview .so-numbers .kpi b{font-size:var(--fs-1);line-height:1.1;margin-top:var(--sp-1)}
+.seller-overview.seller-overview .so-recent,.seller-overview.seller-overview .so-setup{margin-top:var(--sp-3);
+  padding:var(--sp-3);border-radius:var(--r-3);background:var(--glass-1);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.seller-overview.seller-overview .so-cardhead{gap:var(--sp-2)}
+.seller-overview.seller-overview h3{font-size:var(--fs-2);margin:0 0 var(--sp-2)}
+.seller-overview.seller-overview .so-link{font-size:var(--fs-3)}
+.seller-overview.seller-overview .so-empty{font-size:var(--fs-3)}
+.seller-overview.seller-overview th{font-size:var(--fs-4);padding:var(--sp-2) var(--sp-1)}
+.seller-overview.seller-overview td{font-size:var(--fs-3);padding:var(--sp-2) var(--sp-1)}
+.seller-overview.seller-overview .pill{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.seller-overview.seller-overview .so-setup p{font-size:var(--fs-4);margin:0 0 var(--sp-1)}
+.seller-overview.seller-overview .so-setup-row{font-size:var(--fs-3);gap:var(--sp-2);
+  padding:var(--sp-2) var(--sp-1);min-height:48px}
+
+/* ============ PHONE — same scale, same grid, tighter steps ============ */
+@media(max-width:640px){
+  .sv-home .sv-wrap.sv-wrap{padding:0 var(--sp-2)}
+  .sv-home .sv-hero.sv-hero{padding:var(--sp-4) 0 var(--sp-8)!important}
+  .sv-home .sv-hero .sv-ctas.sv-ctas{margin-top:var(--sp-3)}
+  .sv-home .sv-hero .sv-dash{margin-top:var(--sp-4)}
+  .sv-home .sv-dash .sv-main{padding:var(--sp-2)}
+  .sv-home .sv-dash .sv-kpi{padding:var(--sp-2) var(--sp-1)}
+  .sv-home .sv-dash .sv-kpi b{font-size:var(--fs-2);overflow-wrap:anywhere}
+  .sv-home .sv-dash .sv-side{padding:var(--sp-2) var(--sp-1)}
+  .sv-home .sv-dash .sv-side>span:not(.sv-logo){padding:var(--sp-1)}
+  .sv-home .sv-proof.sv-proof{padding:var(--sp-6) 0}
+  .sv-home .sv-stat.sv-stat{padding:var(--sp-2)}
+  .sv-home #pricing,.sv-home #themes{padding:var(--sp-8) 0}
+  .sv-home #pricing .sv-plan{padding:var(--sp-3)}
+  .sv-home #pricing .sv-plan.hot{transform:none}
+  .sv-home #themes .sv-tcard-body{padding:var(--sp-3)}
+  .seller-overview.seller-overview .so-numbers .kpi{padding:var(--sp-2)}
+  .seller-overview.seller-overview .so-recent,.seller-overview.seller-overview .so-setup{padding:var(--sp-2)}
+  .seller-overview.seller-overview .so-recent table td:first-child,.seller-overview.seller-overview .so-recent table td,.seller-overview.seller-overview .so-recent table th{font-size:var(--fs-3)}
+  .seller-overview.seller-overview .so-recent table th{font-size:var(--fs-4)}
+  .sv-home .sv-hero .sv-ctas .sv-btn.sv-btn{font-size:var(--fs-3);padding:var(--sp-2)}
+}
+@media(prefers-reduced-motion:reduce){
+  .sv-home #pricing .sv-plan.hot{transform:none}
+}

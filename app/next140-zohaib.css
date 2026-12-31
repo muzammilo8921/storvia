@@ -1,0 +1,71 @@
+/* next140 zohaib — public pages + mobile visual QA (LOCAL ONLY).
+   COORDINATOR: import AFTER app/next139-shopper.css in
+   app/layout.tsx (end of the next139 group; not wired in this
+   slice, per scope).
+
+   Fresh human-POV defect cluster (short-label public tap targets
+   under the platform's own 48px standard; heights were already
+   48px, widths shrank to the label). Measured before:
+   - Home header, tablet 768–1080: FAQ 41.5px wide, Apps 47.4px
+     (next119 tightened padding to 8px there).
+   - Home footer columns, ≥844: FAQ 31.4px, Apps 38.6px,
+     Login 43.5px at every width (padding 8px 0, box = text).
+   - Blog/docs header, 768–1024: icon-only logo 40×48px
+     (wordmark hidden in that band only).
+   - Support/legal footer row, ≥768: FAQ 41.9px.
+   - Signup consent line: Terms 43.4×47.5px at 390,
+     38.9×45.3px at 280 (Privacy 45.9px at 280); login/signup
+     card logo 118.8×44px tall.
+   A finger aiming at "FAQ" in the footer had a 31px-wide target
+   while every neighbouring link offered 48px+; the focus ring in
+   the before shots shows the narrow boxes.
+   Fix: min-width/min-height 48px only, label centred where the
+   box grows around it (header pill, icon logo, footer row,
+   consent links); footer column links keep left-aligned text so
+   the columns do not move. No copy, type, spacing or pricing
+   change. Specificity doubled where page-level CSS (home.css)
+   or a shell <style> tag (docs) loads after the layout bundle. */
+
+/* Home header links (tablet FAQ/Apps; desktop already ≥57px).
+   Tablet padding 8px→7px inline pays for the wider FAQ/Apps
+   boxes: at 844 scrolled (Start CTA visible) the link row is
+   383.8px, under its 384.7px before, so the Start pill keeps
+   its inset instead of touching the nav pill's right edge. */
+.sv-home.sv-home .sv-links a {
+  min-width: 48px;
+  justify-content: center;
+}
+@media (min-width: 768px) and (max-width: 1080px) {
+  .sv-home.sv-home .sv-links a {
+    padding-inline: 7px;
+  }
+}
+
+/* Home footer column links (FAQ/Apps/Login; text stays left) */
+.sv-home.sv-home .sv-foot-grid2 nav a {
+  min-width: 48px;
+}
+
+/* Blog/docs header logo (icon-only 768–1024; wordmark widths
+   already exceed 48px, centring is a no-op there) */
+.sv-docs-header.sv-docs-header .logo {
+  min-width: 48px;
+  justify-content: center;
+}
+
+/* Support/legal footer row links (FAQ at ≥768; phone rows
+   already stretch full-width and centre) */
+.auth-glass.inner-shell .inner-foot a {
+  min-width: 48px;
+  justify-content: center;
+}
+
+/* Signup consent links + login/signup card logo */
+.auth-glass.auth-glass .auth-card.auth-card .terms-row a {
+  min-width: 48px;
+  min-height: 48px;
+  text-align: center;
+}
+.auth-glass .auth-card .logo {
+  min-height: 48px;
+}

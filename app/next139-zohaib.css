@@ -1,0 +1,26 @@
+/* next139 zohaib — public pages + mobile visual QA (LOCAL ONLY).
+   COORDINATOR: import AFTER app/next138-zohaib.css in app/layout.tsx
+   (not wired in this slice, per scope).
+
+   Fresh human-POV defect (home #pricing, desktop/tablet):
+   the included-features line ("All themes & apps · COD + your
+   payment provider · Discounts & newsletter · Staff accounts")
+   sat far left of centre — its box ran x=154..874 at 1440
+   (centre 514 vs section centre 720, off by 206px; 1024: off by
+   128px) while the eyebrow, heading, sub, plan cards and terms
+   line above/below it are all centred, so the one line read as
+   a stray left-aligned paragraph floating over the Growth card.
+   Phones were unaffected (box fills the column, off by 0 at 390),
+   which is why mobile sweeps missed it.
+   Cause: home.css centres the line (max-width:720px;
+   margin:18px auto 0), but the later margin shorthands in
+   design-system.css and next115-zohaib.css
+   (margin:var(--sp-3) 0 0) reset the auto inline margins while
+   the 720px cap stayed. The terms line kept its auto margins.
+   Fix: restore auto inline margins only — type scale, spacing,
+   copy and pricing truth untouched. Selector matches the
+   next115 rule's specificity (page-level home.css loads after
+   the layout bundle); later import order wins. */
+.sv-home #pricing .sv-plan-included.sv-plan-included {
+  margin-inline: auto;
+}

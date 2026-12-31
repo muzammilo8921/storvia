@@ -5,6 +5,7 @@ import {prisma} from '@/lib/prisma';
 import {normalizeKind, planPrice} from '@/lib/product-types';
 import {bundleComponents} from '@/lib/product-types-server';
 import {jsonRoute} from '@/lib/api-error';
+import {isStorefrontClosed,STOREFRONT_CLOSED_SELECT} from '@/lib/tenant'; // dec31-next112
 import {liveProductWhere} from '@/lib/products';
 import {sessionIsMember} from '@/lib/member-access';
 import {sharedRateLimited} from '@/lib/auth-guard';import {clientIp} from '@/lib/rate-limit';
@@ -14,8 +15,8 @@ async function GETHandler(req: Request, {params}: {params: Promise<{slug: string
   const {slug} = await params;
   if (await sharedRateLimited(null, 'product-types:' + slug, clientIp(req.headers), 120, 60_000))
     return NextResponse.json({error: 'Too many requests. Try again in a minute.'}, {status: 429, headers: {'Retry-After': '60'}});
-  const store = await prisma.store.findUnique({where: {slug}, select: {id: true, status: true}});
-  if (!store || store.status !== 'active') return NextResponse.json({error: 'Store not found'}, {status: 404});
+  const store = await prisma.store.findUnique({where: {slug}, select: {id: true, ...STOREFRONT_CLOSED_SELECT}});
+  if (!store || isStorefrontClosed(store)) return NextResponse.json({error: 'Store not found'}, {status: 404}); // dec31-next112
   const productId = new URL(req.url).searchParams.get('productId') || '';
   const membershipPlans = await db.membershipPlan.findMany({
     where: {storeId: store.id, active: true}, orderBy: {position: 'asc'},
@@ -41,7 +42,11 @@ async function GETHandler(req: Request, {params}: {params: Promise<{slug: string
       discountPercent: p.discountPercent, trialDays: p.trialDays, minCycles: p.minCycles,
       variantId: p.variantId, price: planPrice(prod.price, p.discountPercent)})),
     assets,
-    components: components.map((c: any) => ({title: c.memberOnly && !prod.memberOnly ? 'Members-only item' : c.title, variantTitle: c.memberOnly && !prod.memberOnly ? '' : c.variantTitle, qty: c.qty})),
+    // dec30-next93: hidden/scheduled/withdrawn component title+variant
+    // masked too (memberOnly masking alone leaked them publicly).
+    components: components.map((c: any) => c.live === false
+      ? {title: 'Unavailable item', variantTitle: '', qty: c.qty}
+      : ({title: c.memberOnly && !prod.memberOnly ? 'Members-only item' : c.title, variantTitle: c.memberOnly && !prod.memberOnly ? '' : c.variantTitle, qty: c.qty})),
     membershipPlans,
   });
 }

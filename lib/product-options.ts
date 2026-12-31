@@ -1,4 +1,4 @@
-import {isLoopbackHost} from './url-guard';
+import {isNonPublicHost} from './url-guard'; // dec29-next64: private/link-local hosts too, not loopback only
 import {isOffValue} from './validation'; // next52: active:" FALSE "/"off" resurrected disabled variants (exact false/'false'/0 only) // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
 // Product options / swatches / media — FEATURE-PARITY §01 B1/B2/B23/B24,
 // C1/C2/C3/C5/C8. Pure/client-safe (no prisma): dashboard editor, API routes
@@ -48,7 +48,7 @@ export const isSafeMediaUrl = (v: string) => {
   try {
     const u = new URL(v);
     const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-    const local = isLoopbackHost(h);
+    const local = isNonPublicHost(h);
     return (u.protocol === 'https:' || u.protocol === 'http:') && !!h && !local && !u.username && !u.password;
   } catch { return false; }
 };

@@ -301,10 +301,17 @@ export function planRecordFromStore(store: {
   // (paused), only an absent one keeps the legacy plan fallback.
   const rawStatus = typeof store.planStatus === 'string'
     ? store.planStatus.trim().toLowerCase() : '';
+  // dec30-next83: present-but-corrupt planStatus (true/[]/0/{}/blank
+  // string) fell through to the plan fallback = active/full. Only an
+  // absent/null/'' status keeps the legacy fallback; plan spelling
+  // canonicalised too (" Growth " read trialing).
+  const statusPresent = store.planStatus !== undefined
+    && store.planStatus !== null && store.planStatus !== '';
+  const plan = typeof store.plan === 'string' ? store.plan.trim().toLowerCase() : '';
   const status: PlanStatus = known.includes(rawStatus as PlanStatus)
     ? (rawStatus as PlanStatus)
-    : rawStatus ? "paused"
-    : store.plan === "growth" || store.plan === "pro" ? "active" : "trialing";
+    : statusPresent ? "paused"
+    : plan === "growth" || plan === "pro" ? "active" : "trialing";
   return {
     status,
     trialStartedAt: date(store.trialStartedAt) ?? date(store.createdAt),

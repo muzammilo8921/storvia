@@ -4,15 +4,19 @@ import Link from 'next/link';import {notFound} from 'next/navigation';
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {ProductCard} from '@/components/product-card';
 import {EmptyState} from '@/components/empty-state';
-import {searchProductsDetailed,searchExtras,suggestQuery,parsePriceFilter,CATALOG_SORTS,isCatalogSort} from '@/lib/search';
+import {searchProductsDetailed,searchExtras,suggestQuery,parsePriceFilter,priceFilterNotice,CATALOG_SORTS,isCatalogSort} from '@/lib/search';
+import {PriceFilterFields} from '@/components/price-filter-fields';
 import {ViewToggle,parseView,catalogViewStyles} from '@/components/catalog-view';import {TrustBadges} from '@/components/trust-badges';
 import {hasApp} from '@/lib/apps';import {buildMetadata} from '@/lib/seo';import {listedProductWhere} from '@/lib/products';import {publicProduct} from '@/lib/public-product';
 import {Breadcrumbs} from '@/components/breadcrumbs';import {romanQuery} from '@/components/roman-search';import {Pagination} from '@/components/pagination';
-import {parseRatingFilter,parsePagination,paginate,filterCatalog,catalogFacets,pickFacet,RATING_FILTERS,PAGE_SIZES,DEFAULT_PAGE_SIZE} from '@/lib/catalog';
+import {parseRatingFilter,parsePagination,paginate,filterCatalog,catalogFacets,pickFacet,RATING_FILTERS,PAGE_SIZES,DEFAULT_PAGE_SIZE,catalogFilterNotice} from '@/lib/catalog';
+import {CatalogFilterNotice} from '@/components/catalog-filter-notice';
+import {SearchQueryField} from '@/components/search-query-field'; // dec31-next148
 export const dynamic='force-dynamic';
 export async function generateMetadata({params,searchParams}:{params:Promise<{storeSlug:string}>;searchParams:Promise<any>}){
  const {storeSlug}=await params;const sp=await searchParams;const store=await getStore(storeSlug);
- const q=(sp.q||'').toString().slice(0,100);
+ const firstParam=(v:any)=>Array.isArray(v)?String(v[0]||''):String(v||''); // dec29-next77: ?q=a&q=b array "a,b" talash/filter ban jata tha, pehla wala hi sach
+ const q=firstParam(sp.q).slice(0,100);
  // Search results are per-visitor: noindex (robots.txt disallows /search too).
  return buildMetadata({title:q?`Talash “${q}” — ${store?.name||'Store'}`:`Talash — ${store?.name||'Store'}`,
   description:q?`${store?.name||'Is store'} mein “${q}” ke results`:'Is store mein product talash karein',
@@ -26,18 +30,27 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
  const {storeSlug}=await params;const sp=await searchParams;
  const store=await getStore(storeSlug);if(!store)notFound();
  const t=store.themeObj;const currency=t.currency||'Rs';
- const q=(sp.q||'').toString().slice(0,100);
- const collections=await prisma.collection.findMany({where:{storeId:store.id},select:{id:true,slug:true,title:true}});
+ const firstParam=(v:any)=>Array.isArray(v)?String(v[0]||''):String(v||''); // dec29-next77: ?q=a&q=b array "a,b" talash/filter ban jata tha, pehla wala hi sach
+ const spN:any=Object.fromEntries(Object.entries(sp||{}).map(([k,v])=>[k,firstParam(v)]));
+ const qRaw=firstParam(spN.q).trim();const q=qRaw.slice(0,100); // dec31-next148
+ const collections=await prisma.collection.findMany({where:{storeId:store.id},
+  select:{id:true,slug:true,title:true,noindex:true,_count:{select:{products:{where:listedProductWhere()}}}}});
  // Ignore unknown collection/sort params instead of silently filtering to
  // zero results while the selects appear to show All/Best-match.
- const rawCollection=(sp.collection||'').toString();
+ const rawCollection=(spN.collection||'').toString();
  const collection=collections.some(c=>c.slug===rawCollection)?rawCollection:'';
- const rawSort=(sp.sort||'relevance').toString();
+ // dec29-next71: khaali/noindex collections dropdown mein theen — chunne
+ // par 0 results aur ilzaam spelling par. Sirf bhari collections
+ // dikhayein; jo pehle se chuni hui hai wo option rehna chahiye warna
+ // select "Sab collections" dikha kar chhupa filter rakhta.
+ const dropdownCollections=collections.filter(c=>(c._count.products>0&&!c.noindex)||c.slug===collection);
+ const rawSort=(spN.sort||'relevance').toString();
  const reviewsOn=hasApp(store as any,'reviews');
  const sort=isCatalogSort(rawSort)&&(reviewsOn||rawSort!=='rating')?rawSort:'relevance';
- const view=parseView(sp.view);
- const sale=sp.sale==='1';const stockOnly=sp.stock==='1';const price=parsePriceFilter(sp);
- const minRating=reviewsOn?parseRatingFilter(sp.rating):undefined;const {page,perPage}=parsePagination(sp);
+ const view=parseView(spN.view);
+ const sale=spN.sale==='1';const stockOnly=spN.stock==='1';const price=parsePriceFilter(spN);
+ const priceNotice=priceFilterNotice(spN,currency); // dec31-next125 ghalat/ulta qeemat chup chaap nahi
+ const minRating=reviewsOn?parseRatingFilter(spN.rating):undefined;const {page,perPage}=parsePagination(spN);
  const wishlist=hasApp(store as any,'wishlist');
  let tag='',vendor='',type='';
  const href=(over:any)=>{const n=new URLSearchParams();
@@ -56,8 +69,12 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
      minPrice:price.min,maxPrice:price.max,sale,stockOnly}),
    searchExtras(store.id,rq)]):[{products:[],correctedQuery:null},{collections:[],pages:[],posts:[]}];
  const facets=catalogFacets(found.products);
- tag=pickFacet(sp.tag,facets.tags);vendor=pickFacet(sp.vendor,facets.vendors);type=pickFacet(sp.type,facets.types);
+ tag=pickFacet(spN.tag,facets.tags);vendor=pickFacet(spN.vendor,facets.vendors);type=pickFacet(spN.type,facets.types);
  const filtered=filterCatalog(found.products,{tag,vendor,type,minRating});
+ // dec31-next126: link ki ghalat/purani chhant chup chaap na gire.
+ const filterNotice=catalogFilterNotice(spN,{collection,sort,
+  sortLabel:CATALOG_SORTS.find(x=>x.value===sort)?.label||sort,
+  rating:minRating,tag,vendor,type,perPage,reviewsOn});
  const paged=paginate(filtered,page,perPage);
  const products=paged.items;const correctedQuery=found.correctedQuery;
  const suggestion=q.trim()&&filtered.length===0?await suggestQuery(store.id,rq):null;
@@ -74,19 +91,18 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
   <form className="card" style={{marginBottom:16}} action={`/s/${storeSlug}/search`} role="search">
    {sale&&<input type="hidden" name="sale" value="1"/>}{stockOnly&&<input type="hidden" name="stock" value="1"/>}{view==='list'&&<input type="hidden" name="view" value="list"/>}
    <div className="row">
-   <input className="input" type="search" name="q" placeholder="Product likhein — jaisay kurta, shoes, watch…" defaultValue={q} autoFocus={!q.trim()} maxLength={100} enterKeyHint="search" autoComplete="off" aria-label="Store mein talash karein" style={{flex:'2 1 200px',minWidth:'min(200px,100%)'}}/>
+   <SearchQueryField placeholder="Product likhein — jaisay kurta, shoes, watch…" defaultValue={q} autoFocus={!q.trim()} ariaLabel="Store mein talash karein" style={{flex:'2 1 200px',minWidth:'min(200px,100%)'}}/>
    <button className="btn" style={{background:t.accent,minHeight:52}}>Talash karein</button>
    </div>
-   <details open={!!(collection||sort!=='relevance'||price.min!==undefined||price.max!==undefined||tag||vendor||type||minRating!==undefined||perPage!==DEFAULT_PAGE_SIZE)}
+   <details open={!!(collection||sort!=='relevance'||price.min!==undefined||price.max!==undefined||priceNotice||filterNotice||tag||vendor||type||minRating!==undefined||perPage!==DEFAULT_PAGE_SIZE)}
     style={{marginTop:12,border:'1px solid rgba(17,24,39,.09)',borderRadius:14,padding:'2px 12px 12px'}}>
     <summary style={{cursor:'pointer',fontWeight:700,minHeight:52,display:'flex',alignItems:'center'}}>Filters / Tarteeb <span className="muted" style={{fontWeight:400}}>&nbsp;(optional — collection, qeemat, sort)</span></summary>
     <div className="row">
    <CustomSelect className="input" name="collection" defaultValue={collection} aria-label="Collection chunein" style={{flex:'1 1 160px',minWidth:'min(160px,100%)'}}>
-    <option value="">Sab collections</option>{collections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</CustomSelect>
+    <option value="">Sab collections</option>{dropdownCollections.map(c=><option key={c.id} value={c.slug}>{c.title}</option>)}</CustomSelect>
    <CustomSelect className="input" name="sort" defaultValue={sort} aria-label="Tarteeb (sort)" style={{flex:'1 1 160px',minWidth:'min(160px,100%)'}}>
     {CATALOG_SORTS.filter(x=>reviewsOn||x.value!=='rating').map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</CustomSelect>
-   <input className="input" type="number" name="min" min={0} inputMode="decimal" aria-label={`Minimum price (${currency})`} placeholder={`Kam se kam (${currency})`} defaultValue={price.min??''} style={{flex:'1 1 110px',minWidth:'min(110px,100%)'}}/>
-   <input className="input" type="number" name="max" min={0} inputMode="decimal" aria-label={`Maximum price (${currency})`} placeholder={`Zyada se zyada (${currency})`} defaultValue={price.max??''} style={{flex:'1 1 110px',minWidth:'min(110px,100%)'}}/>
+   <PriceFilterFields currency={currency} sp={spN}/>
    {facets.tags.length>0&&<CustomSelect className="input" name="tag" aria-label="Tag chunein" defaultValue={tag} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
     <option value="">Sab tags</option>{facets.tags.map(v=><option key={v} value={v}>{v}</option>)}</CustomSelect>}
    {facets.vendors.length>0&&<CustomSelect className="input" name="vendor" aria-label="Brand chunein" defaultValue={vendor} style={{flex:'1 1 140px',minWidth:'min(140px,100%)'}}>
@@ -99,8 +115,10 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
     {PAGE_SIZES.map(n=><option key={n} value={n}>{n} / page</option>)}</CustomSelect>
     </div>
    </details>
-  <p className="muted" style={{margin:'10px 0 0',fontSize:13}}>Roman Urdu ya English — jaisay &ldquo;kurta&rdquo;, &ldquo;gents shoes&rdquo;, &ldquo;bachon ke kapray&rdquo;. Spelling thodi ghalat ho to bhi qareebi results dikha dein ge.</p>
+  <p className="muted" style={{margin:'8px 0 0',fontSize:13}}>Roman Urdu ya English — jaisay &ldquo;kurta&rdquo;, &ldquo;gents shoes&rdquo;, &ldquo;bachon ke kapray&rdquo;. Spelling thodi ghalat ho to bhi qareebi results dikha dein ge.</p>
   </form>
+  {qRaw.length>100&&<p role="status" style={{color:'#92400e',fontWeight:600,overflowWrap:'anywhere'}}>Link wali talash {qRaw.length} harf ki thi — talash ki had 100 harf hai, is liye pehle 100 harf par results dikha rahe hain, baaki alfaaz talash mein nahi gaye. Sirf product ka naam ya 2–3 khaas alfaaz likh kar dobara talash karein. Paisay nahi katay.</p>}
+  <CatalogFilterNotice notice={filterNotice}/>
   {q.trim()&&<nav className="row" style={{gap:8,flexWrap:'wrap',marginBottom:24}} aria-label="Stock aur sale ki chhant">
    <Link aria-current={sale?'true':undefined} style={sale?pillOn:pill} href={href({sale:!sale})}>{sale?'\u2713 ':''}Sale par hai</Link>
    <Link aria-current={stockOnly?'true':undefined} style={stockOnly?pillOn:pill} href={href({stockOnly:!stockOnly})}>{stockOnly?'\u2713 ':''}Stock mein hai</Link>
@@ -118,7 +136,7 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
      title={`Kuch nahi mila:  “${q.trim()}”`}
      description="Spelling check karein, kam alfaaz likhein, ya saari products dekh lein — Roman Urdu bhi chalegi."
      secondaryAction={{label:'Sab products dekhein',href:`/s/${storeSlug}/shop`}}>
-     {suggestion&&<p style={{margin:0}}>Kya aap ka matlab <Link href={href({q:suggestion})}
+     {suggestion&&<p style={{margin:0}}>Kya aap ka matlab <Link href={href({q:suggestion,collection:'',sale:false,stockOnly:false,tag:'',vendor:'',type:'',rating:undefined,min:undefined,max:undefined})} data-suggestionClear="suggestionClear"
        style={{color:t.accent,fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 4px'}}>{suggestion}</Link> tha?</p>}
      {(collection||sale||stockOnly||tag||vendor||type||minRating!==undefined||price.min!==undefined||price.max!==undefined)&&<p style={{margin:'8px 0 0'}}>In chhanton ke saath kuch nahi mila — <Link href={href({collection:'',sale:false,stockOnly:false,tag:'',vendor:'',type:'',rating:undefined,min:undefined,max:undefined})}
        style={{color:t.accent,fontWeight:800,display:'inline-flex',alignItems:'center',minHeight:52,padding:'0 4px'}}>chhant saaf karein</Link>.</p>}
@@ -139,8 +157,8 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    <div className="card" style={{marginTop:24}}><h2 style={{marginTop:0}}>Aur results</h2>
     <div style={{display:'grid',gap:8}}>
      {extras.collections.map(c=><Link key={c.id} href={`/s/${storeSlug}/collections/${encodeURIComponent(c.slug)}`} style={{display:'flex',alignItems:'center',minHeight:52,overflowWrap:'anywhere'}}>Collection dekhein: <b>{c.title}</b></Link>)}
-     {extras.pages.map(p=><Link key={p.id} href={`/s/${storeSlug}/pages/${p.slug}`} style={{display:'flex',alignItems:'center',minHeight:52,overflowWrap:'anywhere'}}>Page dekhein: <b>{p.title}</b></Link>)}
-     {extras.posts.map(p=><Link key={p.id} href={`/s/${storeSlug}/blog/${p.slug}`} style={{display:'flex',alignItems:'center',minHeight:52,overflowWrap:'anywhere'}}>Blog parhein: <b>{p.title}</b></Link>)}
+     {extras.pages.map(p=><Link key={p.id} href={`/s/${storeSlug}/pages/${encodeURIComponent(p.slug)}`} style={{display:'flex',alignItems:'center',minHeight:52,overflowWrap:'anywhere'}}>Page dekhein: <b>{p.title}</b></Link>)}
+     {extras.posts.map(p=><Link key={p.id} href={`/s/${storeSlug}/blog/${encodeURIComponent(p.slug)}`} style={{display:'flex',alignItems:'center',minHeight:52,overflowWrap:'anywhere'}}>Blog parhein: <b>{p.title}</b></Link>)}
     </div></div>}
  </div>;
 }

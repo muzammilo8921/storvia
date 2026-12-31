@@ -5,7 +5,8 @@
 // its app password here without touching Vercel env or redeploying.
 import {prisma} from './prisma';
 import {encryptCredentials,decryptCredentials} from './payment-connections';
-import {sanitizeHeaderValue} from './sanitize';
+import {sanitizeDisplayName} from './sanitize';
+import {singleMailAddress} from './mail-boundary'; // dec30-next95
 import {assertPublicSmtpHost,smtpHostAllowedForSender,storeMailError,withPinnedSmtp} from './store-mail';
 
 const KEY='mail:platform';
@@ -14,7 +15,7 @@ export interface PlatformMailConfig{
  provider:PlatformMailProvider;host:string;port:number;user:string;
  pass:string;fromEmail:string;fromName:string;apiKey:string;
 }
-const EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// dec30-next95: one bare mailbox (list/group spellings refused).
 const PRIVATE=/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1|0\.)|\.(localhost|local|internal|home\.arpa)\.?$/i; // x.localhost sibling, see lib/store-mail
 
 export const SAVED_MAIL_UNREADABLE='Saved mail config could not be read. Re-save it in Owner Settings.';
@@ -40,9 +41,9 @@ export async function getPlatformMailConfig():Promise<PlatformMailConfig|null>{
   // fall back to env either (same resurrection). Refuse loudly;
   // re-saving in Owner Settings re-validates host + password.
   const usable=cfg.provider==='smtp'
-   ?!!(cfg.host&&cfg.user&&cfg.pass
+   ?!!(cfg.host&&singleMailAddress(cfg.user)&&cfg.pass
      &&smtpHostAllowedForSender(cfg.host,cfg.user.split('@')[1]||''))
-   :!!(cfg.apiKey&&EMAIL.test(cfg.fromEmail));
+   :!!(cfg.apiKey&&singleMailAddress(cfg.fromEmail));
   if(!usable)throw new Error(SAVED_MAIL_UNREADABLE);
   return cfg;
 }
@@ -78,13 +79,24 @@ export async function platformMailStatus(){
 /** Save (owner reauth is enforced by the API route). Blank secret fields
  *  keep the previously saved secret, so changing only the email works. */
 export async function savePlatformMailConfig(input:any){
+ // Present-but-wrong-type is rejected, never coerced (dec29-next77,
+ // next76 sibling): apiKey:{} saved '[object Object]' as the Brevo/
+ // Resend key (no verify step on that branch) and status claimed
+ // configured while every send failed; fromEmail/host/user arrays
+ // coerced through their checks. Absent/null = blank, as before.
+ if(!input||typeof input!=='object'||Array.isArray(input)
+   ||['provider','fromName','host','user','pass','fromEmail','apiKey']
+     .some(k=>input[k]!==undefined&&input[k]!==null&&typeof input[k]!=='string')
+   ||(input.port!==undefined&&input.port!==null
+     &&typeof input.port!=='number'&&typeof input.port!=='string'))
+  throw new Error('Mail settings must be text. Reload and try again.');
  // Recovery path: an unreadable saved row must not block re-saving
  // (owner reauth is enforced by the route, and with prev=null a full
  // new secret is required below — blank-keep has nothing to keep).
  const prev=await getPlatformMailConfig().catch(()=>null);
  const provider:PlatformMailProvider=
   input?.provider==='brevo'||input?.provider==='resend'?input.provider:'smtp';
- const fromName=sanitizeHeaderValue(String(input?.fromName||'Storvia'),80)||'Storvia';
+ const fromName=sanitizeDisplayName(String(input?.fromName||'Storvia'),80)||'Storvia';
  let cfg:PlatformMailConfig;
  if(provider==='smtp'){
   const host=String(input?.host||'smtp.gmail.com').trim().toLowerCase()
@@ -94,7 +106,7 @@ export async function savePlatformMailConfig(input:any){
    throw new Error('Enter a valid public SMTP host (e.g. smtp.gmail.com).');
   if(![465,587,2525].includes(port))throw new Error('Port must be 465, 587 or 2525.');
   const user=String(input?.user||'').trim().toLowerCase();
-  if(!EMAIL.test(user))throw new Error('Enter the email address that sends OTP codes.');
+  if(!singleMailAddress(user))throw new Error('Enter the email address that sends OTP codes.');
   const pass=String(input?.pass||'').replace(/\s+/g,'')||
    (prev?.provider==='smtp'&&prev.user===user?prev.pass:'');
   if(!pass)throw new Error('Enter the app password for that email.');
@@ -113,7 +125,7 @@ export async function savePlatformMailConfig(input:any){
   cfg={provider,host,port,user,pass,fromEmail:user,fromName,apiKey:''};
  }else{
   const fromEmail=String(input?.fromEmail||'').trim().toLowerCase();
-  if(!EMAIL.test(fromEmail))throw new Error('Enter the verified sender email.');
+  if(!singleMailAddress(fromEmail))throw new Error('Enter the verified sender email.');
   const apiKey=String(input?.apiKey||'').trim()||
    (prev?.provider===provider?prev.apiKey:'');
   if(!apiKey)throw new Error(`Enter the ${provider==='brevo'?'Brevo':'Resend'} API key.`);

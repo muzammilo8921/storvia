@@ -1,0 +1,57 @@
+/* next146 zohaib — theme-preview modal close lost the visitor's place.
+   Measured before (real home, isolated copy): open Minimal, step to
+   Elegant (1440) / wrap to Studio (390), press Esc — focus was
+   restored to the Minimal opener card, but the browser's scroll
+   restoration for the pushed history entry then threw the page to
+   scrollY 0 (hero) on desktop and a random features section on
+   mobile, with the focused card at y=2797 / y=1536, off-screen.
+   Fix is in components/theme-store.tsx (restore after two frames,
+   to the current theme's card, centred). This CSS makes that
+   restored focus visible: the card-open button fills its
+   overflow:hidden shot, so the existing 3px outline at
+   outline-offset:3px was clipped away entirely. Inset the ring.
+   scroll-margin keeps a Tabbed-to card clear of the sticky header.
+   No copy, pricing, OTP/POS/WhatsApp change. */
+
+.sv-home .sv-tcard-open.sv-tcard-open:focus-visible {
+  outline-offset: -3px;
+}
+.sv-home .sv-tcard-open.sv-tcard-open {
+  scroll-margin-top: 110px;
+}
+
+/* Reel Dec31 19:11 (letsdecode.shivam 7 methods) — what fits this
+   public slice: (7) micro-interactions on the theme-store controls
+   that had none (filter pills, device toggle, modal close) —
+   transform-only press feedback, no layout shift, off under
+   reduced motion. (1) design-system lock, (2) 8-point grid and
+   (3) type scale already rolled over public pages in next113-115;
+   this file stays on those tokens (110px scroll margin aside, no
+   new sizes/colours). (4) 60-30-10 audit: public home already
+   reads ~60 cream/white glass, ~30 lime-green tint, ~10 gold/dark
+   CTA accents — no recolour. (5) Three.js hero and (6) GSAP
+   ScrollTrigger are NOT in this slice (no three/gsap dependency
+   in package.json; lazy/perf/fallback build is next147 first
+   item, see MANIFEST). */
+.sv-home .sv-tstore-filters button,
+.sv-home .sv-tdevice button,
+.sv-home .sv-tmodal-x {
+  transition: transform 0.15s ease;
+}
+.sv-home .sv-tstore-filters button:active,
+.sv-home .sv-tdevice button:active,
+.sv-home .sv-tmodal-x:active {
+  transform: scale(0.96);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sv-home .sv-tstore-filters button,
+  .sv-home .sv-tdevice button,
+  .sv-home .sv-tmodal-x {
+    transition: none;
+  }
+  .sv-home .sv-tstore-filters button:active,
+  .sv-home .sv-tdevice button:active,
+  .sv-home .sv-tmodal-x:active {
+    transform: none;
+  }
+}

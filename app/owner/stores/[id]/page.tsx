@@ -1,7 +1,9 @@
 import Link from 'next/link';import {notFound} from 'next/navigation';
-import {prisma} from '@/lib/prisma';import {OwnerStoreAction} from '@/components/owner-store-actions';import {PlanAssignSelect} from '@/components/plan-assign';import {money,parseJSON} from '@/lib/utils';
+import {prisma} from '@/lib/prisma';import {OwnerStoreAction} from '@/components/owner-store-actions';import {PlanAssignSelect} from '@/components/plan-assign';import {money} from '@/lib/utils';
 import {fmtDate,themeSummary,appList} from '@/lib/owner-stores';import {normalizeTaxSettings} from '@/lib/tax-settings';import {marketsFromSettings,PROVIDER_META} from '@/lib/markets';import {connectionStatuses} from '@/lib/payment-connections';
+import {panelLabel} from '@/components/panel-label';import {themePresetLabel,installedAppLabel,themeColour,storeCategoryLabel} from '@/components/owner-store-labels';import {parseStoreSettings} from '@/lib/store-settings';
 export const dynamic='force-dynamic';
+export const metadata={title:'Store'}; // dec30-next99 own tab title (was layout default)
 export default async function Page({params}:{params:Promise<{id:string}>}){
  const {id}=await params;
  const store=await prisma.store.findUnique({where:{id},include:{
@@ -18,7 +20,10 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
   prisma.order.groupBy({by:['status'],where:{storeId:id},_count:{_all:true}}),
  ]);
  const revenue=agg._sum.total||0;const t=themeSummary(store.theme);const apps=appList(store.apps);
- const settings=parseJSON<any>(store.settings,{});const mkt=marketsFromSettings(settings);const payConns=await connectionStatuses(store.id).catch(()=>[]);const tax=normalizeTaxSettings(settings);const c=store._count;const suspended=(store as any).status==='suspended';
+ // next129: raw reads showed COD on for "false", [object Object]
+ // contact, NaN fees. Normalized (markets/tax read the same blob keys).
+ const settings=parseStoreSettings(store.settings);const mkt=marketsFromSettings(settings);const payConns=await connectionStatuses(store.id).catch(()=>[]);const tax=normalizeTaxSettings(settings);const c=store._count;const suspended=(store as any).status==='suspended';
+ const primary=themeColour(t.primary);const accent=themeColour(t.accent);
  const stat=(label:string,value:string|number,delay=0)=><div className="card osd-stat" style={{padding:16,animationDelay:`${delay}ms`}}><div className="muted" style={{fontSize:13}}>{label}</div><div style={{fontSize:24,fontWeight:800}}>{value}</div></div>;
  const row=(k:string,v:React.ReactNode)=><tr key={k}><td className="muted" style={{width:190}}>{k}</td><td>{v}</td></tr>;
  return <div className="owner-store-detail"><style>{`
@@ -31,10 +36,10 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
 .owner-store-detail a:focus-visible,.owner-store-detail button:focus-visible,.owner-store-detail select:focus-visible{outline:2px solid rgba(101,163,13,.65);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.owner-store-detail *{animation:none!important;transition:none!important}}
 `}</style>
-  <Link href="/owner/stores" className="muted">← Back to stores</Link>
+  <Link href="/owner/stores" className="muted panel-back">← Back to stores</Link>
   <div className="row" style={{justifyContent:'space-between',flexWrap:'wrap',marginTop:8}}>
    <div><h1 style={{margin:0}}>{store.name}</h1>
-    <p className="muted">/s/{store.slug} · {store.category} · created {fmtDate(store.createdAt)} · updated {fmtDate(store.updatedAt)}</p></div>
+    <p className="muted">/s/{store.slug} · {storeCategoryLabel(store.category)} · created {fmtDate(store.createdAt)} · updated {fmtDate(store.updatedAt)}</p></div>
    <div className="row" style={{flexWrap:'wrap'}}>
     <Link className="btn secondary small" href={`/s/${store.slug}`} target="_blank" rel="noopener noreferrer" aria-label={`View storefront ${store.name} in a new tab`}>View storefront</Link>
     <Link className="btn secondary small" href={`/dashboard/${store.slug}`}>Open dashboard</Link>
@@ -52,35 +57,35 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(300px,100%),1fr))',gap:16,marginTop:16}}>
    <div className="card osd-card" style={{animationDelay:'160ms'}}><h3>Owner & plan</h3><table><tbody>
     {row('Owner',<>{store.owner.name} <span className="muted">({store.owner.email})</span></>)}
-    {row('Owner role / status',`${store.owner.role} · ${store.owner.status}${store.owner.emailVerifiedAt?' · email verified':' · email not verified'}`)}
+    {row('Owner role / status',`${panelLabel(store.owner.role)} · ${panelLabel(store.owner.status)}${store.owner.emailVerifiedAt?' · email verified':' · email not verified'}`)}
     {row('Owner since',fmtDate(store.owner.createdAt))}
-    {row('Store status',<span className="pill" style={suspended?{background:'#fee2e2',color:'#b91c1c'}:undefined}>{(store as any).status}</span>)}
+    {row('Store status',<span className="pill" style={suspended?{background:'#fee2e2',color:'#b91c1c'}:undefined}>{panelLabel((store as any).status)}</span>)}
     {row('Plan (manual assign)',<PlanAssignSelect storeId={store.id} storeName={store.name} plan={(store as any).plan||'free'} plans={plans.map(p=>p.name)}/>)}
-    {row('Orders by status',byStatus.length?byStatus.map(s=>`${s.status}: ${s._count._all}`).join(' · '):'No orders yet')}
+    {row('Orders by status',byStatus.length?byStatus.map(s=>`${panelLabel(s.status)}: ${s._count._all}`).join(' · '):'No orders yet')}
    </tbody></table></div>
    <div className="card osd-card" style={{animationDelay:'230ms'}}><h3>Theme, apps & settings</h3><table><tbody>
-    {row('Theme preset',<>{t.preset} {t.primary&&<span className="pill" style={{background:t.primary,color:'#fff'}}>{t.primary}</span>} {t.accent&&<span className="pill" style={{background:t.accent,color:'#fff'}}>{t.accent}</span>}</>)}
-    {row('Currency',t.currency)}
-    {row('Installed apps',apps.length?apps.join(', '):'None')}
+    {row('Theme preset',<>{themePresetLabel(t.preset)} {primary&&<span className="pill osd-colour" style={{background:primary,color:'#fff'}}>{primary}</span>} {accent&&<span className="pill osd-colour" style={{background:accent,color:'#fff'}}>{accent}</span>}</>)}
+    {row('Currency',settings.currency)}
+    {row('Installed apps',apps.length?apps.map(installedAppLabel).filter(Boolean).join(', ')||'None':'None')}
     {row('Contact',[settings.email,settings.phone,settings.address].filter(Boolean).join(' · ')||'Not set')}
-    {row('Shipping',`Fee ${money(Number(settings.shippingFee||0))} · free over ${money(Number(settings.freeShippingOver||0))} · COD ${settings.codEnabled===false?'off':'on'}`)}
+    {row('Shipping',`Fee ${money(settings.shippingFee)} · free over ${money(settings.freeShippingOver)} · COD ${settings.codEnabled?'on':'off'}`)}
     {row('Tax',tax.taxEnabled?`${tax.taxLabel} ${tax.taxPercent}%${tax.taxInclusive?' (included in prices)':''}${tax.taxOnShipping?' · on shipping too':''}${tax.taxRegionRates.length?` · ${tax.taxRegionRates.length} region rate${tax.taxRegionRates.length===1?'':'s'}`:''} · Tax ID / NTN: ${tax.taxId||'not set'}`:`Off · Tax ID / NTN: ${tax.taxId||'not set'}`)}
     {row('Business country / markets',`${mkt.businessCountry} · ${mkt.markets.map(m=>`${m.country} ${m.currency}${m.codEnabled?' COD':''}`).join(', ')}`)}
-    {row('Payment providers',payConns.length?payConns.map(c=>`${PROVIDER_META[c.provider as keyof typeof PROVIDER_META]?.label||c.provider}: ${c.status} (${c.mode})`).join(' · '):'Manual only (COD/bank)')}
+    {row('Payment providers',payConns.length?payConns.map(c=>`${PROVIDER_META[c.provider as keyof typeof PROVIDER_META]?.label||panelLabel(c.provider)}: ${panelLabel(c.status)} (${panelLabel(c.mode)})`).join(' · '):'Manual only (COD/bank)')}
     {row('Pixels / analytics',[settings.metaPixelId&&'Meta',settings.tiktokPixelId&&'TikTok',settings.gaId&&'GA',settings.gtmId&&'GTM'].filter(Boolean).join(', ')||'None connected')}
     {row('Content',`${c.pages} pages · ${c.posts} blog posts · ${c.discounts} discounts · ${c.giftCards} gift cards`)}
-    {row('Staff list',store.staff.length?store.staff.map(s=>`${s.email} (${s.role}, ${s.status})`).join('; '):'No staff invited')}
+    {row('Staff list',store.staff.length?store.staff.map(s=>`${s.email} (${panelLabel(s.role)}, ${panelLabel(s.status)})`).join('; '):'No staff invited')}
    </tbody></table></div>
   </div>
   <div className="card osd-card" style={{overflowX:'visible',marginTop:16,padding:8,animationDelay:'300ms'}}><h3 style={{padding:'8px 12px'}}>Recent orders</h3><table>
    <thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Payment</th><th>Total</th><th>Date</th></tr></thead>
-   <tbody>{store.orders.map(o=><tr key={o.id}><td>{o.number}</td><td>{o.name}<div className="muted">{o.email}</div></td>
-    <td><span className="pill">{o.status}</span></td><td>{o.paymentMethod}</td><td>{money(o.total)}</td><td>{fmtDate(o.createdAt)}</td></tr>)}
+   <tbody>{store.orders.map(o=><tr key={o.id}><td>{o.number}</td><td data-label="Customer">{o.name}<div className="muted">{o.email}</div></td>
+    <td><span className="pill">{panelLabel(o.status)}</span></td><td data-label="Payment">{panelLabel(o.paymentMethod)}</td><td data-label="Total">{money(o.total)}</td><td data-label="Date">{fmtDate(o.createdAt)}</td></tr>)}
     {store.orders.length===0&&<tr><td colSpan={6} className="muted" style={{padding:20}}>No orders placed in this store yet.</td></tr>}
    </tbody></table></div>
   <div className="card osd-card" style={{overflowX:'visible',marginTop:16,padding:8,animationDelay:'370ms'}}><h3 style={{padding:'8px 12px'}}>Latest products</h3><table>
    <thead><tr><th>Product</th><th>Price</th><th>Stock</th><th>Status</th></tr></thead>
-   <tbody>{store.products.map(p=><tr key={p.id}><td>{p.title}</td><td>{money(p.price)}</td><td>{p.stock}</td><td><span className="pill">{p.status}</span></td></tr>)}
+   <tbody>{store.products.map(p=><tr key={p.id}><td>{p.title}</td><td data-label="Price">{money(p.price)}</td><td data-label="Stock">{p.stock}</td><td><span className="pill">{panelLabel(p.status)}</span></td></tr>)}
     {store.products.length===0&&<tr><td colSpan={4} className="muted" style={{padding:20}}>No products yet.</td></tr>}
    </tbody></table></div>
  </div>

@@ -1,3 +1,4 @@
+import {matchPanelSearch} from './text-fold';
 /** "My stores" list (Agent 26): every store the signed-in user owns or is
  * staff on (invited/active), enriched for the /dashboard picker. Never
  * returns raw theme/sections/settings/apps blobs — only display fields. */
@@ -20,9 +21,8 @@ export function summarizeMyStores(stores:MyStore[]):MyStoresSummary{
 export type MyStoreQuery={q?:string;role?:string;status?:string;plan?:string;sort?:string};
 /** Pure filter/sort shared by the page (client) and /api/my-stores. */
 export function filterMyStores(stores:MyStore[],query:MyStoreQuery={}):MyStore[]{
- const q=String(query.q||'').trim().toLowerCase();
  let out=stores.filter(s=>
-  (!q||[s.name,s.slug,s.category,s.plan,s.themePreset].some(v=>v.toLowerCase().includes(q)))&&
+  matchPanelSearch([s.name,s.slug,s.category,s.plan,s.themePreset].join(' '),query.q||'')&&
   (!query.role||query.role==='all'||s.role===query.role)&&
   (!query.status||query.status==='all'||s.status===query.status)&&
   (!query.plan||query.plan==='all'||s.plan===String(query.plan).toLowerCase()));
@@ -31,5 +31,6 @@ export function filterMyStores(stores:MyStore[],query:MyStoreQuery={}):MyStore[]
   name:(a,b)=>a.name.localeCompare(b.name),revenue:(a,b)=>b.revenue-a.revenue,
   orders:(a,b)=>b.orders-a.orders,products:(a,b)=>b.products-a.products,
   pending:(a,b)=>b.pendingOrders-a.pendingOrders};
- return out.sort(by[String(query.sort||'recent')]||by.recent);
+ const sortKey=String(query.sort||'recent');
+ return out.sort(Object.prototype.hasOwnProperty.call(by,sortKey)?by[sortKey]:by.recent);
 }

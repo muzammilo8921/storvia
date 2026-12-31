@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { isOwnerAdmin } from '@/lib/tenant';
 import { EmailTemplatesEditor } from '@/components/email-templates';
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Email templates'}; // dec30-next99 own tab title (was layout default)
 export default async function Page({ params }: { params: Promise<{ storeSlug: string }> }) {
   const { storeSlug } = await params;
   const ctx = await requireStore(storeSlug); if (!ctx || !isOwnerAdmin(ctx.role)) redirect(`/dashboard/${storeSlug}`);

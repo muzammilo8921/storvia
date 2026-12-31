@@ -1,5 +1,6 @@
 import {prisma} from './prisma';
 import {withSchemaLock} from './schema-lock';
+import {stripDisplaySpoofChars} from './sanitize';
 
 /** Owner support tickets: real DB rows (SupportTicket/SupportMessage).
  * Tables are created idempotently so the feature works even before the
@@ -53,7 +54,11 @@ export async function createTicketWithMessage(ticketData:any,messageData:(ticket
   });
 }
 
-export const clean = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+// dec30-next85: string-only — String({})="[object Object]" passed the
+// subject/body length gates and stored as a real ticket; bidi/control
+// chars are stripped so a guest subject cannot spoof owner display.
+export const clean = (v: unknown, max: number) =>
+  typeof v === 'string' ? stripDisplaySpoofChars(v).trim().slice(0, max) : '';
 export const oneOf = <T extends readonly string[]>(v: unknown, list: T, fallback: T[number]): T[number] =>
   (list as readonly string[]).includes(String(v)) ? String(v) as T[number] : fallback;
 
@@ -66,8 +71,6 @@ export async function ticketStats() {
   return {...by, urgent, total: Object.values(by).reduce((a, b) => a + b, 0)};
 }
 
-export function publicTicket(t: any, viewerIsOwner: boolean) {
-  if (!t) return t;
-  const {internalNote, ...rest} = t;
-  return viewerIsOwner ? t : rest;
-}
+// dec31-next120: allowlist DTOs live in lib/support-public (pure);
+// re-exported so existing route imports keep working.
+export {publicTicket, publicMessage} from './support-public';

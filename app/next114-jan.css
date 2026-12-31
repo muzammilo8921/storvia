@@ -1,0 +1,280 @@
+/* next114 jan — design-system tokens rolled onto THEME surfaces.
+   Coordinator: import AFTER app/design-system.css in app/layout.tsx
+   (this file only consumes its tokens: --fs-display/1/2/3/4 = 56·40/
+   28/20/16/13, --sp-*, --glass-1/2/3, --depth-1/2/3, --glow-*).
+   Scope: seller Themes list + layout preview (.sv-th), theme editor
+   UI (.sv-te, module classes via [class*="_name__"] under the root
+   hook), rendered storefront chrome (.sv-storefront header/hero/
+   sections/product grid/footer). Flow untouched: Customize only on
+   the Live theme, Make Live on the others — no display/visibility
+   rule here touches those buttons. Presets stay distinct full-page
+   websites: colour, font, case, weight, geometry, radius and hard
+   shadows (bold/minimal) are NOT flattened; only type size, spacing
+   rhythm, glass layering and ambient light are normalised. Dark
+   presets (luxe/zero) keep their dark surfaces — glass is applied
+   as depth, never as a white wash over them. */
+
+/* ================= THEMES LIST (seller) ================= */
+.sv-th{position:relative;isolation:isolate;gap:var(--sp-3);margin-top:var(--sp-3)}
+.sv-th::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:var(--glow-lime),var(--glow-gold)}
+/* list pane = base glass, preview pane raised above it */
+.sv-th .sv-th-side{padding:var(--sp-2);border-radius:var(--r-3);
+  background:var(--glass-1);border:1px solid var(--glass-line);box-shadow:var(--depth-1);
+  backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2)}
+.sv-th .sv-th-main{padding:var(--sp-4);border-radius:var(--r-3);
+  background:var(--glass-2);border:1px solid var(--glass-line);box-shadow:var(--depth-2);
+  backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2)}
+.sv-th [class*="_sideHead__"]{gap:var(--sp-1);padding:0 0 var(--sp-2)}
+.sv-th [class*="_sideHead__"] h2{font-size:var(--fs-2);line-height:1.15;margin:0}
+.sv-th [class*="_importBtn__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);min-height:48px;
+  background:var(--glass-3);box-shadow:var(--depth-1)}
+.sv-th [class*="_note__"]{font-size:var(--fs-4);line-height:1.6;margin:0 0 var(--sp-2)!important}
+.sv-th [class*="_list__"]{gap:var(--sp-1)}
+.sv-th [class*="_group__"]{font-size:var(--fs-4);padding:var(--sp-2) 0 var(--sp-1)}
+/* theme rows: name dominant (16), description quiet (13) */
+.sv-th .sv-th-item{gap:var(--sp-1);padding:var(--sp-1);border-radius:var(--r-2)}
+.sv-th .sv-th-sel{background:var(--glass-3);box-shadow:var(--depth-1)}
+/* the Live theme floats one layer above every other row */
+.sv-th .sv-th-live{background:var(--glass-2);box-shadow:var(--depth-2)}
+.sv-th [class*="_itemMain__"]{gap:var(--sp-1);padding:var(--sp-1) 0;min-height:48px}
+.sv-th [class*="_itemText__"]{gap:var(--sp-1)}
+.sv-th [class*="_itemText__"] b{font-size:var(--fs-3);line-height:1.3}
+.sv-th [class*="_desc__"]{font-size:var(--fs-4);line-height:1.5}
+.sv-th [class*="_activePill__"]{font-size:var(--fs-4)}
+.sv-th [class*="_draftIcon__"]{font-size:var(--fs-2)}
+.sv-th .sv-th-make,.sv-th .sv-th-customize,
+.sv-th [class*="_previewBtn__"],.sv-th [class*="_deleteBtn__"]{
+  font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);min-height:48px}
+.sv-th [class*="_rowBtns__"]{gap:var(--sp-1)}
+/* selected theme name is the dominant number of this surface */
+.sv-th [class*="_mainHead__"]{gap:var(--sp-2);margin-bottom:var(--sp-2)}
+.sv-th [class*="_mainHead__"] h2{font-size:var(--fs-1);line-height:1.15;margin:0}
+.sv-th [class*="_mainHead__"] p{font-size:var(--fs-3);line-height:1.6;margin:var(--sp-1) 0 0}
+.sv-th [class*="_activateBig__"],.sv-th [class*="_customizeBig__"]{
+  font-size:var(--fs-3);padding:var(--sp-2) var(--sp-3);min-height:48px}
+.sv-th [class*="_statusLine__"]{font-size:var(--fs-3);line-height:1.5;
+  padding:var(--sp-2);border-radius:var(--r-2);box-shadow:var(--depth-1)}
+.sv-th [class*="_err__"]{font-size:var(--fs-3);padding:var(--sp-2);border-radius:var(--r-2);margin:0 0 var(--sp-2)}
+.sv-th [class*="_browseBtn__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);min-height:48px}
+.sv-th [class*="_pwBox__"]{margin-top:var(--sp-2)!important;padding-top:var(--sp-2)!important}
+.sv-th [class*="_pwLabel__"]{font-size:var(--fs-4);margin:0 0 var(--sp-1)}
+
+/* layout preview mock: a scaled store, same hierarchy —
+   hero title 28 > grid title 20 > price 20 > card name 16 > labels 13.
+   Preset geometry/colours/case stay exactly as designed. */
+.sv-th .sv-th-layout{border-radius:var(--r-3);box-shadow:var(--depth-2)}
+.sv-th-layout [class*="_layoutAnn__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.sv-th-layout [class*="_layoutHead__"]{gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-2)}
+.sv-th-layout [class*="_layoutNav__"],.sv-th-layout [class*="_layoutNavRow__"],
+.sv-th-layout [class*="_layoutSearch__"]{font-size:var(--fs-4)}
+.sv-th-layout [class*="_layoutNavRow__"]{padding:0 var(--sp-3) var(--sp-2)}
+.sv-th-layout [class*="_layoutSearch__"]{padding:var(--sp-1) var(--sp-2)}
+.sv-th-layout [class*="_layoutHero__"]{gap:var(--sp-3);padding:var(--sp-4) var(--sp-3)}
+.sv-th-layout [class*="_layoutHeroText__"]{gap:var(--sp-2)}
+.sv-th-layout [class*="_layoutHeroText__"] strong{font-size:var(--fs-1);line-height:1.15}
+.sv-th-layout [class*="_layoutHeroText__"]>span{font-size:var(--fs-3);line-height:1.6}
+.sv-th-layout [class*="_layoutEyebrow__"]{font-size:var(--fs-4)}
+.sv-th-layout [class*="_layoutCta__"]{font-size:var(--fs-3);padding:var(--sp-2) var(--sp-3)}
+.sv-th-layout [class*="_layoutChips__"]{gap:var(--sp-1);padding:var(--sp-2) var(--sp-3) 0}
+.sv-th-layout [class*="_layoutChips__"] span{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.sv-th-layout [class*="_layoutGridTitle__"]{font-size:var(--fs-2);padding:var(--sp-3) var(--sp-3) var(--sp-2)}
+.sv-th-layout [class*="_layoutGrid__"]{gap:var(--sp-2);padding:0 var(--sp-3) var(--sp-3)}
+.sv-th-layout [class*="_layoutCard__"]{gap:var(--sp-1);padding:var(--sp-1)}
+.sv-th-layout [class*="_layoutCard__"] b{font-size:var(--fs-3);line-height:1.3}
+.sv-th-layout [class*="_layoutPrice__"]{font-size:var(--fs-2);line-height:1.2}
+.sv-th-layout [class*="_layoutBadge__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+
+/* ================= THEME EDITOR UI ================= */
+.sv-te{background:var(--glow-lime),var(--glow-gold),
+  linear-gradient(160deg,#fffdf5,#f7fbef 55%,#fdf6ec)}
+.sv-te [class*="_topbar__"]{gap:var(--sp-1);padding:var(--sp-1) var(--sp-2);
+  background:var(--glass-2);box-shadow:var(--depth-1)}
+.sv-te [class*="_themeName__"]{font-size:var(--fs-3);gap:var(--sp-1)}
+.sv-te [class*="_themeName__"] small{font-size:var(--fs-4)}
+.sv-te [class*="_badge__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.sv-te [class*="_templateSelect__"]{font-size:var(--fs-4);padding:0 var(--sp-1)}
+.sv-te [class*="_toggle__"]{gap:var(--sp-1);padding:var(--sp-1)}
+.sv-te [class*="_toggle__"] button{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);min-height:48px;gap:var(--sp-1)}
+.sv-te [class*="_btn__"]{font-size:var(--fs-3);padding:var(--sp-1) var(--sp-2);min-height:48px;gap:var(--sp-1)}
+/* rail = base glass, inspector raised, store frame floating */
+.sv-te [class*="_rail__"]{padding:var(--sp-2) var(--sp-1) var(--sp-3);
+  background:var(--glass-1)}
+.sv-te [class*="_groupLabel__"]{font-size:var(--fs-4);margin:var(--sp-3) 0 var(--sp-1)}
+.sv-te [class*="_groupLabel__"]:first-child{margin-top:0}
+.sv-te [class*="_row__"]{gap:0;padding:var(--sp-1) 0;border-radius:var(--r-2)}
+.sv-te [class*="_rowSel__"]{background:var(--glass-3);box-shadow:var(--depth-1)}
+.sv-te [class*="_rowMain__"]{gap:var(--sp-1);padding:var(--sp-1) 0;min-height:48px}
+.sv-te [class*="_rowTitle__"]{font-size:var(--fs-3);line-height:1.3}
+.sv-te [class*="_rowSub__"]{font-size:var(--fs-4);line-height:1.5}
+.sv-te [class*="_addBtn__"]{font-size:var(--fs-3);gap:var(--sp-1);
+  margin-top:var(--sp-2);padding:var(--sp-2);border-radius:var(--r-2);min-height:48px}
+.sv-te [class*="_railFoot__"]{margin-top:var(--sp-3);gap:var(--sp-1)}
+.sv-te [class*="_railNote__"]{font-size:var(--fs-4);line-height:1.6;
+  padding:var(--sp-2);border-radius:var(--r-2)}
+.sv-te [class*="_libBox__"]{margin-top:var(--sp-2);padding:var(--sp-2);border-radius:var(--r-2)}
+.sv-te [class*="_libRow__"]{gap:var(--sp-1);padding:var(--sp-1);border-radius:var(--r-2)}
+.sv-te [class*="_canvas__"]{padding:var(--sp-3) var(--sp-3) var(--sp-6)}
+.sv-te [class*="_previewBar__"]{font-size:var(--fs-4);gap:var(--sp-1);margin:0 auto var(--sp-2)}
+.sv-te [class*="_previewBar__"] [class*="_url__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.sv-te [class*="_frame__"]{border-radius:var(--r-3);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-3)}
+.sv-te [class*="_inspector__"]{padding:var(--sp-3);
+  background:var(--glass-2);box-shadow:var(--depth-2)}
+.sv-te [class*="_inspHead__"]{gap:var(--sp-1);margin-bottom:var(--sp-1)}
+.sv-te [class*="_inspHead__"] h2{font-size:var(--fs-2);line-height:1.15}
+.sv-te [class*="_inspHead__"] p{font-size:var(--fs-4);line-height:1.6;margin:var(--sp-1) 0 0}
+.sv-te [class*="_field__"]{margin-top:var(--sp-2)}
+.sv-te [class*="_field__"] label{font-size:var(--fs-4);margin-bottom:var(--sp-1)}
+.sv-te [class*="_hint__"]{font-size:var(--fs-4);line-height:1.6;margin-top:var(--sp-1)}
+.sv-te [class*="_input__"]{font-size:var(--fs-3);padding:var(--sp-1) var(--sp-2);
+  min-height:48px;border-radius:var(--r-2)}
+.sv-te [class*="_grid2__"]{gap:var(--sp-1)}
+.sv-te [class*="_seg__"]{gap:var(--sp-1);padding:var(--sp-1);border-radius:var(--r-2)}
+.sv-te [class*="_seg__"] button{font-size:var(--fs-4);padding:var(--sp-1);min-height:48px}
+.sv-te [class*="_colorRow__"]{gap:var(--sp-1)}
+.sv-te [class*="_checkRow__"]{font-size:var(--fs-3);gap:var(--sp-1);padding:var(--sp-1) 0;min-height:48px}
+.sv-te [class*="_rangeRow__"]{gap:var(--sp-1)}
+.sv-te [class*="_rangeRow__"] output{font-size:var(--fs-4)}
+.sv-te [class*="_navEdit__"]{gap:var(--sp-1)}
+.sv-te [class*="_navRow__"]{gap:var(--sp-1)}
+.sv-te [class*="_warnBox__"]{font-size:var(--fs-4);line-height:1.6;
+  padding:var(--sp-2);border-radius:var(--r-2)}
+.sv-te [class*="_aiBox__"]{margin-top:var(--sp-2);padding:var(--sp-2);border-radius:var(--r-2)}
+.sv-te [class*="_aiBox__"] b{font-size:var(--fs-3)}
+.sv-te [class*="_aiBox__"] p{font-size:var(--fs-4);line-height:1.6;margin:var(--sp-1) 0 0}
+.sv-te [class*="_aiBtns__"]{gap:var(--sp-1);margin-top:var(--sp-2)}
+.sv-te [class*="_picker__"]{padding:var(--sp-3);border-radius:var(--r-3);
+  background:var(--glass-3);box-shadow:var(--depth-3)}
+.sv-te [class*="_pickerGrid__"]{gap:var(--sp-1);margin-top:var(--sp-2)}
+.sv-te [class*="_pickerCard__"]{gap:var(--sp-1);padding:var(--sp-2);border-radius:var(--r-2)}
+.sv-te [class*="_pickerCard__"] b{font-size:var(--fs-3)}
+.sv-te [class*="_pickerCard__"] small{font-size:var(--fs-4);line-height:1.6;margin-top:var(--sp-1)}
+.sv-te [class*="_themeRow__"]{gap:var(--sp-1);padding:var(--sp-2);margin-top:var(--sp-1);border-radius:var(--r-2)}
+.sv-te [class*="_themeBtns__"]{gap:var(--sp-1)}
+.sv-te [class*="_renameInput__"]{font-size:var(--fs-3);padding:var(--sp-1);min-height:48px}
+.sv-te [class*="_hintText__"]{font-size:var(--fs-4);line-height:1.6;margin:0 0 var(--sp-1)}
+.sv-te [class*="_toastBar__"]{font-size:var(--fs-4);padding:var(--sp-2) var(--sp-3)}
+.sv-te [class*="_placeholder__"]{padding:var(--sp-4) var(--sp-3);border-radius:var(--r-2);margin-bottom:var(--sp-4)}
+.sv-te [class*="_placeholder__"] b{font-size:var(--fs-2);margin-bottom:var(--sp-1)}
+.sv-te [class*="_placeholder__"] p{font-size:var(--fs-3);line-height:1.6}
+.sv-te [class*="_sampleGrid__"]{gap:var(--sp-2);margin-top:var(--sp-2)}
+.sv-te [class*="_sampleCard__"]{padding:var(--sp-2);border-radius:var(--r-2)}
+.sv-te [class*="_secChip__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+/* editor preview chrome mirrors the live storefront scale below */
+.sv-te [class*="_announcePreview__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.sv-te [class*="_headerPreview__"]{gap:var(--sp-3);padding:var(--sp-2) var(--sp-3)}
+.sv-te [class*="_headerPreview__"] nav{gap:var(--sp-2);font-size:var(--fs-3)}
+.sv-te [class*="_storeMain__"]{padding:var(--sp-3)}
+.sv-te [class*="_footerPreview__"]{padding:var(--sp-4) var(--sp-3);margin-top:var(--sp-1)}
+.sv-te .store-hero .content{padding:var(--sp-6) var(--sp-4)}
+.sv-te .store-hero h1{font-size:var(--fs-display);line-height:1.05}
+.sv-te .store-hero p{font-size:var(--fs-3);line-height:1.6}
+.sv-te .product-body{padding:var(--sp-2)}
+.sv-te .product-body>b{font-size:var(--fs-3)}
+.sv-te .product-body .row>b{font-size:var(--fs-2)}
+.sv-te [class*="_topbar__"] button{font-size:var(--fs-4)}
+.sv-te.sv-te .sv-storefront h2{font-size:var(--fs-1);line-height:1.15}
+
+/* ================= RENDERED STOREFRONT CHROME =================
+   Tripled scope class: segment theme CSS (themes-redo/distinct)
+   loads after root CSS and sets clamp() hero/section sizes at
+   .sv-storefront.theme-x specificity — the scale must win without
+   !important. Seller colours/fonts/case/geometry still win. */
+.sv-storefront .container{padding:0 var(--sp-3)}
+.sv-storefront .announce{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.sv-storefront .header{box-shadow:var(--depth-1)}
+.sv-storefront .header-in{gap:var(--sp-2)}
+.sv-storefront.sv-storefront.sv-storefront .logo{font-size:var(--fs-2);line-height:1.15}
+.sv-storefront.sv-storefront.sv-storefront .nav{gap:var(--sp-3)}
+.sv-storefront.sv-storefront.sv-storefront .header .nav a,
+.sv-storefront.sv-storefront.sv-storefront .header .nav summary,
+.sv-storefront.sv-storefront.sv-storefront .nav a{font-size:var(--fs-3)}
+.sv-storefront .sv-mobile-menu>summary{font-size:var(--fs-3)}
+.sv-storefront main.container{padding-top:var(--sp-4)!important;padding-bottom:var(--sp-3)!important}
+/* ambient light behind the home sections, never over hero text */
+.sv-storefront .sv-store-home{position:relative;isolation:isolate}
+.sv-storefront .sv-store-home::before{content:"";position:absolute;inset:0;z-index:-1;
+  pointer-events:none;background:var(--glow-gold)}
+.sv-storefront .store-hero .content{padding:var(--sp-6) var(--sp-4)}
+.sv-storefront.sv-storefront.sv-storefront .store-hero h1{
+  font-size:var(--fs-display);line-height:1.05;margin:0 0 var(--sp-2)}
+.sv-storefront.sv-storefront.sv-storefront .store-hero p{
+  font-size:var(--fs-3);line-height:1.6;margin:0 0 var(--sp-3)}
+.sv-storefront.sv-storefront.sv-storefront .sv-store-home h2{
+  font-size:var(--fs-1);line-height:1.15;margin:0 0 var(--sp-1)}
+.sv-storefront .sv-store-home>section{margin-top:var(--sp-6)}
+.sv-storefront .sv-store-home .muted{font-size:var(--fs-3);line-height:1.6}
+.sv-storefront.sv-storefront.sv-storefront .sv-store-home .grid,
+.sv-storefront.sv-storefront.sv-storefront .grid4{gap:var(--sp-3)}
+.sv-storefront .grid4,.sv-storefront .grid3{margin-top:var(--sp-3)}
+/* product cards: price dominant (20) over title (16) over muted (13) */
+.sv-storefront .product-body{padding:var(--sp-2)}
+.sv-storefront.sv-storefront.sv-storefront .product-body>b{font-size:var(--fs-3);line-height:1.3}
+.sv-storefront.sv-storefront.sv-storefront .product-body .row>b{
+  font-size:var(--fs-2);line-height:1.2;overflow-wrap:anywhere}
+.sv-storefront .product-body .muted,.sv-storefront .product-body s{font-size:var(--fs-4)}
+.sv-storefront .product-body .pill{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+/* layered glass only where the preset is light and soft — bold keeps
+   its hard shadow, minimal stays flat, luxe/zero stay dark */
+.sv-storefront.theme-elegant .product-card,.sv-storefront.theme-fresh .product-card,
+.sv-storefront.theme-rose .product-card,.sv-storefront.theme-market .product-card,
+.sv-storefront.theme-studio .product-card{
+  background:var(--glass-1);border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.sv-storefront.theme-elegant .product-card:hover,.sv-storefront.theme-fresh .product-card:hover,
+.sv-storefront.theme-rose .product-card:hover,.sv-storefront.theme-market .product-card:hover,
+.sv-storefront.theme-studio .product-card:hover{box-shadow:var(--depth-2)}
+.sv-storefront.theme-luxe .product-card,.sv-storefront.theme-zero .product-card{
+  box-shadow:var(--depth-2)}
+.sv-storefront.sv-storefront.sv-storefront .btn{font-size:var(--fs-3);padding:var(--sp-2) var(--sp-3);gap:var(--sp-1)}
+.sv-te.sv-te .store-hero .btn{font-size:var(--fs-3)}
+.sv-storefront .btn.small{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+/* footer: store name dominant, columns step down */
+.sv-storefront .footer{padding:var(--sp-6) 0 var(--sp-4);margin-top:var(--sp-8)}
+.sv-storefront.sv-storefront.sv-storefront .footer b{font-size:var(--fs-3)}
+.sv-storefront .footer p,.sv-storefront .footer a{font-size:var(--fs-3);line-height:1.6}
+.sv-storefront .footer .container>p:last-child{font-size:var(--fs-4)}
+/* full-theme home blocks (same scale if a preset renders them) */
+.sv-storefront .ft-kicker{font-size:var(--fs-4);margin:0 0 var(--sp-1)}
+.sv-storefront.sv-storefront.sv-storefront .ft-hero h1{font-size:var(--fs-display);line-height:1.05;margin:0 0 var(--sp-2)}
+.sv-storefront .ft-sub{font-size:var(--fs-3);line-height:1.6;margin:0 0 var(--sp-3)}
+.sv-storefront.sv-storefront.sv-storefront .ft-head h2,
+.sv-storefront.sv-storefront.sv-storefront .ft-banner-copy h2,
+.sv-storefront.sv-storefront.sv-storefront .ft-news h2{font-size:var(--fs-1);line-height:1.15}
+.sv-storefront .ft-btn{font-size:var(--fs-3);padding:var(--sp-2) var(--sp-3)}
+.sv-storefront .ft-quote blockquote{font-size:var(--fs-3);line-height:1.6;margin:0 0 var(--sp-2)}
+.sv-storefront .ft-quote figcaption{font-size:var(--fs-4)}
+
+/* ================= PHONE — same scale, tighter steps ================= */
+@media(max-width:820px){
+  .sv-th .sv-th-main{padding:var(--sp-3)}
+  .sv-th .sv-th-side{padding:var(--sp-2)}
+  .sv-th-layout [class*="_layoutHero__"]{padding:var(--sp-3) var(--sp-2);gap:var(--sp-2)}
+  .sv-th-layout [class*="_layoutHead__"]{padding:var(--sp-2)}
+  .sv-th-layout [class*="_layoutGrid__"]{padding:0 var(--sp-2) var(--sp-2)}
+  .sv-th-layout [class*="_layoutGridTitle__"]{padding:var(--sp-3) var(--sp-2) var(--sp-2)}
+  .sv-th-layout [class*="_layoutChips__"]{padding:var(--sp-2) var(--sp-2) 0}
+}
+@media(max-width:760px){
+  /* canvas bottom room keeps the thumb bar off the preview (module
+     clearance, deliberately off-grid functional space) */
+  .sv-te [class*="_canvas__"]{padding:var(--sp-1) var(--sp-1) 160px}
+  .sv-te [class*="_storeMain__"]{padding:var(--sp-2)}
+  .sv-te [class*="_headerPreview__"]{gap:var(--sp-1);padding:var(--sp-2)}
+  .sv-te [class*="_footerPreview__"]{padding:var(--sp-3) var(--sp-2)}
+  .sv-te [class*="_inspector__"]{padding:var(--sp-2) var(--sp-2) calc(var(--sp-3) + env(safe-area-inset-bottom))}
+  .sv-te [class*="_picker__"]{padding:var(--sp-2) var(--sp-2) calc(var(--sp-3) + env(safe-area-inset-bottom))}
+  .sv-te .store-hero .content{padding:var(--sp-4) var(--sp-3)}
+}
+@media(max-width:640px){
+  .sv-storefront .header-in{gap:var(--sp-1)}
+  .sv-storefront.sv-storefront.sv-storefront .header .logo{flex:none}
+  .sv-storefront .container{padding:0 var(--sp-2)}
+  .sv-storefront .store-hero .content{padding:var(--sp-4) var(--sp-3)}
+  .sv-storefront.sv-storefront.sv-storefront .sv-store-home .grid,
+  .sv-storefront.sv-storefront.sv-storefront .grid4{gap:var(--sp-2)}
+  .sv-storefront .footer{padding:var(--sp-4) 0 var(--sp-3);margin-top:var(--sp-6)}
+}
+@media(prefers-reduced-motion:reduce){
+  .sv-storefront .product-card{transition:none}
+}

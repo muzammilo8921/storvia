@@ -1,16 +1,23 @@
 
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {prisma} from '@/lib/prisma';import {makeOrderProof} from '@/lib/order-proof';
-import {isPurchasable} from '@/lib/product-options';import {parseJSON,defaultSettings,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {logActivity} from '@/lib/auth';import {sharedRateLimited} from '@/lib/auth-guard';import {trustedClientIp} from '@/lib/auth-edge';import {assessCheckoutRisk,normalizePhone} from '@/lib/fraud';import {hasApp} from '@/lib/apps';import {randomBytes,createHash} from 'node:crypto';import {paymentLabel} from '@/lib/checkout-payment';import {marketsFromSettings,marketForCountry,methodAvailability,toMarketMinor,minorToMajor,currencyExponent,countryName} from '@/lib/markets';import {connectedProviderIds} from '@/lib/payment-connections';
-import {createPaymentSessionForOrder,releaseOrderReservation,releaseExpiredReservations,reservationExpiresAt,isReservationExpired} from '@/lib/payment-reservation';import {notificationsFromSettings} from '@/lib/notifications-settings';import {pickOption,normalizeZones,normalizePickupLocations} from '@/lib/shipping-zones';import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';import {sendStoreTemplate} from '@/lib/email-templates';import {normalizeCodSettings,codEligibilityError,codFeeFor} from '@/lib/cod-settings';import {computeTax,taxSettingsForMarket} from '@/lib/tax-settings';import {parseCheckoutSettings,validateCheckoutSubmission,tipMinorFor} from '@/lib/checkout-settings';import {normalizeCode,isExpired,resolveDiscounts,discountTitle,discountScope} from '@/lib/discounts';
-import {discountIdentityContext,discountIdentityLockKeys} from '@/lib/discount-identity';import {normalizeGiftCode} from '@/lib/gift-cards';import {assertStoreSellable} from '@/lib/tenant';
-import {emitWebhook,orderWebhookData} from '@/lib/webhooks-out';import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';import {liveProductWhere} from '@/lib/products';import {adjustStock,InvError} from '@/lib/inventory-service';
+import {isPurchasable} from '@/lib/product-options';import {parseJSON,defaultSettings,escapeHtml} from '@/lib/utils';import {sendMail} from '@/lib/mailer';import {logActivity} from '@/lib/auth';import {sharedRateLimited} from '@/lib/auth-guard';import {trustedClientIp} from '@/lib/auth-edge';import {assessCheckoutRisk,normalizePhone,phoneCandidatePatterns} from '@/lib/fraud';import {hasApp} from '@/lib/apps';import {randomBytes,createHash} from 'node:crypto';import {paymentLabel} from '@/lib/checkout-payment';import {marketsFromSettings,marketForCountry,deliveryCountryMismatch,methodAvailability,toMarketMinor,minorToMajor,currencyExponent,countryName} from '@/lib/markets';import {connectedProviderIds} from '@/lib/payment-connections';
+import {createPaymentSessionForOrder,releaseOrderReservation,releaseExpiredReservations,reservationExpiresAt,isReservationExpired} from '@/lib/payment-reservation';import {notificationsFromSettings} from '@/lib/notifications-settings';import {pickOption,normalizeZones,normalizePickupLocations} from '@/lib/shipping-zones';import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';import {sendStoreTemplate} from '@/lib/email-templates';import {normalizeCodSettings,codEligibilityError,codFeeFor} from '@/lib/cod-settings';import {computeTax,taxSettingsForMarket} from '@/lib/tax-settings';import {parseCheckoutSettings,validateCheckoutSubmission,tipMinorFor,perItemCapExceeded} from '@/lib/checkout-settings';import {normalizeCode,isExpired,resolveDiscounts,discountTitle,discountScope} from '@/lib/discounts';
+import {discountIdentityContext,discountIdentityLockKeys} from '@/lib/discount-identity';
+import {canonicalEmailIdentity,emailCandidateWhere,sameEmailIdentity} from '@/lib/email-identity';
+import {findCandidate} from '@/lib/candidate-scan'; // dec29-next68 paged candidate scan
+import {normalizeGiftCode,planGiftSpend} from '@/lib/gift-cards';import {assertStoreSellable} from '@/lib/tenant';
+import {emitWebhook,orderWebhookData,customerWebhookData} from '@/lib/webhooks-out';import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';import {liveProductWhere} from '@/lib/products';import {adjustStock,InvError} from '@/lib/inventory-service';
 import {loyaltyEnabled,loyaltyConfig,quoteRedemption,redeemPoints,earnPointsTx,pointsForAmount} from '@/lib/loyalty';
-import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,intervalLabel} from '@/lib/product-types';
-import {bundleComponents,activeMembership,recordCheckoutPurchases} from '@/lib/product-types-server';
-import {getCustomerSession} from '@/lib/customer-account';import {memberDiscountFor} from '@/lib/member-discount';
-import {jsonRoute} from '@/lib/api-error';import {readTextCapped} from '@/lib/capped-body';
-const S=z.object({name:z.string().min(2).max(100),email:z.string().max(200).optional().default(''),phone:z.string().max(30).optional().default(''),company:z.string().max(120).optional().default(''),termsAccepted:z.boolean().optional(),marketingOptIn:z.boolean().optional(),address:z.string().max(500).optional().default(''),city:z.string().max(100).optional().default(''),province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),country:z.string().max(100).optional().default(''),shippingOptionId:z.string().max(160).optional().default(''),note:z.string().max(500).optional().default(''),cartNote:z.string().max(500).optional().default(''),idempotencyKey:z.string().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/).optional(),tipPercent:z.number().int().min(0).max(100).optional().default(0),tipCustomMinor:z.number().int().min(0).max(100000000).optional().default(0),giftWrap:z.boolean().optional().default(false),giftMessage:z.string().max(300).optional().default(''),
+import {normalizeKind,isVirtualKind,isPreorder,preorderSplit,planPrice,planLinePrice,intervalLabel} from '@/lib/product-types';
+import {bundleComponents,activeMembership,recordCheckoutPurchases,sellingPlanTrialUsed,claimSellingPlanTrial,releaseSellingPlanTrialClaims} from '@/lib/product-types-server';
+import {getCustomerSession} from '@/lib/customer-account';import {memberDiscountFor,eligibleDiscountFromAllocations} from '@/lib/member-discount';
+import {jsonRoute,safeErrorMessage} from '@/lib/api-error'; // dec30-next94
+import {readTextCapped} from '@/lib/capped-body';
+import {badNumericValue,parseStrictNumber} from '@/lib/validation';
+import {neutralizeNoteMarkers,stripDisplaySpoofChars} from '@/lib/sanitize'; // dec30-next85
+// dec31-next142: haden saved-address source jitni (naam 120/phone 40/city 120) — default address prefill checkout par rukta tha
+const S=z.object({name:z.string().min(2).max(120),email:z.string().max(200).optional().default(''),phone:z.string().max(40).optional().default(''),company:z.string().max(120).optional().default(''),termsAccepted:z.boolean().optional(),marketingOptIn:z.boolean().optional(),address:z.string().max(500).optional().default(''),city:z.string().max(120).optional().default(''),province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),country:z.string().max(100).optional().default(''),shippingOptionId:z.string().max(160).optional().default(''),note:z.string().max(500).optional().default(''),cartNote:z.string().max(500).optional().default(''),idempotencyKey:z.string().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/).optional(),tipPercent:z.number().int().min(0).max(100).optional().default(0),tipCustomMinor:z.number().int().min(0).max(100000000).optional().default(0),giftWrap:z.boolean().optional().default(false),giftMessage:z.string().max(300).optional().default(''),
  discountCode:z.string().max(50).optional().default(''),discountCodes:z.array(z.string().max(50)).max(5).optional().default([]),giftCardCode:z.string().max(50).optional().default(''),loyaltyPoints:z.number().int().min(0).max(1000000).optional().default(0),giftCardCodes:z.array(z.string().max(50)).max(10).optional().default([]),paymentMethod:z.enum(['cod','bank_transfer','safepay','payfast','jazzcash','easypaisa','raast','stripe']).optional(),marketCountry:z.string().max(2).optional().default(''),
  items:z.array(z.object({productId:z.string().min(1).max(100),variantId:z.string().min(1).max(100).optional(),sellingPlanId:z.string().max(100).optional(),quantity:z.number().int().min(1).max(99)})).min(1).max(50)});
 async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
@@ -33,8 +40,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({error:'Email theek likhein, ya COD par email khaali chhor dein.'},{status:400});
  if(!d.email&&d.paymentMethod!=='cod')
   return NextResponse.json({error:'Is payment method ke liye email chahiye. Cash on Delivery par email ke baghair order ho sakta hai — sirf mobile number dein.'},{status:400});
- const identity=d.email||('phone:'+normalizePhone(d.phone)); // 03xx/+923xx/00923xx = one bucket
+ const identity=(d.email?canonicalEmailIdentity(d.email):'')||('phone:'+normalizePhone(d.phone)); // dec29-next56: alias spellings = one rate bucket; 03xx/+923xx/00923xx = one bucket
  const settings={...defaultSettings,...parseJSON<any>(store.settings,{})};
+ // dec29-next58: non-string bankDetails/currency manufactured
+ // "[object Object]" bank instructions + a bankReady=true gate.
+ if(typeof settings.bankDetails!=='string')settings.bankDetails='';
+ if(typeof settings.currency!=='string'||!settings.currency.trim())settings.currency='Rs';
  // Loyalty points and membership benefits are spendable value keyed by email:
  // a bare checkout email proves nothing (anyone who knows a member's email
  // could spend their points / take their discount). Both require the
@@ -51,18 +62,29 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   ||await sharedRateLimited(req,'checkout-email:'+slug,identity,30,3600_000))
   return NextResponse.json({error:'Too many orders. Try later.'},{status:429});
  // Seller-blocked customer (fraud blocklist): no new orders under that email.
- const blocked=d.email?await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:d.email}},select:{status:true} as any}):null;
- if((blocked as any)?.status==='blocked')return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
+ // Legacy dotted blocked row (a@gmail.com.) is the same mailbox: the
+ // plain unique lookup missed it and the blocked customer ordered.
+ // dec29-next56: alias spelling (a.b+tag@gmail.com) is the same mailbox
+ // as the blocked ab@gmail.com row, whichever spelling was stored first:
+ // candidate fetch + exact canonical compare (lib/email-identity.ts).
+ // dec29-next68: paged — take:200 truncation let a blocked customer
+ // order once candidate rows flooded past the cap. Truncated = blocked.
+ const blockedScan=d.email?await findCandidate((skip,take)=>prisma.customer.findMany({where:{storeId:store.id,status:'blocked',OR:emailCandidateWhere(d.email)},select:{email:true} as any,orderBy:{id:'asc'},skip,take}),(r:any)=>sameEmailIdentity(r.email,d.email)):{row:null,truncated:false};
+ if(blockedScan.row||blockedScan.truncated)return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
  // Blocklist is by person, not inbox: email-optional COD (or a fresh
  // email) with the blocked customer's mobile must not walk around it.
- // Suffix query + exact normalized compare (03xx == +923xx), no fuzzy hit.
+ // Grouping-pattern candidate query + exact normalized compare
+ // (03xx == +923xx), no fuzzy hit. dec29-next55: the old last-9 contains
+ // never fetched a blocked row stored dashed ("0300-1234567"), so the
+ // blocked customer ordered plain under a fresh email.
  const blockedPhone=normalizePhone(d.phone);
  if(blockedPhone.length>=10){
   // No .catch(()=>[]): a failed blocklist lookup read as "nobody
   // blocked" and a blocked customer ordered under a fresh email.
-  const rows=await prisma.customer.findMany({where:{storeId:store.id,status:'blocked',
-   phone:{contains:blockedPhone.slice(-9)}},select:{phone:true},take:50} as any);
-  if((rows as any[]).some((r:any)=>normalizePhone(r.phone)===blockedPhone))
+  const phoneScan=await findCandidate((skip,take)=>prisma.customer.findMany({where:{storeId:store.id,status:'blocked',
+   OR:phoneCandidatePatterns(blockedPhone).map(p=>({phone:{contains:p}}))},select:{phone:true},orderBy:{id:'asc'},skip,take} as any),
+   (r:any)=>normalizePhone(r.phone)===blockedPhone);
+  if(phoneScan.row||phoneScan.truncated)
    return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
  }
  const sellable=assertStoreSellable(store as any,settings);
@@ -209,8 +231,8 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    // marker binds the flag both ways.
    const priorNote=String(prior.note||'');
    const coLegacy=parseCheckoutSettings(store.settings);
-   const noteOk=(!coLegacy.showOrderNote||!d.note.trim()||priorNote.includes(d.note.trim()))
-    &&(!coLegacy.showCartNote||!d.cartNote.trim()||priorNote.includes(`Cart note: ${d.cartNote.trim()}`))
+   const noteOk=(!coLegacy.showOrderNote||!d.note.trim()||priorNote.includes(neutralizeNoteMarkers(d.note.trim())))
+    &&(!coLegacy.showCartNote||!d.cartNote.trim()||priorNote.includes(`Cart note: ${neutralizeNoteMarkers(d.cartNote.trim())}`))
     &&(!priorNote.includes('Marketing opt-in: yes')||d.marketingOptIn===true)
     &&(!priorNote.includes('Marketing opt-in: no')||d.marketingOptIn!==true);
    if(normStr(prior.name)!==normStr(d.name)||normStr(prior.address)!==wantAddress
@@ -221,7 +243,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     ||JSON.stringify(gift)!==JSON.stringify(appliedGift.sort())
     ||Number(prior.loyaltyPointsRedeemed||0)!==d.loyaltyPoints
     ||(!!prior.giftWrap)!==!!d.giftWrap
-    ||normStr(prior.giftMessage)!==normStr(d.giftWrap?d.giftMessage:'')
+    ||normStr(prior.giftMessage)!==normStr(d.giftWrap?stripDisplaySpoofChars(d.giftMessage):'')
     ||Math.abs(priorTipMinor-wantTipMinor)>(d.tipPercent>0?1:0)) // ±1 minor: stored major amounts are rounded
     return replayConflict();
   }
@@ -353,8 +375,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(cfg.configured&&d.marketCountry&&!cfg.markets.some(m=>m.country===d.marketCountry.toUpperCase()&&m.active!==false))
    return NextResponse.json({error:`We don't deliver to ${countryName(d.marketCountry.toUpperCase())} yet.`},{status:400});
  const market=marketForCountry(cfg,d.marketCountry||undefined);
+ // dec30-next102: delivery country must be the priced market's country
+ // (configured markets) — AE pricing with a Pakistan delivery address
+ // split tax/shipping/COD/discount-country from where goods go.
+ if(deliveryCountryMismatch(cfg,market,d.country))
+   return NextResponse.json({error:`Delivery country does not match the selected market (${countryName(market.country)}). Choose your delivery country first.`},{status:400});
  const connected=await connectedProviderIds(store.id).catch(()=>[] as any[]);
- const availability=methodAvailability({businessCountry:cfg.businessCountry,market,connected,bankReady:!!String(settings.bankDetails||'').trim()});
+ const availability=methodAvailability({businessCountry:cfg.businessCountry,market,connected,bankReady:typeof settings.bankDetails==='string'&&!!settings.bankDetails.trim()});
  let paymentMethod:any=d.paymentMethod;
  if(paymentMethod){const a=availability.find(x=>x.provider===paymentMethod);
    if(!a?.available)return NextResponse.json({error:a?.reason||'Payment method not available.'},{status:400});}
@@ -364,7 +391,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // validateCheckoutSubmission applies to an explicit COD choice.
  if(paymentMethod==='cod'){const ce=validateCheckoutSubmission(co,{...d,paymentMethod});
   if(ce)return NextResponse.json({error:ce},{status:400})}
- settings.shippingFee=Math.max(0,Number(settings.shippingFee)||0);settings.freeShippingOver=Math.max(0,Number(settings.freeShippingOver)||0);settings.taxPercent=Math.min(100,Math.max(0,Number(settings.taxPercent)||0));
+ // dec29-next58: do NOT pre-coerce shippingFee/freeShippingOver/
+ // taxPercent with Number() here — [] became free shipping, [1] free
+ // over Rs 1 and [16] a 16% tax before quoteOptions/computeTax strict
+ // guards ever saw the corrupt values. Raw values fail closed there;
+ // legit numbers/numeric strings parse strict downstream unchanged.
  // Merge duplicate product/variant lines so per-line stock checks cannot be bypassed by splitting quantity
  const merged=new Map<string,any>();for(const i of d.items){const k=i.productId+':'+(i.variantId||'')+':'+(i.sellingPlanId||'');const m=merged.get(k);if(m)m.quantity+=i.quantity;else merged.set(k,{...i})}
  if([...merged.values()].some((i:any)=>i.quantity>99))return NextResponse.json({error:'Quantity limit is 99 per item.'},{status:400});
@@ -393,23 +424,45 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    if(kind==='bundle'){
      bundleComps=await bundleComponents(store.id,prod.id);
      if(!bundleComps.length)return NextResponse.json({error:`${prod.title} bundle has no contents yet.`},{status:400});
-     for(const c of bundleComps)if(c.trackStock&&!String(c.backorder).startsWith('allow')&&c.stock<c.qty*item.quantity)
+     // A members-only component inside a public bundle is still
+     // members-only: bundling must not launder the gate.
+     if(bundleComps.some((c:any)=>c.memberOnly)&&!(emailVerified&&await activeMembership(store.id,d.email)))
+       return NextResponse.json({error:`${prod.title} is for members only. Sign in with your member account first.`},{status:403});
+     // dec30-next93: a hidden/scheduled component is not buyable direct,
+     // so bundling must not launder it into a sale either (unlisted
+     // bundle-only components stay sellable: live flag, lib/product-types-server).
+     if(bundleComps.some((c:any)=>c.live===false))
+       return NextResponse.json({error:`${prod.title} is unavailable.`},{status:400});
+     for(const c of bundleComps)if(c.trackStock&&!(c.backorder==='allow'||c.backorder==='allow_notify')&&c.stock<c.qty*item.quantity)
        return NextResponse.json({error:`Not enough stock for ${prod.title}.`},{status:400});
    }else if(!virtual&&!preorder){
      // Untracked / backorder variants sell past 0; inactive never sells (B13/B14/B19).
-     if(variant?!isPurchasable(variant as any,item.quantity):stock<item.quantity)return NextResponse.json({error:`Not enough stock for ${prod.title}.`},{status:400});
+     if(variant?!isPurchasable(variant as any,item.quantity):!isPurchasable({stock,trackStock:(prod as any).trackStock,backorder:(prod as any).backorder} as any,item.quantity))return NextResponse.json({error:`Not enough stock for ${prod.title}.`},{status:400}); // dec29-next48: no-variant backorder/untracked bhi sell past 0
    }
    // Selling plan (subscribe & save): server-priced, trial cycle = 0 now.
-   let plan:any=null;let price=preorder?preorder.deposit:basePrice;
+   let plan:any=null;let price=preorder?preorder.deposit:basePrice;let trialApplied=false;
    if(item.sellingPlanId){
      plan=await (prisma as any).sellingPlan.findFirst({where:{id:item.sellingPlanId,storeId:store.id,productId:prod.id,active:true}}).catch(()=>null);
      if(!plan||(plan.variantId&&plan.variantId!==(variant?.id||'')))
        return NextResponse.json({error:`That subscription plan is not available for ${prod.title}.`},{status:400});
-     price=plan.trialDays>0?0:planPrice(basePrice,plan.discountPercent);
+     // dec29-next66: free trial is one-time per mailbox+product — a
+     // repeat trial reprices to the paid plan price (subscription
+     // stays available). Lookup failure fails closed (no blind 0).
+     const trialUsed=plan.trialDays>0
+       ?await sellingPlanTrialUsed(store.id,prod.id,d.email).catch(()=>true):false;
+     trialApplied=plan.trialDays>0&&!trialUsed;
+     price=planLinePrice(basePrice,plan,trialUsed);
    }
    subtotal+=price*item.quantity;
-   lines.push({productId:prod.id,variantId:variant?.id,collectionId:prod.collectionId,compareAt:(variant as any)?.compareAt??prod.compareAt,trackStock:!virtual&&!preorder&&kind!=='bundle'&&(variant as any)?.trackStock!==false,backorder:(variant as any)?.backorder||'deny',title:prod.title,variant:prod.variants.length>1?(variant?.title||''):'',price,quantity:item.quantity,weightKg:virtual?0:((variant as any)?.weightKg>0?(variant as any).weightKg:((prod as any).weightKg||0)),requiresShipping:!virtual&&(variant as any)?.requiresShipping!==false&&(prod as any).requiresShipping!==false,kind,noStock:virtual||!!preorder||kind==='bundle',bundleComps,sellingPlanId:plan?.id||'',plan,planUnitPrice:plan?planPrice(basePrice,plan.discountPercent):undefined,preorder});
+   lines.push({productId:prod.id,variantId:variant?.id,collectionId:prod.collectionId,compareAt:(variant as any)?.compareAt??prod.compareAt,trackStock:!virtual&&!preorder&&kind!=='bundle'&&(variant?(variant as any).trackStock!==false:(prod as any).trackStock!==false),backorder:(variant as any)?.backorder||(prod as any).backorder||'deny',title:prod.title,variant:prod.variants.length>1?(variant?.title||''):'',price,quantity:item.quantity,weightKg:virtual?0:((variant as any)?.weightKg>0?(variant as any).weightKg:((prod as any).weightKg||0)),requiresShipping:!virtual&&(variant as any)?.requiresShipping!==false&&(prod as any).requiresShipping!==false,kind,noStock:virtual||!!preorder||kind==='bundle',bundleComps,sellingPlanId:plan?.id||'',plan,trialApplied,planUnitPrice:plan?planPrice(basePrice,plan.discountPercent):undefined,preorder});
  }
+ // dec29-next65: per-item cap on RESOLVED lines — validateCheckoutSubmission
+ // aggregates the raw lines, but an omitted variantId (resolves to the
+ // default variant above) split against an explicit one, and plan vs
+ // one-time lines, were different merge keys, so 99+99 of one variant
+ // passed the hard cap and the seller cap alike.
+ if(perItemCapExceeded(lines,Math.min(99,co.maxQuantityPerItem)))
+  return NextResponse.json({error:`Maximum ${Math.min(99,co.maxQuantityPerItem)} of any one item per order.`},{status:400});
  // Discounts (parity): entered code + automatic discounts through the shared
  // resolveDiscounts engine — startsAt/minQty/maxDiscount/firstOrderOnly/
  // excludeSale/combine all enforced here, same math as the preview endpoint.
@@ -450,9 +503,13 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Member pricing: active membership % off non-membership lines, on top of
  // codes/automatics, capped so discount never exceeds the subtotal.
  const member=emailVerified?await activeMembership(store.id,emailLc).catch(()=>null):null;
- const memberDiscount=member?memberDiscountFor(lines,discount,member.plan.discountPercent||0):0;
+ let memberDiscount=member?memberDiscountFor(lines,discount,member.plan.discountPercent||0,eligibleDiscountFromAllocations(lines,resolved.applied)):0; // dec30-next87: % on eligible remaining
  discount+=memberDiscount;
- if(Number(settings.minOrderAmount)>0&&subtotal<Number(settings.minOrderAmount))return NextResponse.json({error:`Minimum order is ${settings.minOrderAmount}.`},{status:400});
+ // Corrupt minOrderAmount (incl. []/[0], next51) = minimum lifted.
+ if(badNumericValue(settings.minOrderAmount))
+   return NextResponse.json({error:'This store is temporarily unavailable.'},{status:403});
+ const minOrderAmt=parseStrictNumber(settings.minOrderAmount)??0;
+ if(minOrderAmt>0&&subtotal<minOrderAmt)return NextResponse.json({error:`Minimum order is ${minOrderAmt}.`},{status:400});
  const exp=currencyExponent(market.currency);
  const subtotalMinor=lines.reduce((a,l)=>a+toMarketMinor(l.price,market)*l.quantity,0);
  let discountMinor=Math.min(subtotalMinor,toMarketMinor(discount,market));
@@ -477,6 +534,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const feeBase=shipOpt.kind==='pickup'?0:shipOpt.fee;
  if(feeBase>0&&discCandidates.some((x:any)=>x.kind==='shipping')){
    resolved=resolveDiscounts(discCandidates,lines,discCtx,{shippingFee:feeBase});
+   memberDiscount=member?memberDiscountFor(lines,resolved.merchandiseDiscount,member.plan.discountPercent||0,eligibleDiscountFromAllocations(lines,resolved.applied)):0;
    discount=resolved.merchandiseDiscount+memberDiscount;discountMinor=Math.min(subtotalMinor,toMarketMinor(discount,market));
  }
  const shippingDiscountMinor=Math.min(shippingGrossMinor,toMarketMinor(resolved.shippingDiscount,market));
@@ -494,7 +552,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const codFee=minorToMajor(codFeeMinor,market.currency);
  const tipMinor=tipMinorFor(co,d,subtotalMinor-discountMinor);
  const tip=minorToMajor(tipMinor,market.currency);
- const giftWrapMinor=d.giftWrap&&co.giftWrapEnabled?toMarketMinor(co.giftWrapFee,market):0;
+ const giftWrapMinor=d.giftWrap&&co.giftWrapEnabled&&shipLines.length>0?toMarketMinor(co.giftWrapFee,market):0; // dec29-next53: digital/membership-only par wrap fee nahi (tohfa bandhna hi nahi)
  const giftWrapFee=minorToMajor(giftWrapMinor,market.currency);
  let totalMinor=Math.max(0,subtotalMinor-discountMinor+shippingMinor+taxAddedMinor+codFeeMinor+tipMinor+giftWrapMinor);
  // Loyalty redemption (depth): points are a tender like gift cards, capped
@@ -517,9 +575,16 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  for(const gc of giftCodes){
    const card=await prisma.giftCard.findFirst({where:{storeId:store.id,code:gc,active:true}});
    if(!card||card.balance<=0||isExpired(card))return NextResponse.json({error:'Gift card is not valid.'},{status:400});
-   const giftMinor=Math.min(toMarketMinor(card.balance,market),totalMinor);
+   // dec29-next74: balance is in card.currency (store credit = order
+   // currency); treating it as base and multiplying by the market rate
+   // manufactured value cross-market. Currency-aware plan, uniform
+   // refusal for a card denominated in neither base nor this market.
+   const spend=planGiftSpend(card,{baseCurrency:settings.currency,marketCurrency:market.currency,
+     exchangeRate:market.exchangeRate,exponent:exp,totalMinor});
+   if(!spend.ok)return NextResponse.json({error:'Gift card is not valid.'},{status:400});
+   const giftMinor=spend.giftMinor;
    const used=minorToMajor(giftMinor,market.currency);
-   const base=Math.min(card.balance,giftMinor/((market.exchangeRate||1)*10**exp));
+   const base=spend.debit;
    giftApplied.push({card,code:gc,used,base,remainingBalance:Math.round((card.balance-base)*100)/100});
    giftUsed=Math.round((giftUsed+used)*100)/100;totalMinor-=giftMinor;giftMinorTotal+=giftMinor;
  }
@@ -554,6 +619,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   }
  const risk=await assessCheckoutRisk(store.id,{email:d.email,phone:d.phone,total,paymentMethod,createdAt:new Date()}).catch(()=>null);
  let customer:any=null; // resolved inside the order tx below
+ let newCustomer:any=null; // dec31-next141: first-seen profile, for customer.created after commit
  const number='SV-'+Date.now().toString(36).toUpperCase()+randomBytes(3).toString('hex').toUpperCase();
  let redirectUrl='';let paymentForm:any=null;let paymentRetryUrl='';let paymentExpiresAt='';
  const onlineMethod=totalMinor>0&&['stripe','safepay','payfast'].includes(paymentMethod);
@@ -587,7 +653,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     if(String(process.env.DATABASE_URL||'').startsWith('postgres'))
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'customer:'+store.id+':'+emailLc}))`;
     customer=await tx.customer.findUnique({where:{storeId_email:{storeId:store.id,email:emailLc}}});
-    if(!customer)customer=await tx.customer.create({data:{storeId:store.id,name:d.name,email:emailLc,phone:d.phone,address:d.address,city:d.city}});
+    if(!customer){customer=await tx.customer.create({data:{storeId:store.id,name:d.name,email:emailLc,phone:d.phone,address:d.address,city:d.city}});newCustomer=customer}
     else if(emailVerified)customer=await tx.customer.update({where:{id:customer.id},data:{name:d.name,...(d.phone.trim()?{phone:d.phone}:{}),...(d.address.trim()?{address:d.address}:{}),...(d.city.trim()?{city:d.city}:{})}});
    }
    // Conditional decrements: concurrent checkouts cannot oversell stock, reuse a capped discount, or overdraw a gift card
@@ -595,7 +661,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
      if(l.variantId){const fv=await tx.variant.findFirst({where:{id:l.variantId,productId:l.productId},select:{active:true}});
        if(!fv||fv.active===false)throw new Error('STOCK:'+l.title);}
      if(l.bundleComps){for(const c of l.bundleComps){
-       if(!c.trackStock||String(c.backorder).startsWith('allow'))continue;
+       if(!c.trackStock||(c.backorder==='allow'||c.backorder==='allow_notify'))continue;
        const need=c.qty*l.quantity;
        if(c.variantId){const r=await tx.variant.updateMany({where:{id:c.variantId,stock:{gte:need}},data:{stock:{decrement:need}}});
          if(r.count===0)throw new Error('STOCK:'+l.title);
@@ -605,7 +671,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
          if(r.count===0)throw new Error('STOCK:'+l.title);}
      }continue}
      if(l.noStock)continue;
-     if(l.variantId){if(l.trackStock!==false){const allowBack=String(l.backorder||'').startsWith('allow');
+     if(l.variantId){if(l.trackStock!==false){const allowBack=(l.backorder==='allow'||l.backorder==='allow_notify');
          if(allowBack){const r=await tx.variant.updateMany({where:{id:l.variantId},data:{stock:{decrement:l.quantity}}});if(r.count===0)throw new Error('STOCK:'+l.title);}
          else{ // oversell guard + location levels + history, one transaction
           const prod=await tx.product.findFirst({where:{id:l.productId,storeId:store.id},include:{variants:true}});
@@ -614,7 +680,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
           try{await adjustStock(tx,{store,product:prod,variant,delta:-l.quantity,reason:'order',refType:'order',actor:'checkout'});}
           catch(e:any){if(e instanceof InvError)throw new Error('STOCK:'+l.title);throw e;}}}
        const vars=await tx.variant.findMany({where:{productId:l.productId},select:{stock:true,trackStock:true,active:true}});await tx.product.update({where:{id:l.productId},data:{stock:vars.filter((v:any)=>v.active!==false&&v.trackStock!==false).reduce((s:number,v:any)=>s+Math.max(0,v.stock),0)}});}
-     else{const r=await tx.product.updateMany({where:{id:l.productId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});if(r.count===0)throw new Error('STOCK:'+l.title)}
+     else if(l.trackStock!==false){ // dec29-next48: no-variant backorder sell past 0 (variant mirror), untracked no decrement
+       const allowBack=(l.backorder==='allow'||l.backorder==='allow_notify');
+       const r=await tx.product.updateMany({where:allowBack?{id:l.productId}:{id:l.productId,stock:{gte:l.quantity}},data:{stock:{decrement:l.quantity}}});if(r.count===0)throw new Error('STOCK:'+l.title)}
    }
    // Consume each applied discount by id (automatic ones have no code);
    // re-check window/active inside the tx, usage cap via increment-then-check.
@@ -643,16 +711,28 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
          throw new Error('DISCOUNT');
      }
    }
-   for(const g of giftApplied){if(g.base>0){const r=await tx.giftCard.updateMany({where:{id:g.card.id,storeId:store.id,active:true,balance:{gte:g.base}},data:{balance:{decrement:g.base}}});if(r.count===0)throw new Error('GIFT')}}
+   for(const g of giftApplied){if(g.base>0){const r=await tx.giftCard.updateMany({where:{id:g.card.id,storeId:store.id,active:true,balance:{gte:g.base},
+     // dec29-next74: expiry re-pinned in-tx (discount leg already did):
+     // a seller shortening expiry / the clock crossing it between the
+     // read above and this decrement must not still spend. Date-only
+     // expiry is valid through that day, hence the 1-day grace.
+     OR:[{expiresAt:null},{expiresAt:{gte:new Date(Date.now()-86400_000)}}]},
+     data:{balance:{decrement:g.base}}});if(r.count===0)throw new Error('GIFT')}}
    if(loyaltyPts>0)await redeemPoints(tx,customer.id,loyaltyPts,{storeId:store.id});
-   const created=await tx.order.create({data:{storeId:store.id,customerId:customer?.id||null,number,email:d.email,name:d.name,phone:d.phone,address:d.company?`${d.company}, ${d.address}`:d.address,city:d.city,province:d.province,postalCode:d.postalCode,shippingMethod:shipOpt.kind,shippingZone:shipOpt.zoneName||'',shippingRate:shipOpt.rateName||'',deliveryEstimate:shipOpt.estimate||'',pickupLocation:shipOpt.pickupLocation?(shipOpt.info?`${shipOpt.pickupLocation} — ${shipOpt.info}`:shipOpt.pickupLocation):'',taxRate:taxQuote.rate,taxLabel:taxQuote.label,taxInclusive:taxQuote.inclusive,subtotal:subtotalMarket,discount:discountMarket+giftUsed,promoDiscount:discountMarket,shippingDiscount:shippingDiscountMarket,giftCardAmount:giftUsed,loyaltyPointsRedeemed:loyaltyPts,loyaltyDiscount:minorToMajor(loyaltyMinor,market.currency),loyaltyPointsEarned:loyaltyEarn,shipping,tax,total,currency:market.currency,marketCountry:market.country,paymentStatus:totalMinor<=0?'paid':onlineMethod?'awaiting_payment':'pending',discountCode:(resolved.applied.find(a=>(a.discount as any).code)?.discount as any)?.code||'',giftCardCode:giftCode,paidMinor:totalMinor+giftMinorTotal+loyaltyMinor,giftCardMinor:giftMinorTotal,codFee,tip,tipMinor,giftWrap:!!(d.giftWrap&&co.giftWrapEnabled),giftWrapFee,giftMessage:co.giftMessageEnabled?d.giftMessage.trim():'',checkoutKey:storedCheckoutKey,paymentRef:'',note:[co.showOrderNote?d.note.trim():'',co.showCartNote&&d.cartNote.trim()&&(!co.showOrderNote||d.cartNote.trim()!==d.note.trim())?`Cart note: ${d.cartNote.trim()}`:'',co.marketingOptInEnabled?(d.marketingOptIn?'Marketing opt-in: yes':'Marketing opt-in: no'):'',...resolved.applied.filter(a=>(a.discount as any).method==='automatic').map(a=>`[Discount: ${discountTitle(a.discount as any)}]`),
+   const created=await tx.order.create({data:{storeId:store.id,customerId:customer?.id||null,number,email:d.email,name:d.name,phone:d.phone,address:d.company?`${d.company}, ${d.address}`:d.address,city:d.city,province:d.province,postalCode:d.postalCode,shippingMethod:shipOpt.kind,shippingZone:shipOpt.zoneName||'',shippingRate:shipOpt.rateName||'',deliveryEstimate:shipOpt.estimate||'',pickupLocation:shipOpt.pickupLocation?(shipOpt.info?`${shipOpt.pickupLocation} — ${shipOpt.info}`:shipOpt.pickupLocation):'',taxRate:taxQuote.rate,taxLabel:taxQuote.label,taxInclusive:taxQuote.inclusive,subtotal:subtotalMarket,discount:discountMarket+giftUsed,promoDiscount:discountMarket,shippingDiscount:shippingDiscountMarket,giftCardAmount:giftUsed,loyaltyPointsRedeemed:loyaltyPts,loyaltyDiscount:minorToMajor(loyaltyMinor,market.currency),loyaltyPointsEarned:loyaltyEarn,shipping,tax,total,currency:market.currency,marketCountry:market.country,paymentStatus:totalMinor<=0?'paid':onlineMethod?'awaiting_payment':'pending',discountCode:(resolved.applied.find(a=>(a.discount as any).code)?.discount as any)?.code||'',giftCardCode:giftCode,paidMinor:totalMinor+giftMinorTotal+loyaltyMinor,giftCardMinor:giftMinorTotal,codFee,tip,tipMinor,giftWrap:!!(d.giftWrap&&co.giftWrapEnabled&&shipLines.length>0),giftWrapFee,giftMessage:co.giftMessageEnabled&&shipLines.length>0?stripDisplaySpoofChars(d.giftMessage.trim()):'',checkoutKey:storedCheckoutKey,paymentRef:'',note:[co.showOrderNote?neutralizeNoteMarkers(d.note.trim()):'',co.showCartNote&&d.cartNote.trim()&&(!co.showOrderNote||d.cartNote.trim()!==d.note.trim())?`Cart note: ${neutralizeNoteMarkers(d.cartNote.trim())}`:'',co.marketingOptInEnabled?(d.marketingOptIn?'Marketing opt-in: yes':'Marketing opt-in: no'):'',...resolved.applied.filter(a=>(a.discount as any).method==='automatic').map(a=>`[Discount: ${discountTitle(a.discount as any)}]`),
      ...(memberDiscount>0?[`[Member discount ${member.plan.name}: -${member.plan.discountPercent}%]`]:[]),
-     ...lines.filter((l:any)=>l.plan).map((l:any)=>`[Subscription: ${l.title} ${intervalLabel(l.plan.interval,l.plan.intervalCount)}${l.plan.trialDays?`, ${l.plan.trialDays}d trial`:''}]`),
+     ...lines.filter((l:any)=>l.plan).map((l:any)=>`[Subscription: ${l.title} ${intervalLabel(l.plan.interval,l.plan.intervalCount)}${l.trialApplied?`, ${l.plan.trialDays}d trial`:''}]`),
      ...lines.filter((l:any)=>l.preorder).map((l:any)=>`[Pre-order: ${l.title} releases ${new Date(l.preorder.releaseAt).toISOString().slice(0,10)}${l.preorder.balance>0?`, balance ${l.preorder.balance*l.quantity} due at release`:''}]`),
      ...lines.filter((l:any)=>l.kind==='digital').map((l:any)=>`[Digital: ${l.title}]`),
      ...lines.filter((l:any)=>l.kind==='bundle').map((l:any)=>`[Bundle: ${l.title} = ${(l.bundleComps||[]).map((c:any)=>`${c.qty}x ${c.title}`).join(', ')}]`),
-     ].filter(Boolean).join(' '),paymentMethod,items:{create:lines.map(({variantId,collectionId,compareAt,weightKg,requiresShipping,trackStock,backorder,kind,noStock,bundleComps,sellingPlanId,plan,planUnitPrice,preorder,...l})=>({...l,price:minorToMajor(toMarketMinor(l.price,market),market.currency)}))},
+     ].filter(Boolean).join(' '),paymentMethod,items:{create:lines.map(({variantId,collectionId,compareAt,weightKg,requiresShipping,trackStock,backorder,kind,noStock,bundleComps,sellingPlanId,plan,trialApplied,planUnitPrice,preorder,...l})=>({...l,price:minorToMajor(toMarketMinor(l.price,market),market.currency)}))},
      orderDiscounts:{create:resolved.applied.map(a=>({discountId:(a.discount as any).id,code:(a.discount as any).code||'',title:discountTitle(a.discount as any),kind:(a.discount as any).kind||'order',amount:minorToMajor(toMarketMinor(a.amount,market),market.currency),shippingAmount:minorToMajor(toMarketMinor(a.shippingAmount,market),market.currency)}))},orderGiftCards:{create:giftApplied.map(g=>({giftCardId:g.card.id,code:g.code,amount:g.used,baseAmount:g.base}))}} as any});
+   // dec29-next66: claim each priced-as-trial line in THIS tx — a
+   // concurrent first trial for the same mailbox+product loses here
+   // and retries into the paid price, never a second free cycle.
+   for(const l of lines)if(l.trialApplied){
+     if(!(await claimSellingPlanTrial(tx,{storeId:store.id,productId:l.productId,planId:l.plan.id,email:d.email,orderId:created.id})))
+       throw new Error('TRIAL');}
    for(const a of resolved.applied)
      await tx.discountRedemption.create({data:{storeId:store.id,discountId:(a.discount as any).id,orderId:created.id,email:emailLc,phone:d.phone,amount:a.amount+a.shippingAmount}});
    for(const g of giftApplied){if(g.base<=0)continue;
@@ -673,10 +753,17 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    if(e.message?.startsWith('STOCK:'))return NextResponse.json({error:`Not enough stock for ${e.message.slice(6)}.`},{status:400});
    if(e.message==='DISCOUNT')return NextResponse.json({error:'Discount code is not valid.'},{status:400});
    if(e.message==='GIFT')return NextResponse.json({error:'Gift card is not valid.'},{status:400});
+   if(e.message==='TRIAL')return NextResponse.json({error:'Free trial is one-time per email for this product and was just used. Please checkout again — the subscription will start at the paid plan price.'},{status:400});
    if(e.message==='LOYALTY')return NextResponse.json({error:'Not enough loyalty points. Refresh and try again.'},{status:400});
    console.error('[checkout] order transaction failed:',e instanceof Error?e.message:e);
    return NextResponse.json({error:'Checkout failed. Please try again.'},{status:500});
  }
+ // dec31-next141: first checkout minted the profile — integrations
+ // subscribed to customer.created (dashboard-create parity) never
+ // learned about the customers who actually arrive. After commit
+ // only (tx rollback returns in the catch above, never emits);
+ // advisory lock in-tx makes concurrent first checkouts emit once.
+ if(newCustomer)emitWebhook(store.id,'customer.created',customerWebhookData(newCustomer)).catch(()=>{});
  if(onlineMethod){
    try{
     const session=await createPaymentSessionForOrder({store,order,origin:new URL(req.url).origin,amountMinor:totalMinor});
@@ -684,10 +771,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     paymentRetryUrl=session.retryUrl;paymentExpiresAt=session.expiresAt.toISOString();
    }catch(e:any){
     await releaseOrderReservation(order.id,'session_failed').catch(()=>false);
+    await releaseSellingPlanTrialClaims(order.id).catch(()=>{}); // dec29-next66: dead order must not burn the one trial
     // Free the idempotency key: this order is dead, a retry must be able
     // to place a fresh order instead of replaying the cancelled one.
     if(storedCheckoutKey)await prisma.order.updateMany({where:{id:order.id,checkoutKey:storedCheckoutKey} as any,data:{checkoutKey:null} as any}).catch(()=>null);
-    return NextResponse.json({error:String(e?.message||'Online payment could not start. Try another method.')},{status:502});
+    console.error('[checkout] payment session failed:',e instanceof Error?e.message:e);
+    return NextResponse.json({error:safeErrorMessage(e,'Online payment could not start. Try another method.')},{status:502}); // dec30-next94: never echo raw provider/DB text
    }
   }
  // Digital grants / subscriptions / memberships / preorders. Paid online
@@ -740,7 +829,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(d.email&&notif.orderConfirmation)await sendStoreTemplate(store,'order_confirmation',d.email,{customer_name:d.name,order_number:number,order_total:`${market.currency} ${total}`,payment_method:paymentLabel(paymentMethod),payment_instructions:paymentMethod==='bank_transfer'&&settings.bankDetails?`Please transfer to:\n${String(settings.bankDetails)}`:onlineMethod&&paymentRetryUrl?`Pay within 2 hours here: ${paymentRetryUrl}`:'',delivery_instructions:shipOpt.kind==='pickup'?`Pickup: ${shipOpt.pickupLocation}${shipOpt.estimate?` — ${shipOpt.estimate}`:''}${shipOpt.info?`\n${shipOpt.info}`:''}`:shipOpt.rateName?`${shipOpt.kind==='local'?'Local delivery':'Delivery'}: ${shipOpt.rateName}${shipOpt.estimate?` — ${shipOpt.estimate}`:''}${shipOpt.info?`\n${shipOpt.info}`:''}`:''},{idempotencyKey:`order:${order.id}:confirmation`}).catch(()=>{});
  if(risk&&risk.level!=='low')await logActivity(d.email||'guest-cod','order.risk',`${slug} ${number} ${risk.level}: ${risk.flags.map(f=>f.code).join(',')}`);
  if(notif.newOrderSeller&&notif.sellerEmail)await sendMail(notif.sellerEmail,`New order ${number} — ${store.name}`,escapeHtml(`Order ${number}: ${market.currency} ${total} (${paymentLabel(paymentMethod)}) from ${d.name} (${d.email||('COD, no email — phone '+d.phone)}).${risk&&risk.level!=='low'?` Risk check (${risk.level}): ${risk.flags.map(f=>f.label).join('; ')}. Review before dispatch — the order was not blocked automatically.`:''}`),undefined,{storeId:store.id,queue:true,kind:'new_order_alert',idempotencyKey:`order:${order.id}:seller-alert`}).then(async(r:any)=>{const{logEmail}=await import('@/lib/store-mail');await logEmail(store.id,'new_order_alert',notif.sellerEmail,`New order ${number} — ${store.name}`,r?.dev?'dev':r?.sent?'sent':'queued')}).catch(async(e:any)=>{const{logEmail}=await import('@/lib/store-mail');await logEmail(store.id,'new_order_alert',notif.sellerEmail,`New order ${number} — ${store.name}`,'failed',e?.message||'')});
- return NextResponse.json({ok:true,number,proof:makeOrderProof(store.id,order.id),total,totalMinor,discount:discountMarket,shippingDiscount:shippingDiscountMarket,appliedDiscounts:resolved.applied.map(x=>({code:(x.discount as any).code||'',title:discountTitle(x.discount as any),automatic:(x.discount as any).method==='automatic',amount:x.amount,shippingAmount:x.shippingAmount})),droppedDiscounts:resolved.dropped.filter(x=>codes.includes((x.discount as any).code)).map(x=>['not_found','inactive','not_started','expired','usage_limit'].includes(x.reason)?{code:(x.discount as any).code,reason:'not_found',message:'Discount code is not valid.'}:{code:(x.discount as any).code,reason:x.reason,message:x.message}),giftCards:giftApplied.map(g=>({code:g.code,applied:g.used,remainingBalance:g.remainingBalance})),giftCardAmount:giftUsed,loyalty:{pointsRedeemed:loyaltyPts,discount:minorToMajor(loyaltyMinor,market.currency),pointsEarned:loyaltyPaidNow?loyaltyEarn:0,pointsPending:loyaltyPaidNow?0:loyaltyEarn},tip,tipMinor,giftWrap:!!(d.giftWrap&&co.giftWrapEnabled),giftWrapFee,giftMessage:co.giftMessageEnabled?d.giftMessage.trim():'',subtotal:subtotalMarket,currency:market.currency,marketCountry:market.country,redirectUrl:redirectUrl||undefined,paymentForm:paymentForm||undefined,paymentRetryUrl:paymentRetryUrl||undefined,paymentExpiresAt:paymentExpiresAt||undefined,paymentMethod,codFee,tax,taxLabel:taxQuote.label,taxRate:taxQuote.rate,taxInclusive:taxQuote.inclusive,shipping,shippingMethod:shipOpt.kind,shippingZone:shipQuote.zoneName,shippingRate:shipQuote.rateName,deliveryEstimate:shipQuote.estimate,pickupLocation:shipOpt.pickupLocation||'',thankYouMessage:co.thankYouMessage});
+ return NextResponse.json({ok:true,number,proof:makeOrderProof(store.id,order.id),total,totalMinor,discount:discountMarket,shippingDiscount:shippingDiscountMarket,appliedDiscounts:resolved.applied.map(x=>({code:(x.discount as any).code||'',title:discountTitle(x.discount as any),automatic:(x.discount as any).method==='automatic',amount:x.amount,shippingAmount:x.shippingAmount})),droppedDiscounts:resolved.dropped.filter(x=>codes.includes((x.discount as any).code)).map(x=>['not_found','inactive','not_started','expired','usage_limit'].includes(x.reason)?{code:(x.discount as any).code,reason:'not_found',message:'Discount code is not valid.'}:{code:(x.discount as any).code,reason:x.reason,message:x.message}),giftCards:giftApplied.map(g=>({code:g.code,applied:g.used,remainingBalance:g.remainingBalance})),giftCardAmount:giftUsed,loyalty:{pointsRedeemed:loyaltyPts,discount:minorToMajor(loyaltyMinor,market.currency),pointsEarned:loyaltyPaidNow?loyaltyEarn:0,pointsPending:loyaltyPaidNow?0:loyaltyEarn},tip,tipMinor,giftWrap:!!(d.giftWrap&&co.giftWrapEnabled&&shipLines.length>0),giftWrapFee,giftMessage:co.giftMessageEnabled&&shipLines.length>0?d.giftMessage.trim():'',subtotal:subtotalMarket,currency:market.currency,marketCountry:market.country,redirectUrl:redirectUrl||undefined,paymentForm:paymentForm||undefined,paymentRetryUrl:paymentRetryUrl||undefined,paymentExpiresAt:paymentExpiresAt||undefined,paymentMethod,codFee,tax,taxLabel:taxQuote.label,taxRate:taxQuote.rate,taxInclusive:taxQuote.inclusive,shipping,shippingMethod:shipOpt.kind,shippingZone:shipQuote.zoneName,shippingRate:shipQuote.rateName,deliveryEstimate:shipQuote.estimate,pickupLocation:shipOpt.pickupLocation||'',thankYouMessage:co.thankYouMessage});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const POST=jsonRoute(POSTHandler);

@@ -43,6 +43,13 @@ const SAFE_SHAPES: RegExp[] = [
   /^[A-Za-z][A-Za-z ]{0,40} (failed|mismatch|pending)\.?$/i,
   /^(Owner billing is Stripe only|Card payment (could not start|is not connected)|No active subscription|Plan switch failed|Cancel failed|Provider returned no checkout session|Subscription binding pending|Binding mismatch|Payment (not pending|reference mismatch)|Mode changed: paste the matching webhook signing secret too|Stripe (secret|webhook) key must start with [a-z_, ]+|Customer not found in this store|Store not found|Invalid adjustment)\.?$/i,
   /^Add: [A-Za-z][A-Za-z, ]{0,80}\.$/,
+  // dec30-next94: exact canned payment/billing messages (payment-
+  // reservation / payment-connections / billing-server) so checkout,
+  // payment-retry and seller billing can route every throw through
+  // safeErrorMessage instead of echoing String(e.message) — Prisma/
+  // provider text (hosts, PII, secret shapes) now falls back, while
+  // the shopper still sees the real canned reason. Exact strings only.
+  /^(Payment could not start|Online payment is not connected yet|Nothing to pay for this order|This order is no longer payable|This order is not paid online|Payment encryption is not configured on the server|Plan state changed\. Retry|Refund state changed\. Retry|Cancel failed\. Try again|Could not check your current subscription\. Try again|Card payment could not start\. Try again|(Card|Safepay|PayFast) payment could not start\. Try another method|Payment is confirming\. Check your email before paying again|Payment is still open\. Use the original payment page, or wait for it to expire( and order again)?)\.$/,
   /^[A-Z][A-Z_]{2,30}$/, // internal sentinel codes (e.g. LOYALTY) mapped by callers
 ];
 const PII_SHAPE =

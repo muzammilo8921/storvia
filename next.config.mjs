@@ -63,11 +63,17 @@ const nextConfig={
    "connect-src 'self' https://www.facebook.com https://connect.facebook.net https://analytics.tiktok.com https://www.google-analytics.com https://www.googletagmanager.com",
    "frame-src https://www.googletagmanager.com https://www.youtube-nocookie.com https://player.vimeo.com",
    "media-src 'self' https: blob:",
-   "object-src 'none'","base-uri 'self'",
+   "object-src 'none'","base-uri 'none'",
+   // Inline event-handler attributes never run (sanitizer strips them;
+   // React attaches via JS): script-src-attr 'none' closes that XSS
+   // shape even while script-src keeps 'unsafe-inline' for the Next
+   // bootstrap + locale/print inline scripts (nonce plumbing needs
+   // layout/UI changes + dynamic rendering — residual, next35 manifest).
+   "script-src-attr 'none'","style-src-attr 'unsafe-inline'",
    // PayFast hosted checkout is a browser form POST to its IPG hosts
    // (live ipg1 / sandbox ipguat, lib/payment-connections.ts).
    "form-action 'self' https://ipg1.apps.net.pk https://ipguat.apps.net.pk","frame-ancestors 'none'",
-   "worker-src 'self' blob:","manifest-src 'self'","child-src 'self' blob:",
+   "worker-src 'self'","manifest-src 'self'",
    // Violations land in ActivityLog via /api/csp-report (directive+origin only).
    // report-uri is deprecated and ignored by some browsers; report-to
    // (with the Reporting-Endpoints header below) is the current path.

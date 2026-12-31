@@ -188,7 +188,7 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     ['Edit welcome email','email-templates'],['Edit abandoned-cart email','apps'],
     ['Turn on abandoned-cart recovery','apps'],'Create discount campaign',
     ['Edit announcement bar text','theme'],'Add popup offer','Set popup timing',
-    ['Add WhatsApp button','settings'],['Set WhatsApp number','settings'],
+    ['Add WhatsApp button','apps#app-whatsapp'],['Set WhatsApp number','settings'],
     'Segment campaign audience','See campaign sends','See campaign opens',
     'Connect your own email','Verify sending email','See email delivery log',
     'Handle email unsubscribes','Suppress bounced emails','Add signup form to footer',
@@ -245,8 +245,8 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     'Issue refund from a return','Set refund amount','Refund to original payment','Refund as store credit',
     'Handle exchange request','See return reason','Print return label','Mark return received',
     'Restock returned item','See refund history','See credit notes','Download credit note',
-    ['See support tickets','settings/activity'],['Reply to a support ticket','settings/activity'],
-    ['Close a support ticket','settings/activity'],'Message a customer about a return',
+    ['See support tickets','/support'],['Reply to a support ticket','/support'],
+    ['Close a support ticket','/support'],'Message a customer about a return',
     ['Reply to a product review','content'],['Moderate product reviews','content'],
     'Add dispute note','See pending returns','See completed returns','Set return window days',
     ['Edit return policy','policies'],'Charge return shipping','Waive return shipping',
@@ -277,13 +277,13 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     ['Add a store language','settings/languages'],['Set default language','settings/languages'],
     ['Translate storefront text','settings/languages'],'Price in local currency',
     'Round converted prices','See currency list','Change store currency',
-    'Sell in a new country','Stop selling in a country','Set market domain',
-    'Set market language','See tax collected','Export tax report',
+    'Sell in a new country','Stop selling in a country',['Set market domain','settings/domains'],
+    ['Set market language','settings/languages'],['See tax collected','settings/taxes'],['Export tax report','settings/taxes'],
     ['Exempt a product from tax','settings/taxes'],['Set tax on shipping','settings/taxes'],
-    'See prices with tax','See prices without tax','Auto-convert currency',
+    ['See prices with tax','settings/taxes'],['See prices without tax','settings/taxes'],'Auto-convert currency',
     'Fix a manual exchange rate','See market order count','See revenue by market',
-    'Set duty handling','Show duties at checkout','Localise checkout language',
-    'Localise email language','Check language coverage']},
+    'Set duty handling','Show duties at checkout',['Localise checkout language','settings/languages'],
+    ['Localise email language','settings/languages'],['Check language coverage','settings/languages']]},
   {id:'domains-seo',label:'Domains & SEO',icon:'🔗',audience:'seller',route:'settings/domains',items:[
     'Connect a custom domain','See domain status','Verify domain DNS','Set primary domain',
     'Remove a domain','Change store slug',['Set store SEO title','settings'],
@@ -292,16 +292,16 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     ['Edit URL redirect','settings/redirects'],['Delete URL redirect','settings/redirects'],
     ['See 404 hits','settings/redirects'],['Add social links','settings'],
     ['Add site verification code','settings'],['Set canonical URL','settings'],
-    'Get SSL for domain','Redirect old product URLs','See store URL','Copy store link',
+    'Get SSL for domain',['Redirect old product URLs','settings/redirects'],'See store URL','Copy store link',
     'Share store link','Set homepage meta image',['Edit product SEO','products'],
     ['Edit collection SEO','collections'],['Edit page SEO','pages'],
     'Check SEO preview','Add Google verification','Add Facebook domain verification',
-    'See indexed pages','Fix a broken link','Redirect a renamed page',
+    'See indexed pages','Fix a broken link',['Redirect a renamed page','settings/redirects'],
     'Use www or non-www','See domain expiry note','Point domain to store',
-    'Test domain connection','See redirect list','Search redirects',
-    'Bulk add redirects','Export redirect list']},
+    'Test domain connection',['See redirect list','settings/redirects'],['Search redirects','settings/redirects'],
+    ['Bulk add redirects','settings/redirects'],['Export redirect list','settings/redirects']]},
   {id:'apps-developer',label:'Apps & Developer',icon:'🧩',audience:'seller',route:'apps',items:[
-    'Browse apps','Install an app','Remove an app','See installed apps','Enable a pixel',
+    'Browse apps','Install an app','Remove an app','See installed apps',['Enable a pixel','settings/integrations'],
     ['Add Meta pixel','settings'],['Add TikTok pixel','settings'],
     ['Add Google Analytics','settings'],['Add Google Tag Manager','settings'],
     ['Test pixel events','settings'],['Create an API key','settings/developer'],
@@ -310,8 +310,8 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
     ['Import products','products'],['Export orders','orders'],
     ['Turn on abandoned-cart app','apps'],['Turn on reviews app','content'],
     ['Turn on wishlist','customers'],['Turn on loyalty','customers'],
-    'See app status','Configure an app','Update an app','See pixel ID',
-    'Verify pixel firing','Send test webhook','Rotate API key','See API usage',
+    'See app status','Configure an app','Update an app',['See pixel ID','settings'],
+    ['Verify pixel firing','settings/integrations'],['Send test webhook','settings/developer'],['Rotate API key','settings/developer'],['See API usage','settings/developer'],
     'Read developer docs','Read section docs','Read theme docs','Connect a sales channel',
     'Sync products to a channel','See channel errors','Disconnect a channel',
     'Add conversion tracking','See tracking status','Export store data','Import store data']},
@@ -465,5 +465,25 @@ export const OWNER_FEATURE_TOTAL = FEATURES.filter(f => f.audience === 'owner').
  *  from the owner portal they open the stores list (pick a store first). */
 export function featureHref(f: Feature, slug?: string): string {
   if (f.audience === 'owner') return f.route;
+  // dec31-next118: a seller outcome living outside the dashboard
+  // (support tickets at /support) must not be prefixed into a 404
+  // under /dashboard/{slug}/.
+  if (f.route.startsWith('/')) return f.route;
   return slug ? `/dashboard/${encodeURIComponent(slug)}/${f.route}` : '/owner/stores';
+}
+
+/* dec31-next123: plain staff may open Settings → Features (settings
+   layout STAFF_OK), but 454 of the 800 seller rows pointed at
+   owner/admin pages — Open bounced home silently or landed on
+   "Owner/admin only". Staff-openable bases mirror the seller sidebar
+   visible set + STAFF_OK settings pages; /support is public. */
+const STAFF_FEATURE_ROUTES = ['products', 'collections', 'inventory',
+  'orders', 'returns', 'pos', 'customers', 'pages', 'blog', 'content',
+  'policies', 'settings/activity', 'settings/redirects', 'settings/features'];
+export function staffCanOpenFeature(f: Pick<Feature, 'route' | 'audience'>): boolean {
+  if (f.audience !== 'seller') return false;
+  if (f.route === '/support') return true;
+  if (f.route.startsWith('/')) return false;
+  const base = f.route.split(/[?#]/)[0];
+  return STAFF_FEATURE_ROUTES.some(p => base === p || base.startsWith(p + '/'));
 }

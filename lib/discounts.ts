@@ -1,5 +1,6 @@
 import {canonicalCountryCode} from './countries';
 import {parseStrictNumber,parseStrictDate,isOnValue} from './validation';
+import {canonicalEmailIdentity} from './email-identity';
 // Discount / coupon helpers (agent 38). Single source of truth for coupon
 // evaluation so checkout and the storefront preview endpoint agree exactly.
 export type DiscountLike = {
@@ -42,7 +43,11 @@ const falsish = (v: unknown) => v === false || v === 'false' || v === 0 || v ===
 // manufactured, maxDiscount:[] dropped the cap. Present-corrupt fails
 // closed; absent/null keeps legacy meaning.
 const present = (v: unknown) => v !== undefined && v !== null && v !== '';
-const badNum = (v: unknown) => present(v) && parseStrictNumber(v) === null;
+const badNum = (v: unknown) => { const n = present(v) ? parseStrictNumber(v) : 0; return n === null || n < 0; }; // dec29-next59: maxDiscount:-5 dropped the cap, minOrder/minQty negative lifted
+// dec29-next61: count fields are integers at the writer; a fractional
+// limit compared raw grants the ceil extra use (usageLimit:1.5 = 2 uses)
+// and buyQty:1.5 floored to buy-1. Present-fractional count = corrupt.
+const badCount = (v: unknown) => present(v) && (badNum(v) || !Number.isInteger(parseStrictNumber(v) as number));
 const numOf = (v: unknown) => parseStrictNumber(v) ?? 0;
 const permissiveFlag = (v: unknown) => trueish(v);
 const restrictiveFlag = (v: unknown) => v === undefined ? false : !falsish(v);
@@ -114,7 +119,7 @@ export function evaluateDiscount(d: DiscountLike | null | undefined, subtotal: n
   // Corrupt type read as fixed money (value 10 = Rs 10, not 10%): fail closed.
   if (d.type !== 'percent' && d.type !== 'fixed')
     return { ok: false, amount: 0, reason: 'no_eligible', message: 'This discount code is not valid.' };
-  if (badNum(d.value) || badNum(d.maxDiscount) || badNum(d.minOrder) || badNum(d.minQty) || badNum(d.usageLimit))
+  if (badNum(d.value) || badNum(d.maxDiscount) || badNum(d.minOrder) || badCount(d.minQty) || badCount(d.usageLimit))
     return { ok: false, amount: 0, reason: 'no_eligible', message: 'This discount code is not valid.' };
   if (isScheduled(d, now)) return { ok: false, amount: 0, reason: 'not_started', message: 'This discount has not started yet.' };
   if (isExpired(d, now)) return { ok: false, amount: 0, reason: 'expired', message: 'This discount code has expired.' };
@@ -166,7 +171,7 @@ export const isExpired = (d: Pick<DiscountLike, 'expiresAt'>, now = new Date()) 
 export const isExhausted = (d: Pick<DiscountLike, 'usageLimit' | 'usedCount'>) => {
   if (!present(d.usageLimit)) return false;
   const limit = parseStrictNumber(d.usageLimit), used = parseStrictNumber(d.usedCount);
-  return limit === null || used === null || used >= limit;
+  return limit === null || used === null || limit < 0 || used < 0 || !Number.isInteger(limit) || !Number.isInteger(used) || used >= limit; // dec29-next59 negative + dec29-next61 fractional limit grants ceil extra use
 };
 
 /** Human label e.g. "10% off", "Rs 500 off". */
@@ -278,7 +283,7 @@ function scopeOf(d: DiscountDef) {
   return {
     productIds: scopeList(s.productIds), collectionIds: scopeList(s.collectionIds),
     excludeProductIds: scopeList(s.excludeProductIds), excludeSaleItems: restrictiveFlag(s.excludeSaleItems ?? s.excludeSale),
-    perItem: permissiveFlag(s.perItem), emails: scopeList(s.emails).map(e => e.toLowerCase().replace(/\.+$/, '')), // a@gmail.com. / *@gmail.com. = same mailbox/domain
+    perItem: permissiveFlag(s.perItem), emails: scopeList(s.emails).map(e => e.trim().toLowerCase().replace(/\.+$/, '')), // a@gmail.com. / *@gmail.com. = same mailbox/domain
     firstOrderOnly: restrictiveFlag(s.firstOrderOnly),
     // Name/alias -> ISO canonical. Unknown tokens are kept (uppercased),
     // never dropped: dropping all of them would widen the scope to every
@@ -291,25 +296,32 @@ const inScope = (line: CartLine, productIds: string[], collectionIds: string[]) 
   (!!line.collectionId && collectionIds.includes(line.collectionId));
 
 export type DiscountEvalV2 =
-  | { ok: true; amount: number; shippingAmount: number; allocations: { productId: string; amount: number }[]; message: string }
+  | { ok: true; amount: number; shippingAmount: number; allocations: { productId: string; amount: number; lineIndex?: number }[]; message: string }
   | { ok: false; amount: 0; shippingAmount: 0; allocations: []; reason: string; message: string; minOrder?: number; minBase?: number; minQty?: number; maxOrder?: number };
 
 /**
  * Evaluate one discount against cart lines. `remaining` (optional) is the
  * merchandise total still undiscounted — order-kind % applies to it, so
- * stacked discounts never discount the same money twice. `shippingFee` is
+ * stacked discounts never discount the same money twice. `lineRemaining`
+ * (dec30-next87) is that remainder PER LINE: a scoped discount's base was
+ * min(eligibleSubtotal, totalRemaining), and total remaining includes
+ * ineligible filler lines, so a second discount on the same eligible
+ * lines re-discounted already-discounted money up to their full value
+ * and ate the filler lines' price (50% + scoped 100% on a Rs100 line
+ * beside a Rs100 filler took Rs150). Scoped/product/BXGY bases now use
+ * the eligible lines' own remaining value. `shippingFee` is
  * the quoted fee before any shipping discount (0/omitted = unknown, then a
  * shipping discount reports shippingAmount 0 but still ok).
  */
-export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: CartLine[], ctx: DiscountCtxV2 = {}, opts: { remaining?: number; shippingFee?: number } = {}): DiscountEvalV2 {
+export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: CartLine[], ctx: DiscountCtxV2 = {}, opts: { remaining?: number; shippingFee?: number; lineRemaining?: number[] } = {}): DiscountEvalV2 {
   const fail = (reason: string, message: string, extra: any = {}): DiscountEvalV2 =>
     ({ ok: false, amount: 0, shippingAmount: 0, allocations: [], reason, message, ...extra });
   if (!d) return fail('not_found', 'Discount code is not valid.');
   const now = ctx.now || new Date();
   const name = d.method === 'automatic' ? discountTitle(d) : 'This discount code';
   if (!isOnValue(d.active)) return fail('inactive', `${name} is no longer active.`);
-  if (badNum(d.value) || badNum(d.maxDiscount) || badNum(d.minOrder) || badNum(d.minQty)
-    || badNum(d.maxOrder) || badNum(d.usageLimit) || badNum(d.perCustomerLimit))
+  if (badNum(d.value) || badNum(d.maxDiscount) || badNum(d.minOrder) || badCount(d.minQty)
+    || badNum(d.maxOrder) || badCount(d.usageLimit) || badCount(d.perCustomerLimit))
     return fail('not_eligible', `${name} is not available.`);
   // Corrupt kind read as 'order' (product/BXGY scope widened to the whole
   // cart) and corrupt type as fixed money. Absent kind = legacy order.
@@ -332,8 +344,15 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
     return fail('not_eligible', `${name} is not available.`);
   const scope = scopeOf(d);
   if (scope.emails.length) {
-    const email = (ctx.email || '').trim().toLowerCase().replace(/\.+$/, '');
-    const allowed = scope.emails.some(e => e === email || (e.startsWith('*@') && email.endsWith(e.slice(1))));
+    // dec29-next57: canonical mailbox compare (alias of a VIP email is
+    // the VIP mailbox; googlemail = gmail). Wildcard domain is parsed,
+    // not endsWith: x@@gmail.com / x@y@gmail.com manufactured a match.
+    const email = canonicalEmailIdentity(ctx.email || '');
+    const at = email.lastIndexOf('@');
+    const domain = at > 0 && !email.slice(0, at).includes('@') ? email.slice(at + 1) : '';
+    const allowed = !!domain && scope.emails.some(e => e.startsWith('*@')
+      ? canonicalEmailIdentity('x@' + e.slice(2)).slice(2) === domain
+      : canonicalEmailIdentity(e) === email);
     if (!allowed) return fail('not_eligible', `${name} is not available for this email.`);
   }
   if (scope.firstOrderOnly && (ctx.firstOrder ?? ctx.isFirstOrder) === undefined)
@@ -351,11 +370,24 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
   if (d.minQty != null && totalQty < numOf(d.minQty)) return fail('min_qty', `${name} needs at least ${numOf(d.minQty)} items.`, { minQty: numOf(d.minQty) });
   if (d.maxOrder != null && subtotal > numOf(d.maxOrder)) return fail('max_order', `${name} applies to orders up to ${numOf(d.maxOrder)}.`, { maxOrder: numOf(d.maxOrder) });
   const kind = discountKind(d);
-  const eligible = lines.filter(l =>
-    inScope(l, scope.productIds, scope.collectionIds) &&
-    !scope.excludeProductIds.includes(l.productId) &&
-    !(scope.excludeSaleItems && l.compareAt != null && l.compareAt > l.price));
+  const eligibleIdx = lines.map((l, i) => i).filter(i => {
+    const l = lines[i];
+    return inScope(l, scope.productIds, scope.collectionIds) &&
+      !scope.excludeProductIds.includes(l.productId) &&
+      !(scope.excludeSaleItems && l.compareAt != null && l.compareAt > l.price);
+  });
+  const eligible = eligibleIdx.map(i => lines[i]);
   const eligibleSubtotal = r2(eligible.reduce((a, l) => a + l.price * l.quantity, 0));
+  // Per-line remaining value (dec30-next87): absent = nothing discounted
+  // yet (full line value); present values clamp into [0, line value] so a
+  // corrupt remainder can never widen a base past the line itself.
+  const lineRem = (i: number) => {
+    const total = Math.max(0, lines[i].price * lines[i].quantity);
+    if (!opts.lineRemaining) return total;
+    const v = opts.lineRemaining[i];
+    return Number.isFinite(v) ? Math.min(total, Math.max(0, v)) : 0;
+  };
+  const eligibleRemaining = r2(eligibleIdx.reduce((a, i) => a + lineRem(i), 0));
   // Minimum purchase counts eligible items for product-scoped discounts
   // (Shopify), whole subtotal otherwise.
   const minBase = kind === 'products' ? eligibleSubtotal : subtotal;
@@ -366,13 +398,19 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
     if (d.maxDiscount != null) a = Math.min(a, Math.max(0, numOf(d.maxDiscount)));
     return r2(a);
   };
-  const alloc = (pool: CartLine[], amount: number) => {
-    // Pro-rata by line value; remainder to the largest line so sums are exact.
-    const tot = pool.reduce((a, l) => a + l.price * l.quantity, 0);
-    if (!pool.length || tot <= 0 || amount <= 0) return [];
-    const out = pool.map(l => ({ productId: l.productId, amount: r2(amount * (l.price * l.quantity) / tot) }));
+  const alloc = (poolIdx: number[], amount: number) => {
+    // Pro-rata by line REMAINING value (full value when nothing has been
+    // discounted yet); remainder to the line with most headroom so sums
+    // are exact and no line is allocated past its remaining value.
+    const tot = poolIdx.reduce((a, i) => a + lineRem(i), 0);
+    if (!poolIdx.length || tot <= 0 || amount <= 0) return [];
+    const out = poolIdx.map(i => ({ productId: lines[i].productId, lineIndex: i, amount: r2(amount * lineRem(i) / tot) }));
     const diff = r2(amount - out.reduce((a, x) => a + x.amount, 0));
-    if (diff) { const big = out.reduce((m, x, i) => x.amount > out[m].amount ? i : m, 0); out[big].amount = r2(out[big].amount + diff); }
+    if (diff) {
+      const big = out.reduce((m, x, i) =>
+        (lineRem(x.lineIndex) - x.amount) > (lineRem(out[m].lineIndex) - out[m].amount) ? i : m, 0);
+      out[big].amount = r2(out[big].amount + diff);
+    }
     return out.filter(x => x.amount > 0);
   };
 
@@ -388,7 +426,10 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
     // the amount. Present-but-invalid numbers fail closed; absent legacy.
     const badBxgyNum = (v: any) => v !== undefined
       && (parseStrictNumber(v) === null || numOf(v) <= 0); // next53: [1]/[100]/hex manufactured
-    if (badBxgyNum(b.buyQty) || badBxgyNum(b.getQty) || badBxgyNum(b.getPercent) || badBxgyNum(b.getFixed))
+    // dec29-next61: buy/get are counts — 1.5 floored to buy-1-get-1.
+    const badBxgyCount = (v: any) => badBxgyNum(v)
+      || (v !== undefined && !Number.isInteger(parseStrictNumber(v) as number));
+    if (badBxgyCount(b.buyQty) || badBxgyCount(b.getQty) || badBxgyNum(b.getPercent) || badBxgyNum(b.getFixed))
       return fail('not_eligible', `${name} is not available.`);
     const buyQty = Math.min(99, Math.max(1, Math.floor(numOf(b.buyQty) || 1)));
     const getQty = Math.min(99, Math.max(1, Math.floor(numOf(b.getQty) || 1)));
@@ -425,10 +466,10 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
     };
     reserveFrom(buyLines.filter(l => !getSet.has(l)));
     reserveFrom(buyLines.filter(l => getSet.has(l)).sort((x, y) => y.price - x.price));
-    const getUnits: { productId: string; price: number }[] = [];
+    const getUnits: { productId: string; price: number; lineIndex: number }[] = [];
     for (const l of getLines) {
       const free = qtyOf(l) - (reserved.get(l) || 0);
-      for (let i = 0; i < free; i++) getUnits.push({ productId: l.productId, price: l.price });
+      for (let i = 0; i < free; i++) getUnits.push({ productId: l.productId, price: l.price, lineIndex: lines.indexOf(l) });
     }
     getUnits.sort((x, y) => x.price - y.price); // cheapest get-items discounted (Shopify)
     const discounted = getUnits.slice(0, Math.min(getUnits.length, sets * getQty));
@@ -436,37 +477,56 @@ export function evaluateDiscountV2(d: DiscountDef | null | undefined, lines: Car
       return fail('bxgy_incomplete', `Buy ${buyQty} get ${getQty} — add the qualifying items to use ${name}.`);
     const getPercent = b.getFixed != null && numOf(b.getFixed) > 0 ? null
       : Math.min(100, Math.max(0, numOf(b.getPercent ?? d.value ?? 100)));
-    const perUnit = (price: number) => getPercent == null
-      ? Math.min(price, Math.max(0, numOf(b.getFixed))) : price * getPercent / 100;
-    let amount = cap(discounted.reduce((a, u) => a + perUnit(u.price), 0), subtotal);
-    const byProduct = new Map<string, number>();
-    for (const u of discounted) byProduct.set(u.productId, r2((byProduct.get(u.productId) || 0) + perUnit(u.price)));
+    // A get unit already discounted by an earlier stacked discount can
+    // only give up its REMAINING value (dec30-next87): per-unit remaining
+    // is the line remainder spread over its units.
+    const perUnit = (u: { price: number; lineIndex: number }) => {
+      const raw = getPercent == null
+        ? Math.min(u.price, Math.max(0, numOf(b.getFixed))) : u.price * getPercent / 100;
+      const qty = qtyOf(lines[u.lineIndex]) || 1;
+      return Math.min(raw, lineRem(u.lineIndex) / qty);
+    };
+    let amount = cap(discounted.reduce((a, u) => a + perUnit(u), 0), subtotal);
+    const byLine = new Map<number, number>();
+    for (const u of discounted) byLine.set(u.lineIndex, r2((byLine.get(u.lineIndex) || 0) + perUnit(u)));
     // Re-apply cap proportionally if maxDiscount trimmed the total.
-    const rawTotal = [...byProduct.values()].reduce((a, x) => a + x, 0);
-    if (rawTotal > amount && rawTotal > 0) for (const [k, v] of byProduct) byProduct.set(k, r2(v * amount / rawTotal));
-    amount = r2([...byProduct.values()].reduce((a, x) => a + x, 0)) || amount;
+    const rawTotal = [...byLine.values()].reduce((a, x) => a + x, 0);
+    if (rawTotal > amount && rawTotal > 0) for (const [k, v] of byLine) byLine.set(k, r2(v * amount / rawTotal));
+    amount = r2([...byLine.values()].reduce((a, x) => a + x, 0)) || amount;
+    if (amount <= 0) return fail('no_eligible_items', `${name} does not apply to items in your cart.`);
     return { ok: true, amount, shippingAmount: 0,
-      allocations: [...byProduct].map(([productId, amt]) => ({ productId, amount: amt })),
+      allocations: [...byLine].filter(([, amt]) => amt > 0)
+        .map(([lineIndex, amt]) => ({ productId: lines[lineIndex].productId, lineIndex, amount: amt })),
       message: `Buy ${buyQty} get ${getQty}${getPercent === 100 ? ' free' : getPercent != null ? ` at ${getPercent}% off` : ''} applied.` };
   }
   if (kind === 'products') {
     if (!eligible.length || eligibleSubtotal <= 0) return fail('no_eligible_items', `${name} does not apply to items in your cart.`);
     const eligibleQty = eligible.reduce((a, l) => a + l.quantity, 0);
+    // Percent applies to the eligible lines' REMAINING value when stacked
+    // (dec30-next87); fixed amounts cap there too — never at the total
+    // remaining, which includes ineligible filler lines.
     const raw = d.type === 'percent'
-      ? eligibleSubtotal * Math.min(100, Math.max(0, numOf(d.value))) / 100
+      ? eligibleRemaining * Math.min(100, Math.max(0, numOf(d.value))) / 100
       : scope.perItem ? Math.max(0, numOf(d.value)) * eligibleQty : Math.max(0, numOf(d.value));
-    const amount = cap(raw, Math.min(eligibleSubtotal, opts.remaining ?? eligibleSubtotal));
+    const amount = cap(raw, eligibleRemaining);
     if (amount <= 0) return fail('no_eligible_items', `${name} does not apply to items in your cart.`);
-    return { ok: true, amount, shippingAmount: 0, allocations: alloc(eligible, amount),
+    return { ok: true, amount, shippingAmount: 0, allocations: alloc(eligibleIdx, amount),
       message: d.type === 'percent' ? `${d.value}% off eligible items applied.` : `${amount} off eligible items applied.` };
   }
   // order kind — excludeSale / product scope shrink the base to eligible
   // lines only (otherwise "excludes sale items" would still discount them).
+  // Scoped base is the eligible lines' remaining value (dec30-next87),
+  // not min(eligible, totalRemaining): the total includes filler lines.
   const scoped = scope.excludeSaleItems || scope.productIds.length || scope.collectionIds.length || scope.excludeProductIds.length;
-  const base = Math.min(scoped ? eligibleSubtotal : subtotal, opts.remaining ?? subtotal);
+  const totalRemaining = opts.lineRemaining
+    ? r2(lines.reduce((a, _, i) => a + lineRem(i), 0)) : subtotal;
+  const base = scoped
+    ? Math.min(eligibleRemaining, opts.remaining ?? eligibleRemaining)
+    : Math.min(totalRemaining, opts.remaining ?? totalRemaining);
   const amount = cap(discountAmount(d, base), base);
   if (amount <= 0 && subtotal > 0) return fail('no_eligible_items', `${name} does not apply to this order.`);
-  return { ok: true, amount, shippingAmount: 0, allocations: alloc(scoped ? eligible : lines, amount),
+  return { ok: true, amount, shippingAmount: 0,
+    allocations: alloc(scoped ? eligibleIdx : lines.map((_, i) => i), amount),
     message: d.type === 'percent' ? `${d.value}% off applied.` : `${amount} off applied.` };
 }
 
@@ -520,13 +580,28 @@ export function resolveDiscounts(candidates: DiscountDef[], lines: CartLine[], c
     const order: DiscountClass[] = ['product', 'order', 'shipping'];
     const sorted = [...chosen].sort((a, b) => order.indexOf(discountClass(a)) - order.indexOf(discountClass(b)));
     let remaining = subtotal; const applied: AppliedDiscountV2[] = [];
+    // Per-line remainder (dec30-next87): total remaining alone let a
+    // scoped second discount re-discount eligible lines using filler
+    // lines' value as headroom. Allocations debit their own lines.
+    const lineRemaining = lines.map(l => Math.max(0, r2(l.price * l.quantity)));
     for (const d of sorted) {
-      const ev = evaluateDiscountV2(d, lines, ctx, { remaining, shippingFee: opts.shippingFee });
+      const ev = evaluateDiscountV2(d, lines, ctx, { remaining, shippingFee: opts.shippingFee, lineRemaining });
       if (!ev.ok) continue;
       const amount = Math.min(ev.amount, remaining);
       if (amount <= 0 && ev.shippingAmount <= 0 && discountKind(d) !== 'shipping') continue;
       remaining = r2(remaining - amount);
-      applied.push({ discount: d, amount: r2(amount), shippingAmount: ev.shippingAmount, allocations: ev.allocations, message: ev.message });
+      // Debit allocations from their lines; if the total trim above cut
+      // the amount, scale allocations down so they never over-debit.
+      const allocTotal = ev.allocations.reduce((a, x) => a + x.amount, 0);
+      const scale = allocTotal > amount && allocTotal > 0 ? amount / allocTotal : 1;
+      const allocations = ev.allocations
+        .map(x => ({ ...x, amount: r2(x.amount * scale) }))
+        .filter(x => x.amount > 0);
+      for (const x of allocations) {
+        if (x.lineIndex != null && lineRemaining[x.lineIndex] != null)
+          lineRemaining[x.lineIndex] = Math.max(0, r2(lineRemaining[x.lineIndex] - x.amount));
+      }
+      applied.push({ discount: d, amount: r2(amount), shippingAmount: ev.shippingAmount, allocations, message: ev.message });
     }
     return { applied, dropped: [],
       merchandiseDiscount: r2(applied.reduce((a, x) => a + x.amount, 0)),
@@ -563,9 +638,9 @@ export function discountOfferLabel(d: DiscountDef, currency = ''): string {
 // corrupt cap/limit into Rs1 or UNLIMITED, and new Date(true|[]) is the
 // epoch (scheduled discount live instantly). Present-invalid errors in
 // discountFromForm below; absent/blank stays null (legacy unlimited).
-const strictNum = (v: any): number | null =>
-  typeof v === 'number' && Number.isFinite(v) ? v
-  : typeof v === 'string' && /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v.trim()) ? Number(v.trim()) : null;
+// dec29-next60: delegate — the local copy returned Infinity for a
+// 400-digit usageLimit/maxDiscount string (unlimited / cap dropped).
+const strictNum = (v: any): number | null => parseStrictNumber(v);
 const numOrNull = (v: any) => v === '' || v == null ? null : strictNum(v);
 const intOrNull = (v: any) => { const n = numOrNull(v); return n == null ? null : Math.floor(n); };
 const dateOrNull = (v: any) => { if (!v) return null;

@@ -185,8 +185,11 @@ export function ThemeStore({themes:themesRaw,categories:categoriesRaw,user:initi
     lowercase "all" pill sat beside All filtering to nothing). */
  const {themes,categories}=useMemo(()=>{
   const seenCat=new Set<string>(['all']);
+  /* 80x "Cat" category printed whole as a filter pill (next83
+     probe; name/desc were capped next61, category/style were
+     not) — cap like name/desc. */
   const cats=['All',...(Array.isArray(categoriesRaw)?categoriesRaw:[])
-   .map((c:any)=>txt(c).trim())
+   .map((c:any)=>txt(c).trim().slice(0,40))
    .filter(c=>c&&!seenCat.has(c.toLowerCase())
     &&!!seenCat.add(c.toLowerCase()))];
   const canon=(c:string)=>cats.find(x=>x.toLowerCase()===c.toLowerCase())||c;
@@ -195,21 +198,31 @@ export function ThemeStore({themes:themesRaw,categories:categoriesRaw,user:initi
    .filter((t:any)=>t&&typeof t==='object'&&txt(t.key).trim()
     &&!seenKey.has(txt(t.key).trim().toLowerCase())
     &&!!seenKey.add(txt(t.key).trim().toLowerCase()))
-   .map((t:any)=>{const key=txt(t.key).trim();return{key,
-    name:txt(t.name).trim()||key,desc:txt(t.desc),
-    category:canon(txt(t.category).trim()),style:txt(t.style).trim(),
+   .map((t:any)=>{const key=txt(t.key).trim().slice(0,40);return{key, /* 240-char key printed whole in same-name labels/aria (next84) */
+    /* Unbounded name/desc blew the card out (next61 probe). */
+    name:(txt(t.name).trim()||key).slice(0,80),desc:txt(t.desc).slice(0,160),
+    category:canon(txt(t.category).trim().slice(0,40)),style:txt(t.style).trim().slice(0,80),
     /* Blank/foreign img rendered a broken-image icon (next55). */
     img:/^(\/(?![/\\])|https:\/\/)/.test(txt(t.img).trim())?txt(t.img).trim():'',
     accent:/^#[0-9a-fA-F]{3,8}$/.test(txt(t.accent).trim())
      ?txt(t.accent).trim():'#6d28d9'};});
+  /* A theme whose category had no pill (corrupt/renamed category)
+     was reachable only under All, its category unfilterable
+     (next61 probe: "Atlantis"). Give it its pill. */
+  list.forEach(t=>{if(t.category&&!cats.some(c=>c.toLowerCase()===t.category.toLowerCase()))
+   cats.push(t.category);});
   return{themes:list,categories:cats};
  },[themesRaw,categoriesRaw]);
  /* Two themes sharing a name gave identical Preview/Use labels —
     a screen-reader user could not tell which Studio (next55). */
  const nameCount=new Map<string,number>();
  themes.forEach(t=>nameCount.set(t.name.toLowerCase(),(nameCount.get(t.name.toLowerCase())||0)+1));
- const label=(t:StoreTheme)=>nameCount.get(t.name.toLowerCase())!>1
-  ?`${t.name} (${t.category||t.key})`:t.name;
+ /* Same name AND category still gave identical Preview/Use
+    labels (next61 probe: two "Studio (Home)") — key breaks it. */
+ const label=(t:StoreTheme)=>{if(nameCount.get(t.name.toLowerCase())!<=1)return t.name;
+  const sameCat=themes.filter(x=>x.name.toLowerCase()===t.name.toLowerCase()
+   &&x.category.toLowerCase()===t.category.toLowerCase()).length;
+  return sameCat>1?`${t.name} (${t.key})`:`${t.name} (${t.category||t.key})`;};
  const [cat,setCat]=useState('All');
  const [openKey,setOpenKey]=useState<string|null>(null);
  const [device,setDevice]=useState<'desktop'|'mobile'>('desktop');
@@ -218,6 +231,8 @@ export function ThemeStore({themes:themesRaw,categories:categoriesRaw,user:initi
  const filtersRef=useRef<HTMLDivElement>(null);
  const lastFocus=useRef<HTMLElement|null>(null);
  const pushedRef=useRef(false);
+ const openKeyRef=useRef<string|null>(null);
+ openKeyRef.current=openKey;
  const visible=useMemo(()=>themes.filter(t=>cat==='All'||t.category===cat),[themes,cat]);
  const open=themes.find(t=>t.key===openKey)||null;
  /* Signed-in "Use X" went to /dashboard and silently dropped the
@@ -230,9 +245,30 @@ export function ThemeStore({themes:themesRaw,categories:categoriesRaw,user:initi
     button/gesture closes the preview instead of leaving Storvia.
     UI close (X/Esc/backdrop) pops that same entry; popstate below
     does the actual close + focus restore either way. */
+ /* next146: closing restored focus to the opener card, but the
+    browser's scroll restoration for the pushed history entry ran
+    after the popstate handler and threw the page back to the top
+    (desktop) / a random section (mobile) — focus sat off-screen
+    on the card and the visitor lost their place; after stepping
+    Next/Prev it also landed on the opener, not the theme they
+    were viewing. Restore after two frames (past scroll
+    restoration), to the current theme's card when visible. */
+ const restoreFocus=useCallback(()=>{
+  const key=openKeyRef.current;
+  const btn=key?document.querySelector<HTMLElement>(
+   `[data-theme-open="${CSS.escape(key)}"]`):null;
+  const target=(btn&&btn.offsetParent!==null)?btn:lastFocus.current;
+  if(!target)return;
+  let done=false;
+  const run=()=>{if(done)return;done=true;
+   target.focus({preventScroll:true});
+   target.scrollIntoView({block:'center',behavior:'auto'});};
+  requestAnimationFrame(()=>requestAnimationFrame(run));
+  setTimeout(run,120); /* rAF stalls in a backgrounded tab */
+ },[]);
  const close=useCallback(()=>{
   if(pushedRef.current){pushedRef.current=false;history.back();return;}
-  setOpenKey(null);lastFocus.current?.focus?.();},[]);
+  setOpenKey(null);restoreFocus();},[restoreFocus]);
  const step=useCallback((dir:1|-1)=>{
   if(!open)return;
   const list=visible.length?visible:themes;
@@ -243,13 +279,22 @@ export function ThemeStore({themes:themesRaw,categories:categoriesRaw,user:initi
   if(next)setOpenKey(next.key);
  },[open,visible,themes]);
 
+ const wasOpenRef=useRef(false);
  useEffect(()=>{
-  if(!open)return;
+  if(!open){wasOpenRef.current=false;return;}
   const prevOverflow=document.body.style.overflow;
   document.body.style.overflow='hidden';
   if(scrollRef.current)scrollRef.current.scrollTop=0;
-  dialogRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+  /* Autofocus only on open: stepping Next/Prev re-ran this effect
+     and stole focus to Close, so a keyboard seller lost their
+     place after every step (next86 probe). */
+  if(!wasOpenRef.current)
+   dialogRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+  wasOpenRef.current=true;
   const onKey=(e:KeyboardEvent)=>{
+   /* A confirm over the preview owns Escape/arrows/Tab: one press
+      used to close/step the preview behind it too (next98). */
+   if(document.querySelector('[data-sv-overlay]'))return;
    if(e.key==='Escape'){e.preventDefault();close();}
    else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
     /* Inside the scrollable preview, arrows scroll the mock (native);
@@ -267,14 +312,17 @@ export function ThemeStore({themes:themesRaw,categories:categoriesRaw,user:initi
     else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
    }
   };
-  const onPop=()=>{pushedRef.current=false;setOpenKey(null);
-   lastFocus.current?.focus?.();};
+  const onPop=()=>{/* Back that closed a confirm over the preview
+     lands on our svThemePreview entry: preview stays (next98). */
+   if((history.state as any)?.svThemePreview)return;
+   pushedRef.current=false;setOpenKey(null);
+   restoreFocus();};
   document.addEventListener('keydown',onKey);
   window.addEventListener('popstate',onPop);
   return ()=>{document.body.style.overflow=prevOverflow;
    document.removeEventListener('keydown',onKey);
    window.removeEventListener('popstate',onPop);};
- },[open,close,step]);
+ },[open,close,step,restoreFocus]);
 
  const openPreview=(t:StoreTheme,el:HTMLElement)=>{
   lastFocus.current=el;setDevice(window.innerWidth<640?'mobile':'desktop');
@@ -298,7 +346,7 @@ export function ThemeStore({themes:themesRaw,categories:categoriesRaw,user:initi
   <i/><i/><i/><em>your-store preview</em>
   <b className="sv-sample-badge">Sample</b></span>;
 
- return <div className="sv-tstore">
+ return <div dir="ltr" className="sv-tstore">
   <div className="sv-tstore-filters" role="group" aria-label="Filter themes by category"
    ref={filtersRef} onKeyDown={onFilterKeys}>
    {categories.map(c=>{
@@ -321,7 +369,7 @@ export function ThemeStore({themes:themesRaw,categories:categoriesRaw,user:initi
       {MOCKS[t.key.toLowerCase()]?<ThemeMock themeKey={t.key}/>
        :t.img?<img src={t.img} alt="" width={1200} height={800} loading="lazy" decoding="async"/>
        :<div aria-hidden="true" style={{minHeight:180,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:800,background:'#f1f5f9'}}>{t.name}</div>}
-      <button type="button" className="sv-tcard-open"
+      <button type="button" className="sv-tcard-open" data-theme-open={t.key}
        aria-label={`Preview the ${label(t)} theme (sample preview)`}
        onClick={e=>openPreview(t,e.currentTarget)}>
        <span className="sv-tcard-hover" aria-hidden="true">Preview</span>

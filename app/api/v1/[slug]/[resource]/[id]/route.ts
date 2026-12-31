@@ -6,10 +6,11 @@ import {authenticateApiKey,hasScope,apiResourceDto,apiOrderDto,apiProductDto,typ
 import {assertStoreWritable,requireWritableStore} from '@/lib/tenant';
 import {appendOrderTimeline,canOrderTransition} from '@/lib/order-detail';
 import {sharedRateLimited} from '@/lib/auth-guard';
-import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';
+import {emitWebhook,productWebhookData} from '@/lib/webhooks-out';
 import {jsonRoute} from '@/lib/api-error';
 import {readTextCapped} from '@/lib/capped-body';
 import {parseStrictNumber} from '@/lib/validation';
+import {runForwardTransitionEffects} from '@/lib/order-transition-effects'; // dec31-next134
 const READ:Record<string,ApiScope>={products:'read:products',orders:'read:orders',customers:'read:customers'};
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 async function auth(req:Request,slug:string,resource:string,scope:ApiScope):Promise<{ctx:any}|{error:NextResponse}>{
@@ -19,7 +20,8 @@ async function auth(req:Request,slug:string,resource:string,scope:ApiScope):Prom
  return{ctx:a.ctx};
 }
 async function GETHandler(req:Request,{params}:{params:Promise<{slug:string;resource:string;id:string}>}){
- const{slug,resource,id}=await params;const scope=READ[resource];
+ const{slug,resource,id}=await params;
+ const scope=Object.prototype.hasOwnProperty.call(READ,resource)?READ[resource]:undefined;
  if(!scope)return err('Unknown resource.',404);
  const a=await auth(req,slug,resource,scope);if('error' in a)return a.error;
  const sid=a.ctx.store.id;
@@ -69,8 +71,14 @@ async function PATCHHandler(req:Request,{params}:{params:Promise<{slug:string;re
       actor:'api:'+a.ctx.key.name})}:{})}});
   if(!r.count)return err('Order status changed just now. Re-read and try again.',409);
   const data=await prisma.order.findFirst({where:{id,storeId:sid},include:{items:true}});
-  emitWebhook(sid,'order.updated',orderWebhookData(data)).catch(()=>{});
-  return NextResponse.json({ok:true,data:apiOrderDto(data)});
+  // dec31-next134: not a bare-status door — forward transitions run
+  // the seller PATCH effects (activation, loyalty/CAPI, status mail);
+  // webhook only on an actual transition, same-status replay heals.
+  const warning=await runForwardTransitionEffects({store:a.ctx.store,order:data,
+   from:existing.status,to:status,origin:new URL(req.url).origin,
+   actorLabel:'api:'+a.ctx.key.name,logRef:slug});
+  return NextResponse.json({ok:true,data:apiOrderDto(data),
+   ...(warning ? { warning } : {})});
  }
  // Product edits obey the same paused-plan read-only gate as the dashboard
  // (order fulfilment above stays allowed, reads stay allowed).

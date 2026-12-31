@@ -12,6 +12,8 @@ import { parseTags } from '@/lib/customer-segments';
 import { hasApp } from '@/lib/apps';
 import { abandonedStats, parseCartItems } from '@/lib/abandoned-cart';
 import { isOwnerAdmin } from '@/lib/tenant';
+import { collectedMinorOf } from '@/lib/returns'; // dec31-next122 paid-cancel gate
+import { orderReactivationBlocked } from '@/lib/order-detail'; // dec31-next124
 import { assessOrdersRisk, riskPill } from '@/lib/fraud';
 import { EmptyState } from '@/components/empty-state';
 import styles from './orders.module.css';
@@ -19,6 +21,7 @@ import { PanelPagination } from '@/components/panel-pagination';
 import { parsePerPage } from '@/components/panel-pagination-util';
 
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Orders'}; // dec30-next99 own tab title (was layout default)
 
 export default async function Page({ params, searchParams }: {
   params: Promise<{ storeSlug: string }>;
@@ -46,7 +49,10 @@ export default async function Page({ params, searchParams }: {
   const page = Math.min(p.page, pages);
   const orders = await prisma.order.findMany({
     // Stable order (sort + id tiebreak): pages never duplicate/skip rows.
-    where, orderBy: [ordersOrderBy(p.sort), { id: 'desc' }], include: { items: true },
+    where, orderBy: [ordersOrderBy(p.sort), { id: 'desc' }],
+    // Live refunds only: a cancelled order with one cannot be
+    // reactivated (API 409), so the row must know (next124).
+    include: { items: true, refunds: { where: { status: { in: ['pending', 'processing', 'paid'] } }, select: { status: true } } },
     skip: (page - 1) * perPage, take: perPage,
   });
   const risks = await assessOrdersRisk(ctx.store.id, orders).catch(() => new Map());
@@ -131,7 +137,7 @@ export default async function Page({ params, searchParams }: {
           <EmptyState compact bare kind="orders" filtered={!!filtered}
             action={filtered ? undefined : { label: 'View your store', href: `/s/${storeSlug}` }} />
         ) : (
-          <OrdersTable slug={storeSlug} currency={currency} canExport={admin}
+          <OrdersTable slug={storeSlug} currency={currency} canExport={admin} canManage={admin}
             rows={orders.map((o) => {
               const pill = riskPill(risks.get(o.id));
               return {
@@ -141,6 +147,8 @@ export default async function Page({ params, searchParams }: {
                 itemsCount: o.items.reduce((a, it) => a + it.quantity, 0),
                 subtotal: o.subtotal, discount: o.discount, shipping: o.shipping, tax: o.tax,
                 total: o.total, discountCode: o.discountCode, createdAt: o.createdAt.toISOString(),
+                cancelBlocked: collectedMinorOf(o) - ((o as any).refundedMinor || 0) > 0,
+                reactivateBlocked: o.status === 'cancelled' && orderReactivationBlocked((o as any).paymentStatus, (o as any).refunds?.map((r: any) => r.status)),
                 risk: pill ? { ...pill, title: risks.get(o.id)!.flags.map((x: any) => x.label).join('; ') } : null,
               };
             })} />

@@ -8,6 +8,7 @@ import {request as httpsRequest} from 'node:https';
 import {encryptCredentials,decryptCredentials} from './payment-connections';
 import {isPrivateIp} from './private-ip';
 import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
+import {logEvent} from './observability'; // next143
 
 export const WEBHOOK_EVENTS=['order.created','order.updated','order.refunded','return.requested','return.updated','refund.created','refund.paid','product.created','product.updated','product.deleted','customer.created','webhook.test'] as const;
 export const generateWebhookSecret=()=>'whsec_'+randomBytes(24).toString('base64url');
@@ -59,7 +60,7 @@ async function attempt(delivery:any,sub:any):Promise<boolean|'error'>{
  // caller loaded it must not be sent to with stale url/secret/counts.
  let fresh:any;
  try{fresh=await (prisma as any).webhookSubscription.findUnique({where:{id:sub.id}})}
- catch(e:any){console.error('[webhooks] subscription read failed:',delivery.id,e?.code||'',e instanceof Error?e.message:e);return 'error'}
+ catch(e:any){logEvent('error','webhooks.subscription_read_failed',{deliveryId:delivery.id,err:e?.code||'',message:e instanceof Error?e.message:String(e)});return 'error'}
  if(!fresh||!fresh.active)return false;
  sub=fresh;
  // Claim CAS: exactly one worker (emit vs cron retry vs concurrent retry)
@@ -70,7 +71,7 @@ async function attempt(delivery:any,sub:any):Promise<boolean|'error'>{
   where:{id:delivery.id,status:delivery.status,attempts:delivery.attempts,
    ...(delivery.status==='sending'?{updatedAt:delivery.updatedAt}:{})},
   data:{status:'sending'}})
-  .catch((e:any)=>{console.error('[webhooks] claim failed:',delivery.id,e?.code||'',e instanceof Error?e.message:e);return null});
+  .catch((e:any)=>{logEvent('error','webhooks.claim_failed',{deliveryId:delivery.id,err:e?.code||'',message:e instanceof Error?e.message:String(e)});return null});
  if(!claim)return 'error';
  if(!claim.count)return false;
  const body=delivery.payload;
@@ -120,25 +121,25 @@ async function attempt(delivery:any,sub:any):Promise<boolean|'error'>{
   attempts,lastStatusCode:code,lastError:error.slice(0,300),
   status:ok?'delivered':attempts>=MAX_ATTEMPTS?'dead':'failed',
   deliveredAt:ok?new Date():null,nextAttemptAt:ok||attempts>=MAX_ATTEMPTS?null:new Date(Date.now()+backoffMs(attempts))}})
-  .catch((e:any)=>{console.error('[webhooks] finalize failed:',delivery.id,e?.code||'',e instanceof Error?e.message:e);return null})
+  .catch((e:any)=>{logEvent('error','webhooks.finalize_failed',{deliveryId:delivery.id,err:e?.code||'',message:e instanceof Error?e.message:String(e)});return null})
   .then((r:any)=>r!==null);
  if(!finalized)return 'error';
  if(ok){
   await (prisma as any).webhookSubscription.updateMany({where:{id:sub.id},
    data:{failureCount:0,lastDeliveredAt:new Date()}})
-   .catch((e:any)=>console.error('[webhooks] failure-count reset failed:',sub.id,e?.code||'',e instanceof Error?e.message:e));
+   .catch((e:any)=>logEvent('error','webhooks.failure_count_reset_failed',{subscriptionId:sub.id,err:e?.code||'',message:e instanceof Error?e.message:String(e)}));
  }else{
   // Atomic increment, then decide auto-disable from the RETURNED count —
   // never from the stale in-memory sub.failureCount (concurrent failures
   // each saw the same value and the >=25 disable never fired).
   const updated=await (prisma as any).webhookSubscription.update({where:{id:sub.id},
    data:{failureCount:{increment:1},lastFailedAt:new Date()}})
-   .catch((e:any)=>{console.error('[webhooks] failure-count increment failed (auto-disable may not fire):',sub.id,e?.code||'',e instanceof Error?e.message:e);return null});
+   .catch((e:any)=>{logEvent('error','webhooks.failure_count_increment_failed',{subscriptionId:sub.id,err:e?.code||'',message:e instanceof Error?e.message:String(e)});return null});
   if(updated&&updated.failureCount>=25)
    // Stop hammering a dead endpoint; seller re-enables in Settings → Developer.
    await (prisma as any).webhookSubscription.updateMany({
     where:{id:sub.id,active:true,failureCount:{gte:25}},data:{active:false}})
-    .catch((e:any)=>console.error('[webhooks] auto-disable failed:',sub.id,e?.code||'',e instanceof Error?e.message:e));
+    .catch((e:any)=>logEvent('error','webhooks.auto_disable_failed',{subscriptionId:sub.id,err:e?.code||'',message:e instanceof Error?e.message:String(e)}));
  }
  return ok;
 }
@@ -146,7 +147,7 @@ async function attempt(delivery:any,sub:any):Promise<boolean|'error'>{
 // bearer/otp/securedKey/hashKey/salt/passphrase/databaseUrl rode into
 // seller webhook payloads while the settings payload stripped them.
 // Depth-capped + proto keys dropped, same as the settings walker.
-const SECRET_KEY=/(^key$|token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
+const SECRET_KEY=/(^key$|token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|storecreditcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
 // next40: batch63 settings shapes (pin/cvv/cardNumber, bank* except the
 // shopper-visible bankDetails/bankTransferEnabled, slugHistory) were
 // stripped from the settings payload but rode into this output.
@@ -199,7 +200,7 @@ export async function emitWebhook(storeId:string,event:string,data:any,onlySubsc
   }));
   const sent=results.filter(r=>r.status==='fulfilled'&&r.value===true).length;
   return{queued:matching.length,sent};
- }catch(e:any){console.error('[webhooks] emit failed:',storeId,event,e?.code||'',e instanceof Error?e.message:e);return{queued:0,sent:0}}
+ }catch(e:any){logEvent('error','webhooks.emit_failed',{storeId,eventName:event,err:e?.code||'',message:e instanceof Error?e.message:String(e)});return{queued:0,sent:0}}
 }
 /** Retry due deliveries (cron). Bounded batch. Also recovers deliveries
  *  orphaned in 'pending' (process died between create and first attempt)
@@ -220,13 +221,13 @@ export async function retryDueWebhooks(limit=50,deadlineMs=50_000){ // batch64: 
   orderBy:{nextAttemptAt:'asc'},take:limit})
   // List failure is NOT "nothing due": cron recorded ok retried=0
   // while every delivery sat unsent (same class media-gc fixed).
-  .catch((e:any)=>{console.error('[webhooks] retry list failed:',e?.code||'',e instanceof Error?e.message:e);return null;});
+  .catch((e:any)=>{logEvent('error','webhooks.retry_list_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)});return null;});
  let delivered=0,attemptFailed=0,remaining=0;const listFailed=due===null;
  const deadline=Date.now()+Math.min(300_000,Math.max(1_000,deadlineMs));
  const dueList=due||[];
  for(let di=0;di<dueList.length;di++){const d=dueList[di];
   if(Date.now()>deadline){remaining=dueList.length-di;
-   console.error('[webhooks] deadline exceeded:',remaining,'deliveries not reached');break}
+   logEvent('warn','webhooks.retry_deadline_exceeded',{remaining});break}
   if(!d.subscription.active)continue;
   const r=await attempt(d,d.subscription);
   if(r===true)delivered++;else if(r==='error')attemptFailed++}
@@ -234,14 +235,14 @@ export async function retryDueWebhooks(limit=50,deadlineMs=50_000){ // batch64: 
   where:{status:{in:['delivered','dead']},
    createdAt:{lt:new Date(now.getTime()-90*24*3600_000)}},
   select:{id:true},take:1000})
-  .catch((e:any)=>{console.error('[webhooks] prune list failed:',e?.code||'',e instanceof Error?e.message:e);return null;});
+  .catch((e:any)=>{logEvent('error','webhooks.prune_list_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)});return null;});
  // pruned = rows actually deleted, not rows listed: a failed delete
  // claimed the PII payloads were gone when they were not.
  let pruned=0,pruneFailed=stale===null;
  if(stale?.length){
   const del=await (prisma as any).webhookDelivery.deleteMany({
    where:{id:{in:stale.map((s:any)=>s.id)}}})
-   .catch((e:any)=>{console.error('[webhooks] prune delete failed:',e?.code||'',e instanceof Error?e.message:e);return null;});
+   .catch((e:any)=>{logEvent('error','webhooks.prune_delete_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)});return null;});
   if(del)pruned=del.count;else pruneFailed=true;
  }
  return{retried:(due||[]).length-remaining,delivered,pruned,listFailed,pruneFailed,attemptFailed,remaining,deadlineExceeded:remaining>0};
@@ -251,5 +252,21 @@ export const orderWebhookData=(o:any)=>({id:o.id,number:o.number,status:o.status
  tax:o.tax,total:o.total,refundedMinor:o.refundedMinor||0,email:o.email,name:o.name,city:o.city,
  items:(o.items||[]).map((i:any)=>({productId:i.productId,title:i.title,variant:i.variant,price:i.price,quantity:i.quantity})),
  createdAt:o.createdAt,updatedAt:o.updatedAt});
+export const customerWebhookData=(c:any)=>({id:c.id,name:c.name,email:c.email,phone:c.phone,city:c.city,createdAt:c.createdAt});
+// dec31-next148: refund.created/paid payload. storeCreditCode is a bearer
+// gift-card code and providerRef a payment reference — never in webhooks.
+// next149: return.updated payload. Deliberately excludes customerEmail/
+// customerPhone/photoUrl/reasonNote/declineReason (PII / customer-supplied).
+export const returnWebhookData=(c:any,orderNumber?:string)=>({id:c.id,number:c.number,
+ kind:c.kind,outcome:c.outcome,status:c.status,orderId:c.orderId,
+ orderNumber:orderNumber||c.order?.number||null,createdBy:c.createdBy,
+ createdAt:c.createdAt,decidedAt:c.decidedAt||null,receivedAt:c.receivedAt||null,
+ completedAt:c.completedAt||null,replacementOrderId:c.replacementOrderId||null});
+export const refundWebhookData=(r:any,orderNumber?:string)=>({id:r.id,number:r.number,orderId:r.orderId,
+ orderNumber:orderNumber||r.order?.number||null,returnCaseId:r.returnCaseId||null,
+ amountMinor:r.amountMinor,currency:r.currency,method:r.method,status:r.status,
+ createdAt:r.createdAt,paidAt:r.paidAt||null});
+// kind included (next142): kind-change/digital-flip doors emit
+// product.updated, and without it the payload showed no changed field.
 export const productWebhookData=(p:any)=>({id:p.id,title:p.title,slug:p.slug,price:p.price,compareAt:p.compareAt,
- stock:p.stock,sku:p.sku,status:p.status,featured:p.featured,createdAt:p.createdAt,updatedAt:p.updatedAt});
+ stock:p.stock,sku:p.sku,status:p.status,featured:p.featured,kind:p.kind,collectionId:p.collectionId??null,tags:p.tags,createdAt:p.createdAt,updatedAt:p.updatedAt}); // collectionId/tags next143: bulk set-collection/add-tags events must show the changed field

@@ -11,16 +11,20 @@ import { humanError, NETWORK_ERROR } from '@/lib/human-status';
 import { useConfirm } from './modal-drawer';
 import { useUnsavedGuard } from './use-unsaved-guard';
 import { SaveStatus } from './save-status';
+import { panelLabel } from './panel-label';
+import { panelDate } from './panel-date';
 
 export type CrmAddress = { id: string; label: string; name: string; phone: string; line: string; city: string; country: string; isDefault: boolean };
 export type TimelineItem = { id: string; kind: string; body: string; actor: string; at: string };
 
 async function crm(slug: string, body: any) {
-  const r = await fetch(`/api/dashboard/${slug}/crm`, {
+  const r = await fetch(`/api/dashboard/${encodeURIComponent(slug)}/crm`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok || d?.ok === false) throw new Error(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Customer update',dataSafe:'Nothing was changed.'}));
+  // ok:'false' / empty-200 read as saved (pinned note dirty cleared).
+  if (r.ok && d?.ok !== true) throw new Error('That change could not be confirmed — refresh and check before trying again.');
+  if (!r.ok) throw new Error(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Customer update',dataSafe:'Nothing was changed.'}));
   return d;
 }
 const KIND_LABEL: Record<string, string> = {
@@ -28,18 +32,39 @@ const KIND_LABEL: Record<string, string> = {
   order: 'Order', review: 'Review', created: 'Joined', updated: 'Updated',
 };
 const emptyAddr = { label: 'Home', name: '', phone: '', line: '', city: '', country: '', isDefault: false };
+// Corrupt props (object tag/label/body, null rows, bad date) crashed the
+// whole customer page; normalise before first render and on echoes.
+const cStr = (v: any) => typeof v === 'string' ? v : '';
+// dec30-next93: 'VIP' + 'vip' listed as two tags; duplicate address/
+// timeline ids listed twice and inflated the Address book count.
+const normTags = (v: any): string[] => { if (!Array.isArray(v)) return [];
+  const seen = new Set<string>(); const out: string[] = [];
+  for (const t of v) { if (typeof t !== 'string' || !t.trim()) continue;
+    const k = t.trim().toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(t.trim()); } }
+  return out; };
+const dedupeById = <T extends { id: string }>(rows: T[]): T[] => {
+  const seen = new Set<string>(); return rows.filter(r => !seen.has(r.id) && seen.add(r.id)); };
+const normAddrs = (v: any): CrmAddress[] => dedupeById((Array.isArray(v) ? v : [])
+  .filter((a: any) => a && typeof a === 'object' && (typeof a.id === 'string' || typeof a.id === 'number'))
+  .map((a: any) => ({ id: String(a.id), label: cStr(a.label) || 'Address', name: cStr(a.name),
+    phone: cStr(a.phone), line: cStr(a.line), city: cStr(a.city), country: cStr(a.country),
+    isDefault: a.isDefault === true })));
+const normTimeline = (v: any): TimelineItem[] => dedupeById((Array.isArray(v) ? v : [])
+  .filter((t: any) => t && typeof t === 'object' && (typeof t.id === 'string' || typeof t.id === 'number'))
+  .map((t: any) => ({ id: String(t.id), kind: cStr(t.kind) || 'note', body: cStr(t.body),
+    actor: cStr(t.actor), at: cStr(t.at) && !isNaN(new Date(t.at).getTime()) ? t.at : '' })));
 
 export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, initialNote, initialAddresses, initialTimeline }: {
   slug: string; customerId: string; canManage: boolean;
   initialTags: string[]; initialNote: string; initialAddresses: CrmAddress[]; initialTimeline: TimelineItem[];
 }) {
   const router = useRouter(); const confirm = useConfirm();
-  const [tags, setTags] = useState(initialTags);
+  const [tags, setTags] = useState(() => normTags(initialTags));
   const [tagInput, setTagInput] = useState('');
-  const [note, setNote] = useState(initialNote); const [savedNote, setSavedNote] = useState(initialNote);
+  const [note, setNote] = useState(() => cStr(initialNote)); const [savedNote, setSavedNote] = useState(() => cStr(initialNote)); // object note read '[object Object]' (next93)
   const [newNote, setNewNote] = useState('');
-  const [addresses, setAddresses] = useState(initialAddresses);
-  const [timeline, setTimeline] = useState(initialTimeline);
+  const [addresses, setAddresses] = useState(() => normAddrs(initialAddresses));
+  const [timeline, setTimeline] = useState(() => normTimeline(initialTimeline));
   const [addrForm, setAddrForm] = useState<any>(null); // null=closed, {...,id?}=editing
   const [addrSnap, setAddrSnap] = useState('');
   const acting = useRef(false);
@@ -69,17 +94,24 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
     setBusy(true); setErrs(e => ({ ...e, [slot]: '' }));
     try { await fn(); } catch (e: any) { setErrs(er => ({ ...er, [slot]: e?.message && e.message !== 'Failed to fetch' ? e.message : NETWORK_ERROR('Customer update') })); } finally { setBusy(false); if (!held) acting.current = false; }
   }
-  const addressesFrom = (d: any) => {
+  const addressesFrom = (d: any, ok?: (list: CrmAddress[]) => boolean) => {
     if (!Array.isArray(d?.addresses)) throw new Error('That change could not be confirmed — refresh and check before trying again.');
-    return d.addresses;
+    const list = normAddrs(d.addresses);
+    // Stale echo (default still on the old address, deleted address
+    // still listed, saved address missing) toasted done over no change.
+    if (ok && !ok(list)) throw new Error('That change could not be confirmed — nothing here was cleared. Refresh and check before trying again.');
+    return list;
   };
   const saveTags = async (next: string[], restore = '') => {
     let ok = true;
     await run(async () => {
       try {
         const d = await crm(slug, { action: 'tags-set', customerId, tags: next });
-        if (!Array.isArray(d?.tags)) throw new Error('Tags could not be confirmed — refresh and check.');
-        setTags(d.tags); toast.success('Tags saved.'); router.refresh();
+        // Echo missing the tag just added toasted "Tags saved." and ate it.
+        if (!Array.isArray(d?.tags)
+          || JSON.stringify(normTags(d.tags)) !== JSON.stringify(normalizeTags(next)))
+          throw new Error('Tags could not be confirmed — refresh and check before trying again.');
+        setTags(normTags(d.tags)); toast.success('Tags saved.'); router.refresh();
       } catch (e) { ok = false; throw e; }
     }, 'tag');
     // A failed save used to eat the typed tag (input cleared first) —
@@ -116,8 +148,8 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
           <button className="btn secondary" style={{minHeight:44}} disabled={busy || !tagInput.trim()} onClick={addTag}>Add</button>
         </div>}
         {errs.tag && <p id="crm-tag-err" role="alert" style={{margin:'8px 0 0',color:'#b91c1c',fontWeight:650}}>{errs.tag}</p>}
-        <h3>Pinned note</h3>
-        {canManage ? <>
+        {canManage && <><h3>Pinned note</h3>
+        <>
           <textarea className="input" aria-label="Pinned note" rows={2} value={note} maxLength={2000}
             placeholder="Private staff note — never shown to the customer"
             onChange={(e) => setNote(e.target.value)} />
@@ -126,11 +158,14 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
             {(note !== savedNote || savedNote) && <SaveStatus dirty={note !== savedNote} busy={busy} />}
             <button className="btn secondary" style={{ minHeight: 44 }} disabled={busy || note === savedNote}
               onClick={() => run(async () => {
-                await crm(slug, { action: 'note-set', customerId, note });
-                setSavedNote(note); router.refresh();
+                const sent = note;
+                const d = await crm(slug, { action: 'note-set', customerId, note: sent });
+                // A different-note echo set savedNote, so SaveStatus lied.
+                if (d?.note !== sent) throw new Error('Note could not be confirmed — your note is kept. Refresh and check before saving again.');
+                setSavedNote(d.note); router.refresh();
               }, 'note')}>Save note</button>
           </div>
-        </> : <p className="muted">{note || 'No note.'}</p>}
+        </></>}
       </div>
 
       <div className="card">
@@ -143,7 +178,7 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
             {canManage && <span className="row" style={{ gap: 6 }}>
               {!a.isDefault && <button className="btn secondary small" style={{minHeight:44}} disabled={busy} onClick={() => run(async () => {
                 const d = await crm(slug, { action: 'address-default', customerId, addressId: a.id });
-                setAddresses(addressesFrom(d)); toast.success('Default address set.'); router.refresh();
+                setAddresses(addressesFrom(d, l => l.some(x => x.id === a.id && x.isDefault))); toast.success('Default address set.'); router.refresh();
               }, 'addrList')}>Make default</button>}
               <button className="btn secondary small" style={{minHeight:44}} onClick={() => openAddr({ ...a })}>Edit</button>
               <button className="btn danger small" style={{minHeight:44}} disabled={busy} onClick={async () => {
@@ -153,7 +188,7 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
                 const addrAtTap = addrFormRef.current;
                 await run(async () => {
                 const d = await crm(slug, { action: 'address-delete', customerId, addressId: a.id });
-                setAddresses(addressesFrom(d));
+                setAddresses(addressesFrom(d, l => !l.some(x => x.id === a.id)));
                 // Typing in that address during the delete is kept unsaved.
                 if (addrFormRef.current?.id === a.id
                     && JSON.stringify(addrFormRef.current) === JSON.stringify(addrAtTap)) { setAddrForm(null); addrFormRef.current = null; }
@@ -174,7 +209,8 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
             run(async () => {
               const { id, ...address } = sentAddr;
               const d = await crm(slug, { action: id ? 'address-update' : 'address-add', customerId, addressId: id, address });
-              setAddresses(addressesFrom(d));
+              setAddresses(addressesFrom(d, l => l.some(x =>
+                x.line === String(address.line || '').trim() && (!id || x.id === String(id)))));
               // Newer address edits typed during the save stay open + dirty.
               if (JSON.stringify(addrFormRef.current) === JSON.stringify(sentAddr)) { setAddrForm(null); addrFormRef.current = null; toast.success('Address saved.'); }
               else { setAddrSnap(JSON.stringify(sentAddr)); toast.success('Address saved — newer edits are not saved yet.'); }
@@ -184,12 +220,12 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
             <div className="form-grid">
               {(['label', 'name', 'city'] as const).map((k) => (
                 <div key={k}><label htmlFor={`crm-addr-${k}`} style={{ textTransform: 'capitalize' }}>{k}</label>
-                  <input id={`crm-addr-${k}`} className="input" value={addrForm[k] || ''} onChange={(e) => { const n={ ...addrForm, [k]: e.target.value }; addrFormRef.current=n; setAddrForm(n); }} /></div>
+                  <input id={`crm-addr-${k}`} className="input" autoComplete="off" value={addrForm[k] || ''} onChange={(e) => { const n={ ...addrForm, [k]: e.target.value }; addrFormRef.current=n; setAddrForm(n); }} /></div>
               ))}
-              <div><label>Phone</label><PhoneInput value={addrForm.phone || ''} onChange={(v) => { const n={ ...addrForm, phone: v }; addrFormRef.current=n; setAddrForm(n); }} /></div>
-              <div><label>Country</label><CountrySelect valueMode="name" value={addrForm.country || ''} onChange={(v) => { const n={ ...addrForm, country: v }; addrFormRef.current=n; setAddrForm(n); }} /></div>
+              <div><label htmlFor="crm-addr-phone">Phone</label><PhoneInput id="crm-addr-phone" ariaLabel="Phone" autoComplete="off" value={addrForm.phone || ''} onChange={(v) => { const n={ ...addrForm, phone: v }; addrFormRef.current=n; setAddrForm(n); }} /></div>
+              <div><label htmlFor="crm-addr-country">Country</label><CountrySelect id="crm-addr-country" ariaLabel="Country" valueMode="name" value={addrForm.country || ''} onChange={(v) => { const n={ ...addrForm, country: v }; addrFormRef.current=n; setAddrForm(n); }} /></div>
               <div style={{ gridColumn: '1/-1' }}><label htmlFor="crm-addr-line">Address line</label>
-                <input id="crm-addr-line" className="input" value={addrForm.line || ''} aria-invalid={!!addrLineErr}
+                <input id="crm-addr-line" className="input" autoComplete="off" value={addrForm.line || ''} aria-invalid={!!addrLineErr}
                   aria-describedby={addrLineErr ? 'crm-addr-line-err' : undefined}
                   onChange={(e) => { const n={ ...addrForm, line: e.target.value }; addrFormRef.current=n; setAddrForm(n); setAddrLineErr(''); }} />
                 {addrLineErr && <p id="crm-addr-line-err" role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:650}}>{addrLineErr}</p>}</div>
@@ -223,8 +259,9 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); (e.currentTarget.nextElementSibling as HTMLButtonElement)?.click(); } }} />
           <button className="btn secondary" style={{minHeight:44}} disabled={busy || !newNote.trim()} onClick={() => { const sentNote = newNote; run(async () => {
             const d = await crm(slug, { action: 'note-add', customerId, body: sentNote });
-            if (!d?.data?.id) throw new Error('Note could not be confirmed — refresh and check before adding it again.');
-            setTimeline(tl => [d.data, ...tl]);
+            if (!d?.data?.id || d.data.body !== sentNote.trim() || d.data.kind !== 'note')
+              throw new Error('Note could not be confirmed — your note is kept. Refresh and check before adding it again.');
+            setTimeline(tl => [...normTimeline([d.data]), ...tl]);
             // Next note typed during the save stays, not cleared.
             if (newNoteRef.current === sentNote) { newNoteRef.current = ''; setNewNote(''); toast.success('Note added.'); }
             else toast.success('Note added — the newer note typed is not saved yet.');
@@ -235,13 +272,13 @@ export function CustomerCrmPanel({ slug, customerId, canManage, initialTags, ini
         <div style={{ display: 'grid', gap: 0 }}>
           {timeline.map((t) => (
             <div key={t.id} className="row between" style={{ gap: 10, padding: '8px 0', borderTop: '1px solid rgba(0,0,0,.06)', alignItems: 'flex-start' }}>
-              <span><span className="pill">{KIND_LABEL[t.kind] || t.kind}</span>{' '}
+              <span><span className="pill">{KIND_LABEL[t.kind] || panelLabel(t.kind)}</span>{' '}
                 {t.kind === 'order'
-                  ? <Link href={`/dashboard/${slug}/orders/${t.id.replace('order-', '')}`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}>{t.body}</Link>
+                  ? <Link href={`/dashboard/${encodeURIComponent(slug)}/orders/${encodeURIComponent(t.id.replace('order-', ''))}`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}>{t.body}</Link>
                   : t.body}
                 {t.actor && <span className="muted"> · {t.actor}</span>}</span>
               <span className="row" style={{ gap: 6, whiteSpace: 'nowrap' }}>
-                <span className="muted" style={{ fontSize: 12 }}>{new Date(t.at).toLocaleDateString()}</span>
+                <span className="muted" style={{ fontSize: 12 }}>{panelDate(t.at)}</span>
                 {canManage && t.kind === 'note' && <button className="btn danger small" style={{minWidth:44,minHeight:44}} aria-label="Delete note" disabled={busy}
                   onClick={async () => {
                     if (acting.current) return; acting.current = true;

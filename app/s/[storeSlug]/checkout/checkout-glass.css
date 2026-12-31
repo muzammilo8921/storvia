@@ -66,3 +66,14 @@
    whole form, so a one-row jump with the exact total sits on top. */
 .sv-checkout .sv-co-summary-jump{display:none!important}
 @media(max-width:760px){.sv-checkout .sv-co-summary-jump{display:flex!important}}
+
+/* dec30-next103: landscape phone / split-screen (short height, wide
+   enough for the two-column grid) — the sticky summary card is taller
+   than the viewport, so its bottom (kul rakam) stayed cut off below
+   the fold for most of the form and the summary jump button was
+   hidden above 760px width. Short screens: summary in flow like
+   phones, jump button with the exact total back on top. */
+@media(max-height:600px){
+  .sv-checkout .grid>.card:last-child{position:static}
+  .sv-checkout .sv-co-summary-jump{display:flex!important}
+}

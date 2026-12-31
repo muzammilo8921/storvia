@@ -1,0 +1,65 @@
+/* next117 zohaib — NEW public residuals after next116 (LOCAL ONLY).
+   Token scale 13/16/20/28, 8pt spacing, layered glass, 48px taps.
+   Scoped to public surfaces only; panels/storefront/OTP/POS untouched:
+   - .sv-home footer (home only, via .sv-foot-grid2 hook)
+   - .sv-docs-header nav + .sv-docs-main tables (docs/blog chrome)
+   - legal TOC chips (privacy/terms/refund inner-shell) */
+
+/* --- Home footer phones: ACCOUNT heading on its own line (was inline
+   with Login / Start free month, reading as a third link), and the
+   legal row fills evenly instead of an orphaned Accessibility. --- */
+@media(max-width:640px){
+  .sv-home .sv-foot-grid2 nav:last-child{flex-wrap:wrap;row-gap:0}
+  .sv-home .sv-foot-grid2 nav:last-child h3{flex:1 1 100%;margin:0}
+  .sv-home .sv-foot-grid2 nav:last-child a{min-height:48px}
+  .sv-home .sv-foot-grid2+div>span:nth-of-type(2){
+    display:flex;flex-wrap:wrap;gap:0 8px;width:100%}
+  .sv-home .sv-foot-grid2+div>span:nth-of-type(2) a{
+    flex:1 1 30%;justify-content:center;min-height:48px;
+    font-size:16px;padding:8px}
+}
+
+/* --- Docs/blog header nav phones: pills fill their row evenly
+   (API / Theme guide second row was ragged widths). --- */
+@media(max-width:640px){
+  .header.sv-docs-header.sv-docs-header .nav.sv-docs-nav .sv-docs-link,
+  .footer.sv-docs-footer.sv-docs-footer .sv-docs-nav .sv-docs-link{
+    flex:1 1 auto;display:inline-flex;align-items:center;
+    justify-content:center;text-align:center;min-height:48px}
+}
+
+/* --- Docs tables phones: stack each row (endpoint code was breaking
+   mid-word, "checkou/t", in a squeezed first column). Code keeps
+   13px and breaks only at slashes; description reads full width. --- */
+@media(max-width:640px){
+  .sv-docs-main.sv-docs-main table{display:block;width:100%}
+  .sv-docs-main.sv-docs-main thead{display:none}
+  .sv-docs-main.sv-docs-main tbody{display:block}
+  .sv-docs-main.sv-docs-main tr{
+    display:grid;grid-template-columns:minmax(0,1fr);gap:8px;
+    padding:16px;border-radius:16px;margin:0 0 8px;
+    background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(255,255,255,.68));
+    border:1px solid rgba(255,255,255,.85);
+    box-shadow:0 8px 24px rgba(120,100,40,.08),inset 0 1px 0 #fff}
+  .sv-docs-main.sv-docs-main td{
+    display:block;width:auto!important;max-width:none;padding:0;border:0;
+    font-size:16px;line-height:1.55;overflow-wrap:anywhere}
+  .sv-docs-main.sv-docs-main td code{
+    display:inline-block;max-width:100%;font-size:13px;
+    overflow-wrap:anywhere;word-break:normal}
+}
+
+/* --- Legal TOC chips phones (privacy/terms/refund): even 2-column
+   grid, equal-height glass chips (was ragged flex wrap with
+   2-line chips taller than their neighbours). --- */
+@media(max-width:900px){
+  .auth-glass.inner-shell:has(.legal-layout) .legal-nav{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .auth-glass.inner-shell:has(.legal-layout) .legal-nav a{
+    display:flex;align-items:center;min-height:56px;height:100%;
+    font-size:16px;line-height:1.35;padding:8px 16px;border-radius:16px}
+}
+@media(max-width:360px){
+  .auth-glass.inner-shell:has(.legal-layout) .legal-nav a{
+    padding:8px;font-size:13px}
+}

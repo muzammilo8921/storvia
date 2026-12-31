@@ -7,6 +7,7 @@ import {billingAdapter,billingDeps} from '@/lib/billing-server';
 import {checkRateLimit,clientIp} from '@/lib/rate-limit';
 import {jsonRoute} from '@/lib/api-error';
 import {readTextCapped} from '@/lib/capped-body';
+import {logEvent} from '@/lib/observability'; // next143
 export const dynamic='force-dynamic';
 // Pre-signature failures are uniform: "not connected" vs "bad signature"
 // must not tell an unauthenticated caller how owner billing is configured.
@@ -35,7 +36,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
   const bad=/signature|test mode|livemode/i.test(String(e?.message||''));
   if(bad)return uniformReject();
   // Post-signature processing failure: 500 so the provider retries.
-  console.error('[webhooks/billing] processing failed:',e instanceof Error?e.message:e);
+  logEvent('error','webhooks.billing.processing_failed',{message:e instanceof Error?e.message:String(e)});
   return NextResponse.json({error:'Webhook failed'},{status:500});
  }
 }

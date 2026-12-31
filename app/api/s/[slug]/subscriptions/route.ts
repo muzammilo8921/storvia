@@ -73,12 +73,16 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
   } else if (p.data.op === 'resume') {
     if (!live && sub.status !== 'paused')
       return NextResponse.json({error: 'This subscription cannot be resumed. Contact the store.'}, {status: 400});
-    data = {status: sub.status === 'trialing' ? 'trialing' : 'active', cancelAtPeriodEnd: false,
-      nextRenewalAt: sub.nextRenewalAt < new Date() ? addInterval(new Date(), sub.interval, sub.intervalCount) : sub.nextRenewalAt};
+    // dec29-next69: resume never moves nextRenewalAt. Pushing an overdue
+    // date a full interval from now manufactured a free cycle (no renewal
+    // order, cyclesDone unchanged, maxCycles/cancel-at-period-end evaded)
+    // from live and paused alike; an overdue resumed sub is simply due,
+    // so the sweep creates its renewal order. Skip is the deferral door.
+    data = {status: sub.status === 'trialing' || (sub.trialEndsAt && new Date(sub.trialEndsAt) > new Date()) ? 'trialing' : 'active', cancelAtPeriodEnd: false}; // dec29-next57: paused trial resume par trial kho jata tha
   } else if (p.data.op === 'skip') {
     if (!live)
       return NextResponse.json({error: 'Only an active subscription can skip a cycle.'}, {status: 400});
-    data = {nextRenewalAt: addInterval(sub.nextRenewalAt, sub.interval, sub.intervalCount)};
+    data = {nextRenewalAt: addInterval(sub.nextRenewalAt, sub.interval, sub.intervalCount), ...(sub.status === 'trialing' && sub.trialEndsAt ? {trialEndsAt: addInterval(sub.trialEndsAt, sub.interval, sub.intervalCount)} : {})}; // dec29-next57: skip par trial date purani reh jati thi
   } else {
     if (sub.minCycles && sub.cyclesDone < sub.minCycles)
       return NextResponse.json({error: `Minimum ${sub.minCycles} cycles — ${sub.cyclesDone} done. Contact the store to cancel earlier.`}, {status: 400});

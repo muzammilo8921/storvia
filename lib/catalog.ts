@@ -1,6 +1,7 @@
 import {parseTags} from '@/lib/products';
 import {isPurchasable} from '@/lib/product-options';
 import {isOffValue,parseStrictDate} from '@/lib/validation'; // next52 off-variant + preorder-date fail-closed
+import {latinDigits} from '@/lib/shopper-digits'; // dec31-next126 Urdu-digit rating/per
 /** Shared storefront catalog filtering/pagination (shop, collection, search).
  * Pure helpers so every listing surface applies price-adjacent facets
  * (rating/tag/vendor/type), sale/stock and paging identically. Price itself
@@ -11,14 +12,55 @@ export const RATING_FILTERS=[
  {value:'',label:'Koi bhi rating'},{value:'4',label:'4★ ya zyada'},
  {value:'3',label:'3★ ya zyada'},{value:'2',label:'2★ ya zyada'},{value:'1',label:'1★ ya zyada'}] as const;
 export function parseRatingFilter(v:unknown):number|undefined{
- const n=Number(v);return [1,2,3,4].includes(n)?n:undefined;}
+ // dec31-next126: rating=۴ (Urdu digit, WhatsApp-shared link) Number()
+ // se NaN ban kar chup chaap gir jata tha — sab rating dikh jati theen.
+ const n=Number(latinDigits(v??'').trim());return [1,2,3,4].includes(n)?n:undefined;}
 export const PAGE_SIZES=[12,24,48] as const;
 export const DEFAULT_PAGE_SIZE=24;
 export function parsePagination(sp:any):{page:number;perPage:number}{
- const per=Number(sp?.per);
+ const per=Number(latinDigits(sp?.per??'').trim());
  const perPage=(PAGE_SIZES as readonly number[]).includes(per)?per:DEFAULT_PAGE_SIZE;
- const raw=Math.floor(Number(sp?.page));
+ const raw=Math.floor(Number(latinDigits(sp?.page??'').trim()));
  return {page:Number.isFinite(raw)&&raw>0?Math.min(raw,10000):1,perPage};}
+/** dec31-next126: qeemat ke ilawa har chhant (collection/sort/rating/
+ * tag/brand/qisam/sale/stock/per) link mein ghalat/purani ho to chup
+ * chaap gir jati thi — select "Sab/Koi bhi" dikhata, chip koi nahi,
+ * shopper samajhta chhant lagi hai (masalan rating=5 par 1-star wali
+ * cheezein bhi, tag=garmi renamed ho to sab cheezein). Roman wajah,
+ * item ke naam ke saath; warna null. Price ki wajah priceFilterNotice
+ * (next125) alag deta hai. */
+export type CatalogResolved={collection:string;fixedCollection?:boolean;
+ sort:string;sortLabel:string;rating?:number;tag:string;vendor:string;
+ type:string;perPage:number;reviewsOn:boolean};
+export function catalogFilterNotice(sp:any,r:CatalogResolved):string|null{
+ const raw=(k:string)=>String((Array.isArray(sp?.[k])?sp[k][0]:sp?.[k])??'').trim().slice(0,100);
+ const shown=(v:string)=>v.length>40?v.slice(0,40)+'…':v;
+ const parts:string[]=[];
+ const col=raw('collection');
+ if(col&&!r.collection&&!r.fixedCollection)
+  parts.push(`"${shown(col)}" collection is store mein nahi mili — sab collections ki cheezein dikha rahe hain`);
+ const sort=raw('sort');
+ if(sort&&sort!==r.sort)
+  parts.push(sort==='rating'&&!r.reviewsOn
+   ?`star wali tarteeb is store par band hai — "${r.sortLabel}" tarteeb dikha rahe hain`
+   :`"${shown(sort)}" tarteeb nahi lagi — "${r.sortLabel}" tarteeb dikha rahe hain`);
+ const rating=raw('rating');
+ if(rating&&r.rating===undefined)
+  parts.push(!r.reviewsOn
+   ?`"${shown(rating)}" star wali chhant is store par band hai — koi bhi rating wali cheezein dikha rahe hain`
+   :`"${shown(rating)}" star wali chhant nahi lagi — 1 se 4 star tak chunta hai, is liye koi bhi rating wali cheezein dikha rahe hain`);
+ const facet=(k:string,resolved:string,label:string)=>{const v=raw(k);
+  if(v&&!resolved)parts.push(`"${shown(v)}" ${label} wali chhant is list ke saath nahi lagi — sab ${label} dikha rahe hain`);};
+ facet('tag',r.tag,'tag');facet('vendor',r.vendor,'brand');facet('type',r.type,'qisam');
+ const truthy=(k:string,label:string)=>{const v=raw(k).toLowerCase();
+  if(['true','yes','on','2'].includes(v))
+   parts.push(`"${label}" wali chhant link mein "${shown(raw(k))}" likhi thi, is liye nahi lagi — upar wale button se laga lein`);};
+ truthy('sale','Sale par hai');truthy('stock','Stock mein hai');
+ const per=raw('per');
+ if(per&&Number(latinDigits(per))!==r.perPage)
+  parts.push(`"${shown(per)} fi page" nahi hua — 12, 24 ya 48 chunta hai, is liye ${r.perPage} fi page dikha rahe hain`);
+ if(!parts.length)return null;
+ const s=parts.join('; ');return s.charAt(0).toUpperCase()+s.slice(1)+'. Paisay nahi katay.'}
 export function paginate<T>(items:T[],page:number,perPage:number){
  const total=items.length;
  const totalPages=Math.max(1,Math.ceil(total/perPage));

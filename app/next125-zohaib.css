@@ -1,0 +1,16 @@
+/* next125 zohaib — public pages + mobile visual QA.
+   Tap feedback: public shells still showed the browser's default
+   blue tap flash rgba(51,181,229,.4) on links/buttons (measured
+   390px home/faq/support/blog/privacy/login) — pill buttons already
+   opt out, plain links/logo/burger did not. The glass press states
+   are the feedback; the blue rectangle reads as a glitch over
+   lime/cream. */
+.sv-home a,.sv-home button,.sv-home summary,.sv-home label,
+.inner-shell a,.inner-shell button,.inner-shell summary,
+.inner-shell label,.inner-shell input,.inner-shell select,
+.inner-shell textarea,
+.auth-glass a,.auth-glass button,.auth-glass label,
+.sv-docs-header a,.sv-docs-header button,
+.sv-docs-main a,.sv-docs-main button,.sv-docs-main summary,
+.sv-docs-pager a,.sv-docs-footer a,.sv-docs-footer button
+{-webkit-tap-highlight-color:transparent}

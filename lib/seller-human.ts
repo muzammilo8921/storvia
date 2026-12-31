@@ -42,6 +42,11 @@ export function storeLiveView(input: {
   paymentPending?: boolean;
   /** Buyable + findable by shoppers. 0 = link works but nothing to buy
    *  yet — never say "can order" (draft/hidden/scheduled don't count). */
+  /** Plan pay/choose/renew API is store-owner only (next146): admin
+   *  and staff must be told to ask the owner, never urged to tap a
+   *  plan action that 403s (admin) or a page they cannot open (staff,
+   *  whose settings fix link Home already strips). */
+  canManagePlan?: boolean;
   productCount?: number;
   /** Products that exist but shoppers cannot buy/find yet (draft etc.). */
   unpublishedCount?: number;
@@ -62,17 +67,26 @@ export function storeLiveView(input: {
     reason: 'You closed the store. Shoppers see your paused message and cannot order.',
     fixLabel: 'Reopen store', fixHref: `${base}/settings#settings-store-availability`,
   };
+  const canPay = input.canManagePlan === true;
+  /* Grace/paused also follow a PAID period (cancelled/past_due):
+     "free month ended" told a paying seller their trial had just
+     ended — billing/plan-state fixed this, Home had not (next149). */
+  const endedWhat = input.planStatus === 'trialing' ? 'free month' : 'paid period';
   if (!input.planLive || input.planLevel === 'paused') return {
     live: false, label: 'Not live',
-    reason: 'Your free month and grace time have ended, so shoppers cannot open the store. Your data is safe — choose a plan to go live again.',
-    fixLabel: 'Choose a plan', fixHref: `${base}/settings/billing`,
+    reason: canPay
+      ? `Your ${endedWhat} and grace time have ended, so shoppers cannot open the store. Your data is safe — choose a plan to go live again.`
+      : `The ${endedWhat} and grace time have ended, so shoppers cannot open the store. Your data is safe — ask the store owner to choose a plan to go live again.`,
+    fixLabel: canPay ? 'Choose a plan' : 'View billing', fixHref: `${base}/settings/billing`,
   };
   if (input.planLevel === 'grace') return {
     live: true, label: '● Live',
     reason: input.paymentPending
       ? 'Shoppers can order. Your plan payment is being confirmed, so the store stays live.'
-      : `Shoppers can order, but your free month has ended. Choose a plan within ${days(input.graceDaysLeft ?? 0)} to stay live.`,
-    fixLabel: input.paymentPending ? null : 'Choose a plan',
+      : canPay
+        ? `Shoppers can order, but your ${endedWhat} has ended. Choose a plan within ${days(input.graceDaysLeft ?? 0)} to stay live.`
+        : `Shoppers can order, but the ${endedWhat} has ended. Ask the store owner to choose a plan within ${days(input.graceDaysLeft ?? 0)} to stay live.`,
+    fixLabel: input.paymentPending ? null : canPay ? 'Choose a plan' : 'View billing',
     fixHref: input.paymentPending ? null : `${base}/settings/billing`,
   };
   if (input.productCount === 0) {
@@ -97,15 +111,21 @@ export function storeLiveView(input: {
   };
   if (input.planStatus === 'cancelled') return {
     live: true, label: '● Live',
-    reason: input.daysLeft != null
-      ? `Shoppers can order. Your plan ends in ${days(input.daysLeft)} — renew to stay live.`
-      : 'Shoppers can order. Your plan is ending — renew to stay live.',
-    fixLabel: 'Renew plan', fixHref: `${base}/settings/billing`,
+    reason: canPay
+      ? input.daysLeft != null
+        ? `Shoppers can order. Your plan ends in ${days(input.daysLeft)} — renew to stay live.`
+        : 'Shoppers can order. Your plan is ending — renew to stay live.'
+      : input.daysLeft != null
+        ? `Shoppers can order. The plan ends in ${days(input.daysLeft)} — ask the store owner to renew to stay live.`
+        : 'Shoppers can order. The plan is ending — ask the store owner to renew to stay live.',
+    fixLabel: canPay ? 'Renew plan' : 'View billing', fixHref: `${base}/settings/billing`,
   };
   if (input.planStatus === 'past_due') return {
     live: true, label: '● Live',
-    reason: 'Shoppers can order, but your last plan payment failed. Update payment to stay live.',
-    fixLabel: 'Fix payment', fixHref: `${base}/settings/billing`,
+    reason: canPay
+      ? 'Shoppers can order, but your last plan payment failed. Update payment to stay live.'
+      : 'Shoppers can order, but the last plan payment failed — ask the store owner to fix payment to stay live.',
+    fixLabel: canPay ? 'Fix payment' : 'View billing', fixHref: `${base}/settings/billing`,
   };
   return {
     live: true, label: '● Live',

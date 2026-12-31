@@ -1,4 +1,5 @@
 import {prisma} from './prisma';
+import {panelSearchWordVariants} from './text-fold';
 
 // Owner products overview: every product on every store, platform-wide.
 export const PRODUCT_STATUSES=['active','draft','archived'] as const;
@@ -27,11 +28,12 @@ export function ownerProductWhere(f:OwnerProductFilters){
  if(f.stock==='low')where.stock={gt:0,lte:LOW_STOCK};
  if(f.stock==='in')where.stock={gt:LOW_STOCK};
  if(f.stock==='featured')where.featured=true;
- if(f.q)where.OR=[
-  {title:{contains:f.q}},{sku:{contains:f.q}},{slug:{contains:f.q}},
-  {description:{contains:f.q}},{store:{name:{contains:f.q}}},
-  {store:{owner:{email:{contains:f.q}}}},
- ];
+ if(f.q)where.AND=panelSearchWordVariants(f.q).map(vs=>({OR:vs.flatMap(v=>[
+  {title:{contains:v,mode:'insensitive'}},{sku:{contains:v,mode:'insensitive'}},
+  {slug:{contains:v,mode:'insensitive'}},{description:{contains:v,mode:'insensitive'}},
+  {store:{name:{contains:v,mode:'insensitive'}}},
+  {store:{owner:{email:{contains:v,mode:'insensitive'}}}},
+ ])})); // dec31-next119
  return where;
 }
 

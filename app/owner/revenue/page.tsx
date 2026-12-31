@@ -3,6 +3,7 @@ import { money } from '@/lib/utils';
 import { loadRevenueReport } from '@/lib/owner-revenue-data';
 import { RevenueBars } from '@/components/owner-revenue-bars';
 import { privatePageMetadata } from '@/lib/seo';
+import { panelLabel, planLabel } from '@/components/panel-label';
 import './revenue.css';
 
 export const dynamic = 'force-dynamic';
@@ -52,24 +53,24 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
         <table><thead><tr><th>Store</th><th>Plan</th><th>Orders</th><th>Revenue</th><th>Share</th></tr></thead>
         <tbody>{report.topStores.map(s => <tr key={s.storeId}>
           <td>{s.slug ? <Link href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" style={{ color: '#6d28d9', fontWeight: 700 }}>{s.name}</Link> : s.name}</td>
-          <td><span className="pill">{s.plan}</span></td><td>{s.orders}</td><td>{money(s.revenue)}</td><td><span className="rev-share"><i style={{ '--w': `${Math.min(100, Math.max(0, s.sharePct))}%` } as React.CSSProperties} />{s.sharePct}%</span></td></tr>)}</tbody></table>}
+          <td data-label="Plan"><span className="pill">{planLabel(s.plan)}</span></td><td data-label="Orders">{s.orders}</td><td data-label="Revenue">{money(s.revenue)}</td><td data-label="Share"><span className="rev-share"><i style={{ '--w': `${Math.min(100, Math.max(0, s.sharePct))}%` } as React.CSSProperties} />{s.sharePct}%</span></td></tr>)}</tbody></table>}
       </div>
 
       <div className="card" style={{ overflowX:'visible' }}><h3 style={{ marginTop: 0 }}>Plans — MRR &amp; store GMV</h3>
         {report.plans.length === 0 ? <p className="muted">No stores yet.</p> :
         <table><thead><tr><th>Plan</th><th>Price/mo</th><th>Stores</th><th>MRR est.</th><th>GMV</th></tr></thead>
-        <tbody>{report.plans.map(p => <tr key={p.plan}><td><span className="pill">{p.plan}</span></td>
-          <td>{money(p.price)}</td><td>{p.activeStores}/{p.stores} active</td><td>{money(p.mrr)}</td><td>{money(p.gmv)}</td></tr>)}</tbody></table>}
+        <tbody>{report.plans.map(p => <tr key={p.plan}><td><span className="pill">{planLabel(p.plan)}</span></td>
+          <td data-label="Price/mo">{money(p.price)}</td><td data-label="Stores">{p.activeStores}/{p.stores} active</td><td data-label="MRR est.">{money(p.mrr)}</td><td data-label="GMV">{money(p.gmv)}</td></tr>)}</tbody></table>}
         <p className="muted">Assign plans from <Link href="/owner/stores">Stores</Link>; set prices in <Link href="/owner/plans">Plans</Link>.</p>
       </div>
 
       <div className="card" style={{ overflowX:'visible' }}><h3 style={{ marginTop: 0 }}>By order status</h3>
         {report.byStatus.length === 0 ? <p className="muted">No orders yet.</p> :
-        <table><tbody>{report.byStatus.map(s => <tr key={s.key}><td><span className="pill">{s.key}</span></td>
+        <table><tbody>{report.byStatus.map(s => <tr key={s.key}><td><span className="pill">{panelLabel(s.key)}</span></td>
           <td>{s.orders} orders</td><td>{money(s.revenue)}</td></tr>)}</tbody></table>}
         <h3>By payment method</h3>
         {report.byPayment.length === 0 ? <p className="muted">—</p> :
-        <table><tbody>{report.byPayment.map(s => <tr key={s.key}><td><span className="pill">{s.key}</span></td>
+        <table><tbody>{report.byPayment.map(s => <tr key={s.key}><td><span className="pill">{panelLabel(s.key)}</span></td>
           <td>{s.orders} orders</td><td>{money(s.revenue)}</td></tr>)}</tbody></table>}
       </div>
 

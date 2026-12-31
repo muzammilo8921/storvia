@@ -105,8 +105,17 @@ export function createsLoop(rows:{fromPath:string;toPath:string}[],fromPath:stri
   return true; // chain too long counts as a loop for safety
 }
 
-/** Fixed storefront routes a redirect may not shadow. */
-const FIXED_LIVE=new Set(['/','/shop','/blog','/policies','/search','/track','/cart','/checkout','/account','/wishlist','/recover','/unsubscribe','/confirmation']);
+/** Fixed storefront routes a redirect may not shadow. dec30-next106:
+ *  enumeration had drifted from app/s/[storeSlug] — /gift-card,
+ *  /collections, /subscriptions, /confirm-subscription, /preview and
+ *  /blog/rss.xml were missing, so those live platform pages could be
+ *  301'd to an external target under store trust. Keep in sync with
+ *  the storefront route tree. */
+const FIXED_LIVE=new Set(['/','/shop','/blog','/blog/rss.xml','/collections','/policies','/search','/track','/cart','/checkout','/account','/wishlist','/recover','/unsubscribe','/confirmation','/confirm-subscription','/gift-card','/preview','/subscriptions']);
+/** Reserved from-paths (legacy rows included): serve-time twin of the
+ *  save-time RESERVED_PREFIXES check in validateRedirectShape. */
+export const redirectFromReserved=(path:string)=>
+  RESERVED_PREFIXES.some(p=>path===p||path.startsWith(p+'/'));
 /** Is this path a live storefront URL right now? (published+due content,
  * active product by id/slug, collection shop URL, fixed routes, policies) */
 export async function isLivePath(storeId:string,path:string):Promise<boolean>{
@@ -116,8 +125,12 @@ export async function isLivePath(storeId:string,path:string):Promise<boolean>{
   // shadowed a live page/product with a redirect. Throw — the route
   // 500s honestly and nothing is written (rows query already throws).
   if(seg[0]==='pages'&&seg[1])return !!(await prisma.page.findFirst({where:{storeId,slug:seg[1],...liveWhere()},select:{id:true}}));
-  if(seg[0]==='blog'&&seg[1]&&seg[1]!=='rss.xml')return !!(await prisma.blogPost.findFirst({where:{storeId,slug:seg[1],...liveWhere()},select:{id:true}}));
+  if(seg[0]==='blog'&&seg[1])return !!(await prisma.blogPost.findFirst({where:{storeId,slug:seg[1],...liveWhere()},select:{id:true}}));
   if(seg[0]==='product'&&seg[1])return !!(await prisma.product.findFirst({where:{storeId,status:'active',OR:[{id:seg[1]},{slug:seg[1]}]},select:{id:true}}));
+  // dec30-next106: collection pages were never checked (the docstring
+  // promised them), and /discount/<code> is a fixed live route shape.
+  if(seg[0]==='collections'&&seg[1])return !!(await prisma.collection.findFirst({where:{storeId,slug:seg[1]},select:{id:true}}));
+  if(seg[0]==='discount'&&seg[1])return true;
   if(seg[0]==='policies'&&seg[1])return true; // policy routes always resolve (defaults)
   return false;
 }

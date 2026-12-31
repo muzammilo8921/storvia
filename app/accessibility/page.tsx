@@ -32,7 +32,7 @@ export default function Page() {
       checkout, dashboard and owner panel — on phone and desktop, in English and
       <span lang="ur"> اردو</span> (right-to-left).</p>
     <h2>Built in</h2>
-    <ul style={{ paddingLeft: 20, lineHeight: 1.7, margin: '8px 0 0' }}>
+    <ul style={{ paddingLeft: 16, lineHeight: 1.7, margin: '8px 0 0' }}>
       <li>Skip-to-content link, landmarks, and a visible keyboard focus ring on every control.</li>
       <li>Full keyboard operation: menus, dropdowns, dialogs (Escape closes, focus returns), cart and checkout.</li>
       <li>Labelled forms with text errors (never colour alone), autocomplete for name, email, phone and address, and one-time-code autofill.</li>
@@ -42,7 +42,7 @@ export default function Page() {
       <li>Theme colour checker for sellers (Settings → Languages) against the 4.5:1 text contrast minimum.</li>
     </ul>
     <h2>Known limits</h2>
-    <ul style={{ paddingLeft: 20, lineHeight: 1.7, margin: '8px 0 0' }}>
+    <ul style={{ paddingLeft: 16, lineHeight: 1.7, margin: '8px 0 0' }}>
       <li>Product photos and page content are added by each seller; alt text depends on what they write. Product images fall back to the product title.</li>
       <li>Seller-chosen theme colours can still fail contrast — the checker warns, but the seller decides.</li>
       <li>Third-party payment and courier pages follow their own accessibility.</li>

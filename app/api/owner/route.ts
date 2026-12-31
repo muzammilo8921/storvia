@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {logEvent} from '@/lib/observability'; // dec31-next143
 import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/lib/auth';
@@ -8,7 +9,7 @@ import {normalizePlanName,ensureDefaultPlans} from '@/lib/plans';import {isPlatf
 import {clearDeletedAccountBlocks} from '@/lib/abuse-guard';
 import {validateSetting} from '@/lib/owner-settings';
 import {jsonRoute} from '@/lib/api-error';
-import bcrypt from 'bcryptjs';import {sharedRateLimited} from '@/lib/auth-guard';
+import {hashPassword,verifyPassword} from '@/lib/password';import {sharedRateLimited} from '@/lib/auth-guard';
 import {makePlatformOwner,removePlatformOwner,assertOwnerFresh} from '@/lib/owner-admin';
 import {ensureWebhookCreatedByColumn} from '@/lib/schema-lock';
 // A suspended/deleted user who was staff/admin on SOMEONE ELSE'S store
@@ -45,7 +46,8 @@ async function ownerBlast(actor:string,emails:string[],subject:string,bodyHtml:s
  const {createHash}=await import('node:crypto');
  const unique=[...new Set(emails.map(e=>e.toLowerCase().trim()).filter(e=>e.includes('@')))];
  const suppressed=await platformSuppressedEmails(unique);
- const recipients=unique.filter(e=>!suppressed.has(e));
+ const {canonicalEmailIdentity}=await import('@/lib/email-identity');
+ const recipients=unique.filter(e=>!suppressed.has(canonicalEmailIdentity(e))); // canonical suppression set (next57)
  if(!recipients.length)return {error:'This audience has no recipients yet.',status:400};
  if(recipients.length>OWNER_CAMPAIGN_MAX_RECIPIENTS)
   return {error:`Audience has ${recipients.length} recipients — over the ${OWNER_CAMPAIGN_MAX_RECIPIENTS} per-campaign cap. Nothing sent.`,status:413};
@@ -99,7 +101,7 @@ async function POSTHandler(req:Request){
   // owner session could guess the reauth password far past 20/hour by
   // spreading attempts across instances (newsletter reauth already durable).
   if(await sharedRateLimited(null,'owner-reauth',owner.id,20,3600_000))return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
-  const okPw=!!(owner as any).passwordHash&&await bcrypt.compare(d.password||'',(owner as any).passwordHash);
+  const okPw=!!(owner as any).passwordHash&&await verifyPassword(d.password||'',(owner as any).passwordHash);
   if(!okPw)return NextResponse.json({error:'Enter your owner password to confirm this action.'},{status:401});
   // Reauth was against a snapshot: demoted/suspended/reset since
   // requireOwner must not proceed (make/remove re-check in-tx too).
@@ -117,7 +119,7 @@ async function POSTHandler(req:Request){
      const status=d.action==='user.suspend'?'suspended':'active';
      if(status==='suspended'){await ensureWebhookCreatedByColumn();
        try{await revokeForeignCredentials(prisma,target.email,target.id)}
-       catch(e:any){console.error('[owner] suspend credential revoke failed:',target.id,e?.code||'',e instanceof Error?e.message:e);
+       catch(e:any){logEvent('error','owner.suspend_revoke_failed',{refId:target.id,err:e?.code||'',message:e instanceof Error?e.message:String(e)});
          return NextResponse.json({error:'Could not revoke this user\'s API keys/webhooks on other stores, so they were not suspended. Try again.'},{status:502});}}
      // Conditional write: a target promoted to OWNER between the read
      // above and this write must not be suspended by the stale check.
@@ -176,7 +178,7 @@ async function POSTHandler(req:Request){
        if(e?.code==='STORE_CHANGED')throw Object.assign(new Error(e.message),{storeChanged:true});throw e});
      await clearDeletedAccountBlocks().catch(()=>{});
      for(const cap of captures)await cleanupDeletedStore(cap,actor,{markerWritten:true})
-      .catch((e:any)=>{console.error('[owner] store cleanup failed:',cap.slug,e?.code||'',e instanceof Error?e.message:e);return[]});
+      .catch((e:any)=>{logEvent('error','owner.store_cleanup_failed',{slug:cap.slug,err:e?.code||'',message:e instanceof Error?e.message:String(e)});return[]});
      await logActivity(actor,d.action,`${target.email} deleted — email can sign up again, trial resumes (no reset)`);
      return NextResponse.json({ok:true,deleted:target.email});}
    // Primary-only make/remove with cap + conditional write + token bump
@@ -231,6 +233,11 @@ async function POSTHandler(req:Request){
    case 'announcement.update':{
      const title=d.name.trim();if(!title)return NextResponse.json({error:'Announcement title is required.'},{status:400});
      const meta=normalizeMeta(d);
+     // Present-but-unparseable schedule date must reject, not normalise
+     // to '' (dec29-next76): a scheduled announcement went live at once
+     // and an expiring one never expired. Blank = no schedule, as before.
+     if(d.startsAt.trim()&&!meta.startsAt)return NextResponse.json({error:'Start time is not a valid date.'},{status:400});
+     if(d.expiresAt.trim()&&!meta.expiresAt)return NextResponse.json({error:'Expiry time is not a valid date.'},{status:400});
      if(meta.startsAt&&meta.expiresAt&&meta.expiresAt<=meta.startsAt)return NextResponse.json({error:'Expiry must be after the start time.'},{status:400});
      if(d.linkUrl.trim()&&!meta.linkUrl)return NextResponse.json({error:'Button link must be an internal /path or an https:// URL.'},{status:400});
      const data={title,body:serializeBody(d.body,meta)};

@@ -30,22 +30,33 @@ const cohortStyles=`
  .sv-cohort-table th,.sv-cohort-table td{padding:4px 1px!important}
 }`;
 
-export function CohortHeatmap({report:rawReport,actorLabel:rawActor,currency='Rs',basePath,csvPath}:
+export function CohortHeatmap({report:rawReport,actorLabel:rawActor,currency:rawCurrency='Rs',basePath:rawBase,csvPath:rawCsv}:
  {report:CohortReport;actorLabel:string;currency?:string;basePath:string;csvPath:string}){
+ // Object currency/paths crashed render / hrefs (next75b).
+ const currency=typeof rawCurrency==='string'&&rawCurrency?rawCurrency:'Rs';
+ const basePath=typeof rawBase==='string'&&rawBase?rawBase:'#';
+ const csvPath=typeof rawCsv==='string'&&rawCsv?rawCsv:'#';
  // dec29-next53: corrupt/legacy report rows (null row, NaN retention,
  // object label/revenue) crashed the whole analytics panel. Normalise
  // to finite numbers / text / arrays; unknown retention reads as blank.
  const num=(v:any)=>typeof v==='number'&&Number.isFinite(v)?v:0;
  const pctOrNull=(v:any)=>typeof v==='number'&&Number.isFinite(v)?Math.min(100,Math.max(0,v)):null;
- const actorLabel=typeof rawActor==='string'&&rawActor?rawActor:'Customers';
+ const actorLabel=typeof rawActor==='string'&&rawActor?rawActor.slice(0,40):'Customers';
+ const months=[6,12,18,24].includes(rawReport?.months)?rawReport.months:12;
+ const seenCohort=new Set<string>();
  const report:CohortReport={
   ...rawReport,
-  months:[6,12,18,24].includes(rawReport?.months)?rawReport.months:12,
+  months,
   timezone:typeof rawReport?.timezone==='string'?rawReport.timezone:'',
   currency:typeof rawReport?.currency==='string'?rawReport.currency:currency,
-  byCurrency:(Array.isArray(rawReport?.byCurrency)?rawReport.byCurrency:[])
-   .filter((c:any)=>c&&typeof c.currency==='string')
-   .map((c:any)=>({currency:c.currency,revenue:num(c.revenue),orders:Math.max(0,Math.floor(num(c.orders))),aov:num(c.aov)})),
+  // Same currency twice listed twice (next75b) — merge, AOV recomputed.
+  byCurrency:(()=>{const m=new Map<string,any>();
+   (Array.isArray(rawReport?.byCurrency)?rawReport.byCurrency:[])
+    .filter((c:any)=>c&&typeof c.currency==='string'&&c.currency)
+    .forEach((c:any)=>{const cur=m.get(c.currency)||{currency:c.currency,revenue:0,orders:0,aov:0};
+     cur.revenue+=num(c.revenue);cur.orders+=Math.max(0,Math.floor(num(c.orders)));
+     cur.aov=cur.orders?cur.revenue/cur.orders:0;m.set(c.currency,cur);});
+   return [...m.values()];})(),
   summary:{actors:Math.max(0,Math.floor(num(rawReport?.summary?.actors))),
    cohorts:Math.max(0,Math.floor(num(rawReport?.summary?.cohorts))),
    avgRetention:{m1:pctOrNull(rawReport?.summary?.avgRetention?.m1),
@@ -53,19 +64,34 @@ export function CohortHeatmap({report:rawReport,actorLabel:rawActor,currency='Rs
    repeatRate:pctOrNull(rawReport?.summary?.repeatRate)??0,
    totalRevenue:num(rawReport?.summary?.totalRevenue),
    avgLtv:num(rawReport?.summary?.avgLtv)},
-  rows:(Array.isArray(rawReport?.rows)?rawReport.rows:[])
+  // More cohort rows than the month window is corrupt/legacy data
+  // and rendered as an unbounded wall; keep the latest window.
+  rows:(Array.isArray(rawReport?.rows)?rawReport.rows:[]).slice(-months)
    .filter((r:any)=>r&&typeof r==='object')
-   .map((r:any,i:number)=>({cohort:typeof r.cohort==='string'?r.cohort:String(i),
+   .filter((r:any)=>{const k=typeof r.cohort==='string'?r.cohort:'';return !k||(!seenCohort.has(k)&&!!seenCohort.add(k));})
+   .map((r:any,i:number)=>({cohort:typeof r.cohort==='string'&&r.cohort?r.cohort:String(i),
     label:typeof r.label==='string'&&r.label?r.label:'—',
     size:Math.max(0,Math.floor(num(r.size))),ltv:num(r.ltv),
     totalRevenue:num(r.totalRevenue),repeatRate:pctOrNull(r.repeatRate)??0,
-    cells:(Array.isArray(r.cells)?r.cells:[])
-     .filter((c:any)=>c&&typeof c==='object')
-     .map((c:any,off:number)=>({offset:Math.max(0,Math.floor(num(c.offset))||off),
-      retention:pctOrNull(c.retention),
-      active:Math.max(0,Math.floor(num(c.active))),
-      orders:Math.max(0,Math.floor(num(c.orders))),
-      revenue:num(c.revenue),cumulativeLtv:num(c.cumulativeLtv)}))})),
+    // Cells slot by their offset (first wins), padded to the month
+    // count: out-of-order/duplicate/extra cells shifted every value
+    // under the wrong M-column and rows ran narrower than the header
+    // (next83 probe: 7 cells under 9 headings, M2 shown as M0).
+    cells:(()=>{const byOff=new Map<number,any>();
+     for(const c of (Array.isArray(r.cells)?r.cells:[])){
+      if(!c||typeof c!=='object')continue;
+      const off=Math.floor(num(c.offset));
+      if(off<0||off>=months||byOff.has(off))continue;
+      byOff.set(off,{offset:off,retention:pctOrNull(c.retention),
+       // Active > cohort size pooled to a false 96.7% (next75b probe:
+       // 90 active of 40). Retention % is the bounded truth — derive.
+       active:(()=>{const size=Math.max(0,Math.floor(num(r.size)));
+        const act=Math.max(0,Math.floor(num(c.active))),ret=pctOrNull(c.retention);
+        return act>size?(ret===null?size:Math.round(size*ret/100)):act;})(),
+       orders:Math.max(0,Math.floor(num(c.orders))),
+       revenue:num(c.revenue),cumulativeLtv:num(c.cumulativeLtv)});}
+     return Array.from({length:months},(_,off)=>byOff.get(off)
+      ??{offset:off,retention:null,active:0,orders:0,revenue:0,cumulativeLtv:0});})()})),
  };
  const s=report.summary,cur=report.currency||currency,m=(n:number)=>money(num(n),cur);
  const otherCurrencies=(report.byCurrency||[]).filter(c=>c.currency!==cur);
@@ -86,7 +112,7 @@ export function CohortHeatmap({report:rawReport,actorLabel:rawActor,currency='Rs
   let active=0,base=0;
   for(const r of report.rows){const c=r.cells[off];
    if(!c||c.retention===null)continue;active+=c.active;base+=r.size;}
-  return base?{active,base,retention:active/base*100}:null;});
+  return base?{active:Math.min(active,base),base,retention:Math.min(100,active/base*100)}:null;});
  return <div>
   <style>{cohortStyles}</style>
   <div style={{display:'flex',gap:8,flexWrap:'wrap',overflowX:'visible',width:'100%',margin:'12px 0',paddingBottom:2}}>
@@ -101,7 +127,7 @@ export function CohortHeatmap({report:rawReport,actorLabel:rawActor,currency='Rs
   <p className="muted" style={{fontSize:13,margin:'0 0 12px',overflowWrap:'anywhere'}}>
    {report.timezone} · amounts in {cur} unless labelled
    {otherCurrencies.length>0?` · other currencies (not added to ${cur}): ${
-    otherCurrencies.map(c=>`${c.currency} ${money(c.revenue,c.currency)} · ${c.orders} orders`).join('  ·  ')}`:''}</p>
+    otherCurrencies.slice(0,6).map(c=>`${c.currency} ${money(c.revenue,c.currency)} · ${c.orders} orders`).join('  ·  ')}${otherCurrencies.length>6?` · +${otherCurrencies.length-6} more currencies`:''}`:''}</p>
   <div className="kpis">{kpis.map(([label,val],i)=>
    <div className="card kpi sv-cohort-kpi" key={label} style={{animationDelay:`${i*70}ms`}}><span className="muted">{label}</span><b>{val}</b></div>)}</div>
   <div className="card" style={{overflowX:'visible'}}>
@@ -115,14 +141,14 @@ export function CohortHeatmap({report:rawReport,actorLabel:rawActor,currency='Rs
     return <p style={{fontSize:13,margin:'0 0 10px'}}>Latest cohort ({r.label}): {r.size} {actorLabel.toLowerCase()}
      {c1&&c1.retention!==null?<> · month 1: <b>{pct(c1.retention)}</b> ordered again ({c1.active} of {r.size})</>:' · month 1 has not happened yet'}
      {' '}· lifetime value {m(r.ltv)} each.</p>;})()}
-   <p aria-hidden="true" style={{display:'flex',alignItems:'center',gap:8,fontSize:12,margin:'0 0 10px'}}>
+   <p aria-hidden="true" style={{display:'flex',alignItems:'center',gap:8,fontSize:13,margin:'0 0 10px'}}>
     <span className="muted">Less retained</span>
     <span className="sv-cohort-legend" style={{width:120,height:10,borderRadius:999,border:'1px solid rgba(132,204,22,.35)',
      background:'linear-gradient(90deg,rgba(132,204,22,.07),rgba(132,204,22,.9),rgba(132,204,22,.07))'}}/>
     <span className="muted">More retained</span></p>
    {report.rows.length===0
     ?<p className="muted">No cohort data yet — this fills in automatically as real orders arrive. Nothing to set up.</p>
-    :<table className="sv-cohort-table" style={{borderCollapse:'separate',borderSpacing:3,fontSize:12.5,width:'100%',minWidth:0}}>
+    :<table className="sv-cohort-table" style={{borderCollapse:'separate',borderSpacing:3,fontSize:13,width:'100%',minWidth:0}}>
       <caption className="sr-only">{actorLabel} retention by cohort month, M0 to M{report.months-1}</caption>
       <thead><tr>
        <th scope="col" style={{textAlign:'left',padding:'6px 8px'}}>Cohort</th>
@@ -146,7 +172,7 @@ export function CohortHeatmap({report:rawReport,actorLabel:rawActor,currency='Rs
       <tfoot><tr>
        <th scope="row" title="Size-weighted average across cohorts old enough to observe each month"
         style={{padding:'6px 4px',overflowWrap:'anywhere',fontWeight:800,textAlign:'left'}}>All cohorts</th>
-       <td style={{padding:'6px 8px',textAlign:'right',fontWeight:800}}>{s.actors}</td>
+       <td style={{padding:'6px 8px',textAlign:'right',fontWeight:800}}>{report.rows.reduce((a2,r)=>a2+r.size,0)}</td>
        <td className="sv-cohort-ltv" style={{padding:'6px 8px',textAlign:'right',overflowWrap:'anywhere',fontWeight:800}}>{m(s.avgLtv)}</td>
        {pooled.map((p,off)=>{const detail=p===null
           ?`All cohorts, month ${off}: no cohort is old enough to observe this yet`

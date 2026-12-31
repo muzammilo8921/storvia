@@ -39,8 +39,8 @@ function EmptyIcon({ name }: { name: string }) {
 }
 
 export function EmptyState({
-  kind = 'generic', filtered = false, title, description, icon,
-  action, secondaryAction, compact = false, bare = false, headingLevel = 3, children,
+  kind = 'generic', filtered: rawFiltered = false, title: rawTitle, description: rawDescription, icon: rawIcon,
+  action, secondaryAction, compact: rawCompact = false, bare: rawBare = false, headingLevel = 3, children,
 }: {
   kind?: EmptyKind | string;
   filtered?: boolean;
@@ -55,11 +55,20 @@ export function EmptyState({
   headingLevel?: 2 | 3 | 4;
   children?: ReactNode;
 }) {
-  const s = resolveEmptyState(kind, { filtered, title, description, icon });
+  // dec30-next81: filtered:'false' = "No matches" jhoot; object title/label crash
+  const s = resolveEmptyState(typeof kind==='string'?kind:'generic', {
+    filtered: rawFiltered===true,
+    title: typeof rawTitle==='string'?rawTitle:undefined,
+    description: typeof rawDescription==='string'?rawDescription:undefined,
+    icon: typeof rawIcon==='string'?rawIcon:undefined });
+  const compact=rawCompact===true, bare=rawBare===true;
+  // dec29-next77: javascript:/data: action href tappable link ban jata tha
+  const safeHref = (h: unknown) => typeof h === 'string' && (/^(\/(?![/\\]))/.test(h.trim()) || /^https:\/\//i.test(h.trim()) || /^#/.test(h.trim())) ? h.trim() : '';
   const renderAction = (a: EmptyAction, primary: boolean) =>
-    a.href ? (
-      <Link key={a.label} className={primary ? 'btn' : 'btn secondary'} href={a.href}>{a.label}</Link>
-    ) : (
+    !a||typeof a.label!=='string'||!a.label.trim() ? null :
+    a.href && safeHref(a.href) ? (
+      <Link key={a.label} className={primary ? 'btn' : 'btn secondary'} href={safeHref(a.href)}>{a.label}</Link>
+    ) : a.href ? null : (
       <button key={a.label} type="button" className={primary ? 'btn' : 'btn secondary'} onClick={a.onClick}>{a.label}</button>
     );
   return (

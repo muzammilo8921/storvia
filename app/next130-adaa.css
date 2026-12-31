@@ -1,0 +1,12 @@
+/* next130 adaa — analytics chart labels (panel layouts only).
+   Donut legend / analytics bar labels now show human or as-typed text
+   (emails, discount codes); long labels wrap, never clip or hscroll. */
+.dash .oa-legend {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dash .oa-legend li,
+.dash .sa-bar-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

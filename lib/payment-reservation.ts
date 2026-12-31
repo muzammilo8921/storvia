@@ -21,6 +21,9 @@ import {normalizeKind,isPreorder} from './product-types';
 import {isOnlinePaymentMethod} from './checkout-payment';
 import {siteUrl} from './site-url';
 import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6
+import {resolveVariantByTitle} from './variants'; // dec29-next67
+import {validateDomain} from './store-domains'; // dec30-next92: payment origin revalidation
+import {emitWebhook, orderWebhookData} from './webhooks-out'; // dec31-next138
 
 export const RESERVATION_TTL_MS = 2 * 60 * 60_000; // 2 hours to pay online
 export const reservationExpiresAt = (order: {createdAt: Date | string}) =>
@@ -36,14 +39,14 @@ export async function releaseOrderReservation(
   orderId: string,
   reason: 'expired' | 'session_failed' = 'expired',
 ): Promise<boolean> {
-  return prisma.$transaction(async (tx: any) => {
+  const released = await prisma.$transaction(async (tx: any) => {
     const order = await tx.order.findUnique({
       where: {id: orderId},
       include: {items: true, orderDiscounts: true, orderGiftCards: true},
     });
-    if (!order || !isOnlinePaymentMethod(order.paymentMethod)) return false;
-    if (!UNPAID.includes(order.paymentStatus)) return false;
-    if (['cancelled', 'refunded', 'returned', 'shipped', 'delivered'].includes(order.status)) return false;
+    if (!order || !isOnlinePaymentMethod(order.paymentMethod)) return null;
+    if (!UNPAID.includes(order.paymentStatus)) return null;
+    if (['cancelled', 'refunded', 'returned', 'shipped', 'delivered'].includes(order.status)) return null;
     const claimed = await tx.order.updateMany({
       where: {id: orderId, paymentStatus: {in: UNPAID}, status: order.status},
       data: {
@@ -52,7 +55,7 @@ export async function releaseOrderReservation(
         discountRestored: true,
       },
     });
-    if (claimed.count === 0) return false; // paid or released concurrently
+    if (claimed.count === 0) return null; // paid or released concurrently
 
     // Stock: mirror what checkout took (bundle components, tracked
     // variants, product-only lines; digital/membership/preorder took none).
@@ -78,17 +81,16 @@ export async function releaseOrderReservation(
         }
         continue;
       }
-      const variant = prod.variants.find((v: any) => v.title === item.variant)
-        || (prod.variants.length === 1 ? prod.variants[0] : null);
+      const variant :any = resolveVariantByTitle(prod.variants, item.variant); // dec29-next67
       if (variant) {
         if ((variant as any).trackStock === false) continue; // checkout took none
         await tx.variant.update({where: {id: variant.id}, data: {stock: {increment: item.quantity}}});
         const vars = await tx.variant.findMany({where: {productId: prod.id}, select: {stock: true, active: true, trackStock: true}});
         await tx.product.update({where: {id: prod.id},
           data: {stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0)}});
-      } else {
+      } else if (!prod.variants.length) {
         await tx.product.update({where: {id: prod.id}, data: {stock: {increment: item.quantity}}});
-      }
+      } // dec29-next67: variants exist but title unresolved — never inflate the mirror
     }
 
     // Discount uses back + redemption rows gone (per-customer cap freed).
@@ -133,8 +135,15 @@ export async function releaseOrderReservation(
 
     // Loyalty: redeemed points back, earned points clawed back (floored).
     await reverseOrderLoyalty(order, tx);
-    return true;
+    return { ...order, status: 'cancelled',
+      paymentStatus: reason === 'expired' ? 'expired' : 'failed' };
   });
+  // dec31-next138: auto-cancel is an order.updated — integrations kept
+  // fulfilling a released order. After commit, CAS winner only.
+  if (released)
+    emitWebhook(released.storeId, 'order.updated',
+      orderWebhookData(released)).catch(() => {});
+  return released !== null;
 }
 
 /** Sweep expired reservations (bounded). Called lazily from checkout and
@@ -236,9 +245,15 @@ export async function createPaymentSessionForOrder(args: {
   const creds = conn.creds;
   const settings = parseJSON<any>(store.settings, {});
   const reqHost = (() => { try { return new URL(origin).hostname.toLowerCase(); } catch { return ''; } })();
-  const cd = String(settings.customDomain || '').toLowerCase();
+  const cd = String(settings.customDomain || '').trim().toLowerCase();
   const twin = cd.split('.').length === 2 ? 'www.' + cd : (cd.startsWith('www.') ? cd.slice(4) : '');
-  const onCustomDomain = Boolean(cd) && (reqHost === cd || reqHost === twin)
+  // dec30-next92: the success URL carries the signed order proof and
+  // the IPN rides this origin — a legacy verified homograph/IP/
+  // platform/hosting domain must not become that origin on stored
+  // status alone. Revalidate exactly as claim time does; otherwise
+  // fall back to the canonical platform origin below.
+  const onCustomDomain = Boolean(cd) && validateDomain(cd).ok
+    && (reqHost === cd || reqHost === twin)
     && ['verified', 'live'].includes(String(settings.domainStatus || ''));
   // Success URL carries the signed order proof and the PayFast IPN URL
   // rides this origin: production http would leak the proof in cleartext

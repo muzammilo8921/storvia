@@ -116,7 +116,7 @@ export async function themeUsage(client: any = prisma): Promise<{byKey: Record<s
   let customised = 0;
   for (const s of stores) {
     const preset = parseJSON<any>(s.theme, {})?.preset;
-    if (typeof preset === 'string' && preset) byKey[preset] = (byKey[preset] || 0) + 1;
+    if (typeof preset === 'string' && preset) byKey[preset] = ((Object.prototype.hasOwnProperty.call(byKey,preset)?byKey[preset]:0) || 0) + 1; // dec30-next78: preset='constructor' read a function count
     else customised++;
   }
   return {byKey, total: stores.length, customised};
@@ -130,7 +130,7 @@ function buildThemes(doc: CatalogDoc, byKey: Record<string, number>): OwnerTheme
     themes.push({
       key: p.key, name: o.name || p.name, desc: o.desc ?? p.desc, builtin: true,
       enabled: !doc.disabled.includes(p.key), isDefault: doc.defaultKey === p.key,
-      usage: byKey[p.key] || 0, version: doc.versions[p.key] || 1,
+      usage: (Object.prototype.hasOwnProperty.call(byKey,p.key)?byKey[p.key]:0) || 0, version: (Object.prototype.hasOwnProperty.call(doc.versions,p.key)?doc.versions[p.key]:0) || 1,
       theme: {...(tokens.success ? tokens.data : (p.theme as ThemeTokens)), preset: p.key},
     });
   }
@@ -140,7 +140,7 @@ function buildThemes(doc: CatalogDoc, byKey: Record<string, number>): OwnerTheme
     themes.push({
       key: c.key, name: c.name, desc: c.desc, builtin: false,
       enabled: !doc.disabled.includes(c.key), isDefault: doc.defaultKey === c.key,
-      usage: byKey[c.key] || 0, version: doc.versions[c.key] || 1, theme: {...tokens.data, preset: c.key},
+      usage: (Object.prototype.hasOwnProperty.call(byKey,c.key)?byKey[c.key]:0) || 0, version: (Object.prototype.hasOwnProperty.call(doc.versions,c.key)?doc.versions[c.key]:0) || 1, theme: {...tokens.data, preset: c.key},
     });
   }
   // Default must always resolve to exactly one enabled theme.
@@ -171,14 +171,14 @@ export async function getOwnerThemeByKey(key: string): Promise<OwnerTheme | null
   const preset = THEME_PRESETS.find(p => p.key === key);
   const custom = doc.custom.find(c => c.key === key);
   if (!preset && !custom) return null;
-  const override = preset ? (doc.overrides[key] || {}) : {};
+  const override = preset ? ((Object.prototype.hasOwnProperty.call(doc.overrides,key)?doc.overrides[key]:undefined) || {}) : {};
   const raw = preset ? {...preset.theme, ...(override.theme || {})} : custom!.theme;
   const tokens = themeTokensSchema.safeParse(raw);
   return {
     key, name: override.name || preset?.name || custom!.name,
     desc: override.desc ?? preset?.desc ?? custom!.desc,
     builtin: !!preset, enabled: !doc.disabled.includes(key),
-    isDefault: doc.defaultKey === key, usage: 0, version: doc.versions[key] || 1,
+    isDefault: doc.defaultKey === key, usage: 0, version: (Object.prototype.hasOwnProperty.call(doc.versions,key)?doc.versions[key]:0) || 1,
     theme: {...(tokens.success ? tokens.data : (raw as ThemeTokens)), preset: key},
   };
 }
@@ -209,7 +209,7 @@ export async function updateOwnerTheme(key: string, input: unknown): Promise<Res
     else if (THEME_PRESETS.some(p => p.key === key))
       doc.overrides[key] = {name: parsed.data.name, desc: parsed.data.desc, theme: parsed.data.theme};
     else return fail('Theme not found.');
-    doc.versions[key] = (doc.versions[key] || 1) + 1;
+    doc.versions[key] = ((Object.prototype.hasOwnProperty.call(doc.versions,key)?doc.versions[key]:0) || 1) + 1;
     return {ok: true as const, message: `Default theme \u201c${parsed.data.name}\u201d saved as v${doc.versions[key]}. Active stores keep their snapshot; sellers see \u201cUpdate available\u201d and update themselves.`};
   });
 }
@@ -219,7 +219,7 @@ export async function deleteOwnerTheme(key: string): Promise<Result> {
     if (!doc.custom.some(c => c.key === key))
       return fail('Built-in themes cannot be deleted \u2014 disable or reset them instead.');
     if (doc.defaultKey === key) return fail('This is the platform default theme. Set another default first.');
-    const used = usage.byKey[key] || 0;
+    const used = (Object.prototype.hasOwnProperty.call(usage.byKey,key)?usage.byKey[key]:0) || 0;
     if (used > 0) return fail(`${used} store(s) still use this theme. Re-assign them first, or disable it.`);
     doc.custom = doc.custom.filter(c => c.key !== key);
     doc.disabled = doc.disabled.filter(k => k !== key);
@@ -252,7 +252,7 @@ export async function resetOwnerTheme(key: string): Promise<Result> {
   return mutateCatalog(doc => {
     if (!THEME_PRESETS.some(p => p.key === key)) return fail('Only built-in themes can be reset.');
     delete doc.overrides[key];
-    doc.versions[key] = (doc.versions[key] || 1) + 1;
+    doc.versions[key] = ((Object.prototype.hasOwnProperty.call(doc.versions,key)?doc.versions[key]:0) || 1) + 1;
     doc.disabled = doc.disabled.filter(k => k !== key);
     return {ok: true as const, message: 'Built-in theme restored to its original design.'};
   });

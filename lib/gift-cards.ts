@@ -6,6 +6,7 @@
 import { randomInt } from 'node:crypto';
 import { expiryInstant } from './discounts';
 import { isOnValue, parseStrictDate, parseStrictNumber } from './validation';
+import { currencyCodeOf } from './countries';
 
 export type GiftCardLike = {
   code: string; balance: number; initial: number;
@@ -16,6 +17,53 @@ export const normalizeGiftCode = (c: unknown) =>
   String(c ?? '').trim().toUpperCase().replace(/\s+/g, '');
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Canonical currency code of a card/settings value ('' = legacy base). */
+export function giftCurrencyCode(v: unknown): string {
+  if (v == null || v === '') return '';
+  if (typeof v !== 'string') return '�'; // corrupt type: matches nothing
+  const raw = v.trim();
+  if (!raw) return '';
+  if (/^rs\.?$/i.test(raw)) return 'PKR';
+  return currencyCodeOf(raw);
+}
+
+/**
+ * dec29-next74: a card balance is denominated in card.currency — store
+ * credit is issued in the ORDER (market) currency — but checkout treated
+ * every balance as store-base currency and multiplied by the market
+ * rate: a Rs28,000 store-credit card spent as $28,000 in a USD-base
+ * store's USD market, and vice versa lost 99.6% the other way. Spend
+ * plan, fail-closed:
+ *  - empty/base currency: convert by the market rate (legacy behaviour);
+ *  - market currency: spend 1:1 in that market, debit balance units;
+ *  - any other currency: not spendable here (uniform invalid at the
+ *    caller) — never repriced by a rate that does not apply to it.
+ * `debit` is always in card-balance units; `giftMinor` in market minor.
+ */
+export function planGiftSpend(
+  card: { balance: unknown; currency?: unknown },
+  opts: { baseCurrency: unknown; marketCurrency: unknown; exchangeRate: unknown; exponent: number; totalMinor: number },
+): { ok: true; giftMinor: number; debit: number; remainingBalance: number; balanceMinor: number } | { ok: false } {
+  const balance = parseStrictNumber(card?.balance);
+  if (balance == null || !(balance > 0)) return { ok: false };
+  const totalMinor = Math.max(0, Math.floor(parseStrictNumber(opts.totalMinor) ?? 0));
+  const exp = Number.isInteger(opts.exponent) && opts.exponent >= 0 && opts.exponent <= 3 ? opts.exponent : 2;
+  const cardCur = giftCurrencyCode(card.currency);
+  const baseCur = giftCurrencyCode(opts.baseCurrency) || 'PKR';
+  const marketCur = giftCurrencyCode(opts.marketCurrency);
+  let balanceMinor: number;
+  if (!cardCur || cardCur === baseCur) {
+    const rate = parseStrictNumber(opts.exchangeRate);
+    const r = rate != null && rate > 0 ? rate : 1; // mirror toMarketMinor
+    balanceMinor = Math.round(balance * r * 10 ** exp);
+  } else if (cardCur === marketCur) {
+    balanceMinor = Math.round(balance * 10 ** exp);
+  } else return { ok: false };
+  const giftMinor = Math.min(balanceMinor, totalMinor);
+  const debit = round2(Math.min(balance, balanceMinor > 0 ? balance * giftMinor / balanceMinor : 0));
+  return { ok: true, giftMinor, debit, remainingBalance: round2(balance - debit), balanceMinor };
+}
 
 export type GiftCardStatus = 'active' | 'inactive' | 'expired' | 'empty';
 

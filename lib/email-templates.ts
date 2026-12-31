@@ -1,8 +1,10 @@
 import { prisma } from './prisma';
 import { sendMail } from './mailer';
 import { escapeHtml } from './utils';
-import { isImpersonatingSenderName } from './slug-guard';
+import { isImpersonatingSenderName, isImpersonatingStoreName } from './slug-guard'; // dec31-next144
 import { isPublicHttpUrl, isSafeInternalPath } from './url-guard';
+import { sanitizeDisplayName } from './sanitize';
+import { isOnValue } from './validation'; // dec30-next83
 
 /**
  * Email templates (Agent 83). Per-store editable transactional templates,
@@ -111,14 +113,14 @@ export function parseTemplateSettings(settingsJson: string | null | undefined): 
       enabled: corruptAll || corruptEntry ? false
         : typeof o.enabled === 'boolean' ? o.enabled
         : o.enabled === undefined || o.enabled === null || o.enabled === '' ? d.enabled
-        : o.enabled === 'true' || o.enabled === 1 || o.enabled === '1',
+        : isOnValue(o.enabled), // dec30-next83: ' TRUE ' read disabled
       ctaLabel: typeof o.ctaLabel === 'string' ? o.ctaLabel.slice(0, 60) : d.ctaLabel,
       ctaUrl: typeof o.ctaUrl === 'string' ? o.ctaUrl.slice(0, 500) : d.ctaUrl,
     };
   });
   // Legacy saved brand names that claim to be Storvia/an official team
   // are dropped at read time, so old rows cannot keep impersonating.
-  const savedFrom=String(saved.fromName || '').slice(0, 80);
+  const savedFrom=sanitizeDisplayName(saved.fromName,80); // legacy bidi/address metachars dropped at read
   return { accent, fromName: isImpersonatingSenderName(savedFrom)?'':savedFrom, templates };
 }
 
@@ -130,10 +132,18 @@ export function sampleVars(store: { name: string; slug: string }): Record<string
 }
 
 const fill = (s: string, vars: Record<string, string>, escape: boolean) =>
-  s.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_, k) => { const v = vars[String(k).toLowerCase()] ?? ''; return escape ? escapeHtml(v) : v; });
+  s.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_, k) => { const key = String(k).toLowerCase();
+    // dec30-next78: {{constructor}} read the Object constructor as the
+    // variable value (function text in customer mail / escape crash).
+    const raw = Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : '';
+    const v = typeof raw === 'string' ? raw : ''; return escape ? escapeHtml(v) : v; });
 
-export function renderTemplate(t: EmailTemplate, vars: Record<string, string>, opts: { accent?: string; fromName?: string; storeName?: string } = {}) {
+export function renderTemplate(t: EmailTemplate, rawVars: Record<string, string>, opts: { accent?: string; fromName?: string; storeName?: string } = {}) {
   const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent! : '#4d7c0f';
+  // dec31-next144: a legacy impersonating store name must not ride
+  // {{store_name}} into subject/body either (brand guard below).
+  const vars={...rawVars,
+    store_name:isImpersonatingStoreName(rawVars.store_name)?'Store':rawVars.store_name};
   const subject = fill(t.subject, vars, false).replace(/[\r\n]+/g, ' ').trim();
   const textBody = fill(t.body, vars, false).replace(/\n{3,}/g, '\n\n').trim();
   const paras = fill(escapeHtml(t.body), vars, true).split(/\n{2,}/)
@@ -150,12 +160,18 @@ export function renderTemplate(t: EmailTemplate, vars: Record<string, string>, o
   const ctaLabel = fill(t.ctaLabel || '', vars, false).trim();
   const cta = ctaLabel && ctaUrl
     ? `<p style="margin:22px 0 6px"><a href="${escapeHtml(ctaUrl)}" style="display:inline-block;background:${accent};color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:600">${escapeHtml(ctaLabel)}</a></p>` : '';
-  const safeFrom=isImpersonatingSenderName(opts.fromName)?'':(opts.fromName||'');
-  const brand = escapeHtml(safeFrom || opts.storeName || vars.store_name || 'Storvia');
+  const safeFrom=isImpersonatingSenderName(opts.fromName)?'':sanitizeDisplayName(opts.fromName,80);
+  // dec31-next144: brand fallback was the UNGUARDED store name — the
+  // sender guard was bypassed by naming the store itself. A dropped
+  // impersonating name falls to 'Store', never to 'Storvia' (that
+  // would complete the impersonation, not prevent it).
+  const safeStore=isImpersonatingStoreName(opts.storeName||vars.store_name)
+    ?'':(opts.storeName||vars.store_name||'');
+  const brand = escapeHtml(safeFrom || safeStore || 'Store');
   const html = `<div style="font-family:Inter,system-ui,sans-serif;background:#f4f7ec;padding:28px 12px"><div style="max-width:560px;margin:0 auto;background:rgba(255,255,255,.92);border-radius:16px;overflow:hidden;border:1px solid rgba(163,230,53,.45);box-shadow:0 10px 30px rgba(77,124,15,.10)"><div style="background:${accent};color:#fff;padding:20px 26px;font-size:20px;font-weight:700">${brand}</div><div style="padding:26px;color:#111827;font-size:15px">${paras}${cta}</div><div style="padding:14px 26px;border-top:1px solid #eef0f4;color:#9ca3af;font-size:12px">Sent by ${brand} via Storvia</div></div></div>`;
   // A subject made only of unknown/empty variables fills to '' — never send a
   // blank subject line; fall back to the store/brand name.
-  return { subject: subject || (safeFrom || opts.storeName || vars.store_name || 'Storvia'), html,
+  return { subject: subject || (safeFrom || safeStore || 'Store'), html,
     text: textBody + (ctaUrl ? `\n\n${ctaLabel ? `${ctaLabel}: ` : ''}${ctaUrl}` : '') };
 }
 
@@ -163,14 +179,15 @@ export function renderTemplate(t: EmailTemplate, vars: Record<string, string>, o
 export async function saveTemplateSettings(storeId: string, input: EmailTemplateSettings) {
   const clean: EmailTemplateSettings = {
     accent: /^#[0-9a-f]{6}$/i.test(input.accent || '') ? input.accent : '#4d7c0f',
-    fromName: isImpersonatingSenderName(input.fromName)?'':String(input.fromName || '').slice(0, 80), templates: {},
+    fromName: isImpersonatingSenderName(input.fromName)?'':sanitizeDisplayName(input.fromName,80), templates: {},
   };
   for (const d of DEFAULT_TEMPLATES) {
     const o = input.templates?.[d.key]; if (!o) continue;
     clean.templates[d.key] = {
-      subject: String(o.subject ?? d.subject).slice(0, 200), body: String(o.body ?? d.body).slice(0, 8000),
+      // dec30-next83: object subject/body/cta persisted [object Object].
+      subject: (typeof o.subject === 'string' ? o.subject : d.subject).slice(0, 200), body: (typeof o.body === 'string' ? o.body : d.body).slice(0, 8000),
       // "false"/0 must persist OFF, never resurrect a disabled template.
-      enabled: o.enabled === true || (o.enabled as any) === 'true' || (o.enabled as any) === 1, ctaLabel: String(o.ctaLabel ?? '').slice(0, 60), ctaUrl: String(o.ctaUrl ?? '').slice(0, 500),
+      enabled: isOnValue(o.enabled), ctaLabel: (typeof o.ctaLabel === 'string' ? o.ctaLabel : '').slice(0, 60), ctaUrl: (typeof o.ctaUrl === 'string' ? o.ctaUrl : '').slice(0, 500),
     };
   }
   // CAS merge: stale-blob write resurrected removed domain/pixel/bank keys.

@@ -54,7 +54,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         storeCreditMinor: p.data.storeCreditAmount != null ? toMinor(p.data.storeCreditAmount, cur) : 0,
         idempotencyKey: p.data.idempotencyKey, note: p.data.note });
       return NextResponse.json({ ok: true, case: caseDto(settled.case, true), refunds: settled.refunds.map((r: any) => refundDto(r, true)),
-        replacementOrder: (settled as any).replacementOrder ? { id: (settled as any).replacementOrder.id, number: (settled as any).replacementOrder.number, total: (settled as any).replacementOrder.total } : undefined });
+        replacementOrder: (settled as any).replacementOrder ? { id: (settled as any).replacementOrder.id, number: (settled as any).replacementOrder.number, total: (settled as any).replacementOrder.total } : undefined,
+        ...((settled as any).warning ? { warning: (settled as any).warning } : {}) });
     }
     return NextResponse.json({ error: 'Unknown action.' }, { status: 404 });
   } catch (e) { return returnErrorResponse(e); }

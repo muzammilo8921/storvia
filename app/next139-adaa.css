@@ -1,0 +1,8 @@
+/* dec31-next139 adaa: Newsletter KPI truth labels wrap instead of
+   clipping or pushing sideways on mobile. Import after
+   next138-adaa.css in app/layout.tsx (coordinator). */
+.news-kpi139 {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-width: 0;
+}

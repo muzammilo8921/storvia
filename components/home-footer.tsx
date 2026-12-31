@@ -33,7 +33,7 @@ export function HomeFooter({user:initialUser,base=''}:{user:boolean;base?:string
      <p className={s.tag}>Storvia never asks for your password or login code.</p>
     </div>
     {cols.map((col,ci)=><nav key={col.title} aria-label={col.title} className={s.col}>
-     <h3>{col.title}</h3>
+     <h2>{col.title}</h2>
      {col.links.map(([label,href],i)=>href.startsWith('#')
       ?<a key={label} href={`${base}${href}`} style={{'--i':ci*4+i} as React.CSSProperties}>{label}</a>
       :<Link key={label} href={href} style={{'--i':ci*4+i} as React.CSSProperties}>{label}</Link>)}

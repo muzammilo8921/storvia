@@ -6,8 +6,14 @@ import Link from 'next/link';
 import { PanelPagination } from '@/components/panel-pagination';
 import { actionLabel } from '@/lib/activity';
 import { parsePerPage } from '@/components/panel-pagination-util';
+import { panelDateTime } from '@/components/panel-date';
+import { parseJSON } from '@/lib/utils';
+import { normalizeTimezone } from '@/lib/analytics-insights';
+import { maskedActorIdentity } from '@/lib/whatsapp-otp-shared'; // dec31-next118
+import { activitySearchWhere } from '@/lib/activity-search'; // dec31-next127
 
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Activity'}; // dec30-next99 own tab title (was layout default)
 
 // Store activity / audit log. Owner/admin: whole store. Staff: own actions.
 // Server-paginated (was a silent take:100 cap with no pager): filtered
@@ -20,6 +26,7 @@ export default async function Page({ params, searchParams }:
   const sp = await searchParams;
   const ctx = await requireStore(storeSlug);
   if (!ctx) redirect(`/dashboard/${storeSlug}`);
+  const tz = normalizeTimezone(parseJSON<any>(ctx.store.settings, {}).timezone);
   const query = (sp.q || '').trim().slice(0, 100);
   const perPage = parsePerPage(sp.per, 25);
   const where: any = { AND: [{ OR: [
@@ -28,9 +35,8 @@ export default async function Page({ params, searchParams }:
     { storeId: null, detail: { startsWith: `${storeSlug} ` } },
   ] }] };
   if (!isOwnerAdmin(ctx.role)) where.AND.push({ actor: ctx.user.email });
-  if (query) where.AND.push({ OR: [
-    { actor: { contains: query } }, { action: { contains: query } }, { detail: { contains: query } },
-  ] });
+  const search = activitySearchWhere(query); // dec31-next127: folded words + digit-oracle guard
+  if (search) where.AND.push(search);
   const total = await (prisma as any).activityLog.count({ where }).catch(() => 0);
   const pages = Math.max(1, Math.ceil(total / perPage));
   const page = Math.min(Math.max(1, Math.floor(Number(sp.page)) || 1), pages);
@@ -63,10 +69,10 @@ export default async function Page({ params, searchParams }:
             <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
             <tbody>{logs.map((l: any) => (
               <tr key={l.id}>
-                <td style={{ overflowWrap: 'anywhere' }}>{new Date(l.createdAt).toLocaleString()}</td>
-                <td style={{ overflowWrap: 'anywhere' }}>{l.actor}</td>
+                <td data-label="When" style={{ overflowWrap: 'anywhere' }}>{panelDateTime(l.createdAt, tz)}</td>
+                <td data-label="Who" style={{ overflowWrap: 'anywhere' }}>{maskedActorIdentity(l.actor)}</td>
                 <td><span className="pill" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{actionLabel(l.action)}</span></td>
-                <td style={{ overflowWrap: 'anywhere' }}>{l.detail}</td>
+                <td data-label="Detail" style={{ overflowWrap: 'anywhere' }}>{l.detail}</td>
               </tr>))}
             </tbody>
           </table></div>}

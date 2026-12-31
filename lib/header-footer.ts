@@ -1,6 +1,7 @@
 import {z} from 'zod';
-import {isPublicHttpUrl,isSafeInternalPath} from './url-guard';
+import {isPublicHttpUrl,isSafeInternalPath,isSafeActionLink} from './url-guard';
 import {strictNumber} from './validation';
+import {isImpersonatingStoreName} from './slug-guard'; // dec31-next144
 /** Header & footer editor (complete100/050).
  * Stored inside Store.theme JSON as theme.header / theme.footer — no schema
  * change, real DB state. Defaults reproduce the previous hardcoded chrome
@@ -11,7 +12,9 @@ import {strictNumber} from './validation';
 // shopper's own machine and userinfo (https://trusted@evil) phishes;
 // '//evil' / '/\\evil' are protocol-relative, not store paths.
 export const isSafeNavHref=(raw:string)=>{const v=String(raw||'').trim();
- return !v||/^(mailto:|tel:|#)/i.test(v)||isSafeInternalPath(v)||isPublicHttpUrl(v)};
+ // dec29-next64: mailto/tel were prefix-only (mailto:?bcc= silent copy,
+ // tel:LETTERS) — strict action-link shape; #anchor unchanged.
+ return !v||v.startsWith('#')||(/^(mailto:|tel:)/i.test(v)&&isSafeActionLink(v))||isSafeInternalPath(v)||isPublicHttpUrl(v)};
 const href=z.string().max(500).refine(isSafeNavHref,{message:'Link must start with /, https://, mailto:, tel: or #.'});
 const color=z.string().max(50).refine(v=>!v||/^#[0-9a-f]{3,8}$/i.test(v.trim()),{message:'Use a hex colour like #111827, or leave blank for the theme colour.'});
 export const navLinkSchema=z.object({label:z.string().min(1).max(60),href});
@@ -24,7 +27,12 @@ const boolField=(d:boolean)=>z.preprocess(v=>
  :v===false||v===0||(typeof v==='string'&&['false','0'].includes(v.trim().toLowerCase()))?false
  :v,z.boolean().default(d));
 export const headerSchema=z.object({
- logoText:z.string().max(80).default(''),           // blank = store name
+ // dec31-next144: logo text IS the store identity in the header — an
+ // impersonating one ("Storvia Official") bypassed the store-name
+ // guard. Refused at save (editor + theme publish share this schema);
+ // normalizeHeaderFooter drops a legacy stored one to '' (store name).
+ logoText:z.string().max(80).refine(v=>!isImpersonatingStoreName(v),
+  {message:'Logo text cannot claim to be Storvia or an official/security/billing team.'}).default(''), // blank = store name
  logoImage:z.string().max(2000).default(''),        // blank = text logo
  logoWidth:strictNumber(z.number().int().min(24).max(320).default(140)), /* z.coerce turned true/''/null into 1/0/0 */
  sticky:boolField(true),
@@ -101,7 +109,8 @@ export function normalizeHeaderFooter(theme:any):{header:HeaderConfig;footer:Foo
 export function resolveHref(slug:string,raw:string):string{
  const v=String(raw||'').trim();
  if(!v||v==='/')return `/s/${slug}`;
- if(/^(mailto:|tel:|#)/i.test(v))return v;
+ if(v.startsWith('#'))return v;
+ if(/^(mailto:|tel:)/i.test(v))return isSafeActionLink(v)?v:`/s/${slug}`; // stored bcc/header-injection mailto falls home
  // Stored rows are re-filtered at render: loopback/userinfo external
  // hrefs and protocol-relative paths fall back to the store home.
  if(/^https?:\/\//i.test(v))return isPublicHttpUrl(v)?v:`/s/${slug}`;

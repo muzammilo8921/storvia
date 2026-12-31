@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';import {clearSession,revokeCurrentSession} from '@/lib/auth';
 import {sameOriginOk} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
+import {logEvent} from '@/lib/observability'; // next143
 // Same-origin only (scheme+host, middleware + sameOriginOk): a
 // cross-site POST must not log the user out (CSRF).
 // Revocation is server-side: tokenVersion is bumped for every token
@@ -13,7 +14,7 @@ async function POSTHandler(req:Request){
  if(!sameOriginOk(req))return NextResponse.json({error:'Cross-site request blocked.'},{status:403});
  try{await revokeCurrentSession();}
  catch(e){
-  console.error('[auth/logout] revocation failed:',e instanceof Error?e.message:e);
+  logEvent('error','auth.logout.revocation_failed',{message:e instanceof Error?e.message:String(e)});
   return NextResponse.json({error:'Logout could not be completed. Please try again.'},{status:503,headers:{'cache-control':'private, no-store'}});
  }
  await clearSession();return NextResponse.json({ok:true},{headers:{'cache-control':'private, no-store'}});

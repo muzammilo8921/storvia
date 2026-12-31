@@ -1,0 +1,51 @@
+/* next134 zohaib — public pages + mobile visual QA.
+   The accessibility page promises WCAG 2.2 AA, a visible focus ring
+   on every control, and glass going solid under reduced
+   transparency. Two gaps on public pages:
+   1) Keyboard focus ring was translucent lime: rgba(101,163,13,.55)
+      on home/faq/auth/support/legal/404 links and buttons (theme
+      filters .75, pricing plan links rgba(77,124,15,.55)). Blended
+      over the cream/white page that is ~1.8:1 (.75: ~2.2:1), under
+      the 3:1 non-text minimum — form fields and FAQ summaries
+      already use solid #4d7c0f (~4.9:1 on cream). Align links and
+      buttons to that same solid colour; width/offset unchanged.
+      Blog/docs already use solid colours and are untouched.
+   2) Reduced transparency only removed the blur: the existing rule
+      solidifies .card/.header/.footer, but public glass surfaces
+      (.sv-card, .sv-plan, .inner-panel, auth card, help cards,
+      docs header/footer...) kept translucent white gradients
+      (rgba(255,255,255,.5-.9)) over the coloured page blobs.
+      Make those surfaces solid cream under the preference. */
+
+/* --- 1) Focus ring: solid, >=3:1 on cream/white --- */
+.sv-home.sv-home a:focus-visible,
+.sv-home.sv-home button:focus-visible,
+.auth-glass.auth-glass a:focus-visible,
+.auth-glass.auth-glass button:focus-visible,
+.ol-wrap.ol-wrap a:focus-visible,
+.ol-wrap.ol-wrap button:focus-visible {
+  outline-color: #4d7c0f;
+}
+
+/* --- 2) Reduced transparency: public glass goes solid --- */
+@media (prefers-reduced-transparency: reduce) {
+  .sv-home .sv-card,
+  .sv-home .sv-plan,
+  .sv-home .sv-stat,
+  .sv-home .sv-tcard,
+  .sv-home .sv-dash,
+  .sv-home .sv-final,
+  .sv-home .sv-eyebrow,
+  .sv-home .sv-btn.ghost,
+  .sv-home .sv-marquee li,
+  .auth-glass .inner-panel,
+  .auth-glass .card,
+  .auth-glass .help-cat,
+  .auth-glass .suspended-note,
+  .auth-glass .btn.secondary,
+  .sv-docs-header,
+  .sv-docs-footer {
+    background-color: #fffdf6 !important;
+    background-image: none !important;
+  }
+}

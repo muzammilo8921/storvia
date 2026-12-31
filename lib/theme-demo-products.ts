@@ -83,4 +83,5 @@ export const THEME_DEMO_PRODUCTS:Record<string,DemoProduct[]> = {
   d('Chocolate Box',1199,'chocolate-box','Assorted chocolates for guests.',1599),
  ],
 };
-export const demoProductsForTheme=(key?:string|null)=>THEME_DEMO_PRODUCTS[key||'']||THEME_DEMO_PRODUCTS.minimal;
+export const demoProductsForTheme=(key?:string|null)=>
+  (key&&Object.prototype.hasOwnProperty.call(THEME_DEMO_PRODUCTS,key)?THEME_DEMO_PRODUCTS[key]:THEME_DEMO_PRODUCTS.minimal);

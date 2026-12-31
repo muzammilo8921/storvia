@@ -1,7 +1,7 @@
 import {OwnerAction,OwnerForm} from '@/components/owner';
 import {money} from '@/lib/utils';
 import {planFeatures} from '@/lib/plans';
-import {isPlanId} from '@/lib/plan-catalogue';
+import {isPlanId,PLAN_CATALOGUE} from '@/lib/plan-catalogue';
 import {PlanAssignPanel} from '@/components/plan-assign';
 import {OwnerPlanMix} from '@/components/owner-plan-mix';
 
@@ -29,8 +29,12 @@ export function OwnerPlansView({plans:plansRaw,orphans:orphansRaw}:{plans:OwnerP
     text ids/names, first per id+name, finite price, whole stores. */
  const txt=(v:any,fb='')=>typeof v==='string'?v
   :typeof v==='number'&&Number.isFinite(v)?String(v):fb;
+ /* Corrupt counts printed "1000000000003 stores" and a drifted DB
+    price read Growth Rs 1 / Pro Rs 999,999,999 with a quadrillion
+    MRR (next60 probe) — catalogue price wins for Growth/Pro
+    (1499/3499, what sellers pay), counts cap like Plan mix. */
  const count=(v:any)=>typeof v!=='boolean'&&v!=null&&v!==''&&Number.isFinite(Number(v))
-  ?Math.max(0,Math.round(Number(v))):0;
+  ?Math.min(10000000,Math.max(0,Math.round(Number(v)))):0;
  const seenId=new Set<string>();const seenName=new Set<string>();
  const plans=(Array.isArray(plansRaw)?plansRaw:[])
   .filter((p:any)=>p&&typeof p==='object'&&txt(p.name).trim()
@@ -38,9 +42,10 @@ export function OwnerPlansView({plans:plansRaw,orphans:orphansRaw}:{plans:OwnerP
    &&!!seenName.add(txt(p.name).trim().toLowerCase()))
   .map((p:any)=>{let id=txt(p.id).trim()||txt(p.name).trim().toLowerCase();
    if(seenId.has(id))id=id+'-'+seenId.size;seenId.add(id);
-   return{id,name:txt(p.name).trim().toLowerCase(),
-    price:typeof p.price!=='boolean'&&p.price!=null&&p.price!==''&&Number.isFinite(Number(p.price))&&Number(p.price)>=0?Number(p.price):null, /* Infinity read Free if clamped to 0 */
-    features:txt(p.features),
+   return{id,name:txt(p.name).trim().toLowerCase().slice(0,80), /* 200-char legacy name printed whole (next72) */
+    price:isPlanId(txt(p.name).trim().toLowerCase())?PLAN_CATALOGUE[txt(p.name).trim().toLowerCase() as 'growth'|'pro'].amountMinor/100
+     :typeof p.price!=='boolean'&&p.price!=null&&p.price!==''&&Number.isInteger(Number(p.price))&&Number(p.price)>=0&&Number(p.price)<=10000000?Number(p.price):null, /* Infinity read Free if clamped to 0 */
+    features:txt(p.features).slice(0,200), /* 600-char legacy line printed whole (next73) */
     /* Catalogue plan with active:"false" read "On sale" on its card
        but "inactive — still billed" in Plan mix (next55 probe). */
     active:isPlanId(txt(p.name).trim().toLowerCase())||p.active===true||p.active===1||(typeof p.active==='string'&&['true','1'].includes(p.active.trim().toLowerCase())),
@@ -52,21 +57,35 @@ export function OwnerPlansView({plans:plansRaw,orphans:orphansRaw}:{plans:OwnerP
  const seenOrphan=new Set<string>();
  const orphans=(Array.isArray(orphansRaw)?orphansRaw:[])
   .filter((c:any)=>c&&typeof c==='object')
-  .map((c:any)=>({plan:txt(c.plan).trim(),stores:count(c.stores)}))
+  .map((c:any)=>({plan:txt(c.plan).trim().slice(0,80),stores:count(c.stores)})) /* 300-char orphan name printed whole (next73) */
   .filter(c=>c.stores>0&&!isPlanId(c.plan.toLowerCase())
    &&!plans.some(p=>p.name===c.plan.toLowerCase())
    &&!seenOrphan.has(c.plan.toLowerCase())
    &&!!seenOrphan.add(c.plan.toLowerCase()));
- const orphanStores=orphans.reduce((s,c)=>s+c.stores,0);
+ /* Missing Pro DB row read "Plans on sale 1" under a header
+    saying Growth and Pro are on sale (next72 probe) — the
+    catalogue plans are on sale whether or not a row loaded.
+    Fractional legacy price printed rounded (next72, above). */
+ for(const k of ['growth','pro'] as const)
+  if(!plans.some(p=>p.name===k))
+   plans.push({id:k,name:k,price:PLAN_CATALOGUE[k].amountMinor/100,
+    features:'',active:true,stores:0});
+ const orphanStores=Math.min(10000000,orphans.reduce((s,c)=>s+c.stores,0));
  const mrr=plans.reduce((sum,p)=>sum+(p.price??0)*p.stores,0);
- return <div><h1>Plans &amp; pricing</h1>
+ /* Legacy Rs 10,000,000 x 10,000,000 stores read MRR
+    Rs 100,000,000,000,000 as fact (next73 probe) — each field
+    was capped, their product was not. Implausible MRR unknown. */
+ const mrrUnknown=plans.some(p=>p.stores>0&&p.price==null)||!Number.isFinite(mrr)||mrr>10000000000;
+ return <div dir="ltr"><h1>Plans &amp; pricing</h1>
  <p className="muted">Growth Rs 1,499 and Pro Rs 3,499 have identical features today — only the price differs. Free 1 month, then paid.
  Plan payment is card (Stripe) only; no Pakistan bank or wallet method is connected for buying a plan yet.</p>
- {orphanStores>0&&<div className="error" role="alert">{orphanStores} store{orphanStores===1?' is':'s are'} on plan name{orphans.length===1?'':'s'} with no matching plan ({orphans.map(c=>`${c.plan||'(blank)'} × ${c.stores}`).join(', ')}) — not counted in MRR below. Reassign {orphanStores===1?'it':'them'} in “Manually assign a plan” below.</div>}
+ {/* 30 orphan names printed as a wall of text (next74 probe) —
+     first 3 + count, like every other capped list. */}
+ {orphanStores>0&&<div className="error" role="alert">{orphanStores} store{orphanStores===1?' is':'s are'} on plan name{orphans.length===1?'':'s'} with no matching plan ({orphans.slice(0,3).map(c=>`${c.plan||'(blank)'} × ${c.stores}`).join(', ')}{orphans.length>3?`, +${orphans.length-3} more`:''}) — not counted in MRR below. Reassign {orphanStores===1?'it':'them'} in “Manually assign a plan” below.</div>}
  <div className="grid grid3" style={{marginTop:18}}>
   <div className="card"><p className="muted">Plans on sale</p><div className="price">{plans.filter(p=>isPlanId(p.name)).length}</div></div>
-  <div className="card"><p className="muted">Stores on paid plans</p><div className="price">{plans.filter(p=>(p.price??0)>0).reduce((s,p)=>s+p.stores,0)}</div></div>
-  <div className="card"><p className="muted">Expected MRR if all renew</p><div className="price">{money(mrr)}<span className="muted" style={{fontSize:15}}>/mo</span></div></div>
+  <div className="card"><p className="muted">Stores on paid plans</p><div className="price">{Math.min(10000000,plans.filter(p=>(p.price??0)>0).reduce((s,p)=>s+p.stores,0))}</div></div>
+  <div className="card"><p className="muted">Expected MRR if all renew</p><div className="price">{mrrUnknown?'—':<>{money(mrr)}<span className="muted" style={{fontSize:15}}>/mo</span></>}</div>{mrrUnknown&&<p className="muted">Plan price or store count could not be loaded.</p>}</div>
  </div>
  <OwnerPlanMix plans={plans.map(p=>({name:p.name,price:p.price,stores:p.stores,active:p.active}))} formatMoney={money} orphanStores={orphanStores}/>
  <div className="grid grid3" style={{marginTop:18}}>
@@ -74,7 +93,7 @@ export function OwnerPlansView({plans:plansRaw,orphans:orphansRaw}:{plans:OwnerP
    <span className="pill">{isPlanId(p.name)?'On sale':p.active?'Legacy — active':'Legacy — inactive'}</span>
    <h2 style={{margin:'10px 0 2px',textTransform:'capitalize'}}>{p.name}</h2>
    <div className="price">{p.price==null?'—':p.price===0?'Free':money(p.price)}<span className="muted" style={{fontSize:15}}>{!p.price?'':'/mo'}</span></div>
-   <p className="muted">Everything included · {p.stores} store{p.stores===1?'':'s'} · {p.price==null?'—':money(p.price*p.stores)+'/mo'}{!isPlanId(p.name)&&!p.active&&p.stores>0&&(p.price??0)>0?' (inactive — still billed)':''}</p>
+   <p className="muted">Everything included · {p.stores} store{p.stores===1?'':'s'} · {p.price==null||p.price*p.stores>10000000000?'—':money(p.price*p.stores)+'/mo'}{!isPlanId(p.name)&&!p.active&&p.stores>0&&(p.price??0)>0?' (inactive — still billed)':''}</p>
    {isPlanId(p.name)
     ?<p className="muted">Price and features are fixed in the plan catalogue — editing them here would not change what sellers see or pay, so there is no edit form.</p>
     :<>

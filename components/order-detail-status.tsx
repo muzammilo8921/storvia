@@ -9,7 +9,7 @@ import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ORDER_STATUSES, ORDER_STATUS_META, DRAFT_META, orderTimeline,
+  ORDER_STATUS_META, DRAFT_META, orderTimeline, allowedOrderStatuses,
   type OrderStatusValue,
 } from '@/lib/order-detail';
 import { useConfirm } from './modal-drawer';
@@ -29,7 +29,7 @@ export function OrderStatusPill({ status }: { status: string }) {
   return <span className="pill" style={{ background: meta.bg, color: meta.fg }}>{meta.label}</span>;
 }
 
-export function OrderDetailStatus({ slug, id, status }: { slug: string; id: string; status: string }) {
+export function OrderDetailStatus({ slug, id, status, canManage = true, cancelBlocked = false, reactivateBlocked = false }: { slug: string; id: string; status: string; canManage?: boolean; cancelBlocked?: boolean; reactivateBlocked?: boolean }) {
   const router = useRouter();
   const confirm = useConfirm();
   const [current, setCurrent] = useState(status);
@@ -49,7 +49,10 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
     if (to === 'cancelled') {
       const ok = await confirm({
         title: 'Cancel this order?', danger: true,
-        description: 'The customer will see it as cancelled when tracking. You can change the status back afterwards.',
+        // Paid cancel creates a pending refund — no way back (next124).
+        description: cancelBlocked
+          ? 'The customer will see it as cancelled when tracking and a refund will be due. It cannot be reactivated after that.'
+          : 'The customer will see it as cancelled when tracking. You can change the status back afterwards.',
         confirmLabel: 'Cancel order', cancelLabel: 'Keep order',
       });
       if (!ok) { setBusy(false); setBusyTarget(''); releaseOrderLock(slug, id); return; }
@@ -60,7 +63,10 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
         body: JSON.stringify({ status: to }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok || d?.ok === false) { setErr(humanError({status:r.status,server:d.error,action:'Order update',dataSafe:'The order was not changed.'})); return; }
+      // ok:"false" flipped the pill/timeline to the new status; an echo
+      // for another order / old status did too (dec30-next81). API
+      // returns the saved row in data (resource PATCH).
+      if (!r.ok || d?.ok !== true || d?.data?.id !== id || d?.data?.status !== to) { setErr(r.ok ? 'Status change could not be confirmed — refresh to see the current status before changing it again.' : humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Order update',dataSafe:'The order was not changed.'})); return; }
       setCurrent(to); // pill + timeline already say the new status once
       router.refresh();
     } catch {
@@ -95,15 +101,21 @@ export function OrderDetailStatus({ slug, id, status }: { slug: string; id: stri
 
 
       {/* One status control, applies on change — same as the orders list. */}
-      <label style={{ fontSize: 13, fontWeight: 600 }}>Status{busy ? ' · saving…' : ''}</label>
+      <label htmlFor="order-status" style={{ fontSize: 13, fontWeight: 600 }}>Status{busy ? ' · saving…' : ''}</label>
       <div className="row" style={{ marginTop: 6 }}>
-        <CustomSelect className="input" style={{ width: 200 }} value={current} disabled={busy}
+        <CustomSelect id="order-status" className="input" style={{ width: 200, minHeight: 44 }} value={current}
+          disabled={busy || allowedOrderStatuses(status, canManage, cancelBlocked, reactivateBlocked).length < 2}
           onChange={(e) => update(e.target.value)} aria-label="Order status">
-          {ORDER_STATUSES.filter((s) => s !== 'refunded' && s !== 'returned').map((s) => <option key={s} value={s}>{ORDER_STATUS_META[s].label}</option>)}
-          {!(ORDER_STATUSES as readonly string[]).includes(current) && <option value={current}>{current}</option>}
+          {[...new Set([current, ...allowedOrderStatuses(status, canManage, cancelBlocked, reactivateBlocked)])]
+            .map((s) => <option key={s} value={s}>{ORDER_STATUS_META[s as OrderStatusValue]?.label || s}</option>)}
         </CustomSelect>
       </div>
-      {err && <p role="alert" style={{ marginTop: 12, color: '#991b1b', fontWeight: 600, fontSize: 14 }}>{err}</p>}
+      {status === 'cancelled' && reactivateBlocked && (
+        <p className="muted" style={{ marginTop: 8, fontSize: 13 }}>
+          Refund on this order — it cannot be reactivated.
+        </p>
+      )}
+      {err && <p role="alert" style={{ marginTop: 12, color: '#991b1b', fontWeight: 600, fontSize: 13 }}>{err}</p>}
     </div>
   );
 }

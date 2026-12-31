@@ -1,6 +1,7 @@
 import {ownerAppsOverview} from '@/lib/owner-apps';
 import {OwnerAppsPanel} from '@/components/owner-apps';
 export const dynamic='force-dynamic';
+export const metadata={title:'Apps management'}; // dec30-next99 own tab title (was layout default)
 export default async function Page(){
  const d=await ownerAppsOverview();
  const top=[...d.catalog].sort((a,b)=>b.installs-a.installs)[0];

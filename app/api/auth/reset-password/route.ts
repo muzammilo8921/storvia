@@ -1,4 +1,4 @@
-import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
+import {NextResponse} from 'next/server';import {hashPassword,verifyPassword} from '@/lib/password';import {z} from 'zod';
 import {readJsonCapped} from '@/lib/capped-body';
 import {resetPasswordWithOtp,logActivity,clearSession} from '@/lib/auth';
 import {sameOriginOk,requestIp} from '@/lib/auth-guard';
@@ -38,7 +38,7 @@ async function POSTHandler(req:Request){
  const p=S.safeParse(await readJsonCapped(req,16384));
  if(!p.success)return NextResponse.json({error:'Enter the 6-digit code and a password of 8+ characters.'},{status:400});
  const {email,code,password}=p.data;
- const passwordHash=await bcrypt.hash(password,12); // always: timing parity, and no burn-then-hash failure
+ const passwordHash=await hashPassword(password); // always: timing parity, and no burn-then-hash failure
  const outcome=await resetPasswordWithOtp(email,code,requestIp(req),passwordHash);
  if(outcome==='invalid')
   return floored(startedAt,NextResponse.json(INVALID_CODE,{status:400,headers:{'cache-control':'private, no-store'}}));

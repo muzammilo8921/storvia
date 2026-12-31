@@ -13,6 +13,11 @@ model User {
   name String
   passwordHash String
   emailVerifiedAt DateTime?
+  // dec31-next113: WhatsApp-verified accounts. phone is international
+  // digits (country code + number, no +); one account per phone.
+  // Phone-only signups carry a reserved .invalid email (never mailed).
+  phone String? @unique
+  phoneVerifiedAt DateTime?
   role String @default("USER")
   status String @default("active")
   tokenVersion Int @default(0)

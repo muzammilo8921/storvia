@@ -61,11 +61,11 @@ export function LoginPasswordField({value,onChange,id='login-password',label='Pa
     className={styles.toggle}
     aria-pressed={show}
     aria-controls={id}
-    aria-label={show?'Hide password':'Show password'}
+    aria-label={show?'Password chhupayein':'Password dikhayein'}
     onMouseDown={e=>e.preventDefault()}
     onClick={()=>setShow(s=>!s)}
-   >{show?'Hide':'Show'}</button>
+   >{show?'Chhupayein':'Dikhayein'}</button>
   </div>
-  {caps&&<p className={styles.capsHint} id={`${id}-caps-hint`} role="status">Caps Lock is on — passwords are case-sensitive.</p>}
+  {caps&&<p className={styles.capsHint} id={`${id}-caps-hint`} role="status">Caps Lock on hai — password mein bare/chhote haroof ka farq parta hai.</p>}
  </div>;
 }

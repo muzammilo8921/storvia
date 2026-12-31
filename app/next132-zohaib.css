@@ -1,0 +1,15 @@
+/* next132 zohaib — login mode pill label clipping (public/mobile QA).
+   The three login mode pills share the card row equally (inline
+   flex:1), but at >=600px the label is 16px nowrap, so the longest
+   label, "WhatsApp code", needs ~131px inside a ~119px pill and
+   its first/last letters are cut off (measured scrollWidth 131 >
+   clientWidth 117 at 667/844/1440; portrait <=560 wraps and fits).
+   Content-sized basis lets the long pill take the room it needs
+   while the row still fills the card; order-independent, so the
+   WhatsApp-first suggestion order is covered too. Signup's two
+   pills already fit and are untouched. */
+@media (min-width: 600px) {
+  .login-white .auth-card button.btn.small[aria-pressed]:not([aria-controls]) {
+    flex: 1 1 auto !important;
+  }
+}

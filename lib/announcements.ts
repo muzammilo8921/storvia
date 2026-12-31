@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
-import { isPublicHttpUrl } from './url-guard';
+import { isPublicHttpUrl, isSafeInternalPath } from './url-guard';
+import { isOnValue } from './validation'; // dec30-next83
 
 // Owner announcements. The Announcement table only has title/body/active, so
 // richer metadata (level, audience, CTA link, pin, schedule) is stored as a
@@ -36,7 +37,9 @@ const AUDIENCES: AnnouncementAudience[] = ['all', 'sellers', 'owner'];
 export function safeLink(url: string): string {
   const u = String(url || '').trim();
   if (!u) return '';
-  if (u.startsWith('/') && !u.startsWith('//') && !u.startsWith('/\\') && !/[\u0000-\u0020\u007f\\]/.test(u)) return u.slice(0, 500);
+  // Central guard (next63): the inline shape let dot segments
+  // ('/s/mine/../../dashboard') escape the storefront.
+  if (isSafeInternalPath(u)) return u.slice(0, 500);
   // Shared guard: also catches mapped-IPv6 loopback ([::ffff:7f00:1])
   // and integer/hex IPv4 forms the inline set here missed (next36).
   return isPublicHttpUrl(u,{httpsOnly:true}) ? u.slice(0, 500) : '';
@@ -45,12 +48,15 @@ export function normalizeMeta(input: Partial<AnnouncementMeta> | any): Announcem
   // String dates only: new Date(true|[]) is the epoch, which made a
   // scheduled announcement live instantly (and pinned:"false" pin).
   const iso = (v: any) => { const d = typeof v === 'string' && v ? new Date(v) : null; return d && !isNaN(d.getTime()) ? d.toISOString() : ''; };
+  // dec30-next83: canonical spellings (" Sellers "/" Critical "/" TRUE ")
+  // read as all/info/unpinned; object linkLabel rendered [object Object].
+  const canon = (v: any) => typeof v === 'string' ? v.trim().toLowerCase() : '';
   return {
-    level: LEVELS.includes(input?.level) ? input.level : 'info',
-    audience: AUDIENCES.includes(input?.audience) ? input.audience : 'all',
-    linkUrl: safeLink(input?.linkUrl || ''),
-    linkLabel: String(input?.linkLabel || '').trim().slice(0, 60),
-    pinned: input?.pinned === true || input?.pinned === 'true' || input?.pinned === 1,
+    level: LEVELS.includes(canon(input?.level) as AnnouncementLevel) ? canon(input?.level) as AnnouncementLevel : 'info',
+    audience: AUDIENCES.includes(canon(input?.audience) as AnnouncementAudience) ? canon(input?.audience) as AnnouncementAudience : 'all',
+    linkUrl: safeLink(typeof input?.linkUrl === 'string' ? input.linkUrl : ''),
+    linkLabel: (typeof input?.linkLabel === 'string' ? input.linkLabel : '').trim().slice(0, 60),
+    pinned: isOnValue(input?.pinned),
     startsAt: iso(input?.startsAt),
     expiresAt: iso(input?.expiresAt),
   };
@@ -77,9 +83,14 @@ export function parseAnnouncement(row: { id: string; title: string; body: string
         // Present-but-invalid audience/schedule fields are the same
         // leak in miniature: normalizeMeta widened unknown audience
         // to 'all' and dropped unparseable expiry to '' (never).
-        if (parsed.audience !== undefined && !AUDIENCES.includes(parsed.audience)) corruptMeta = true;
-        if (parsed.expiresAt && (typeof parsed.expiresAt !== 'string' || isNaN(new Date(parsed.expiresAt).getTime()))) corruptMeta = true;
-        if (parsed.startsAt && (typeof parsed.startsAt !== 'string' || isNaN(new Date(parsed.startsAt).getTime()))) corruptMeta = true;
+        if (parsed.audience !== undefined && !AUDIENCES.includes(typeof parsed.audience === 'string' ? parsed.audience.trim().toLowerCase() as AnnouncementAudience : parsed.audience)) corruptMeta = true;
+        // dec30-next83: present-but-falsy corrupt schedule (0/false/null)
+        // was dropped to '' = eternal expiry / immediate start. Only
+        // absent or '' (writer blank) means no schedule.
+        const badSchedule = (v: any) => v !== undefined && v !== ''
+          && (typeof v !== 'string' || !v.trim() || isNaN(new Date(v).getTime()));
+        if (badSchedule(parsed.expiresAt)) corruptMeta = true;
+        if (badSchedule(parsed.startsAt)) corruptMeta = true;
       } catch { corruptMeta = true; }
       if (corruptMeta) meta = { ...defaultMeta, audience: 'owner', expiresAt: new Date(0).toISOString() };
       body = body.slice(end + 2).replace(/^\n/, '');

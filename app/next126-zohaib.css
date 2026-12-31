@@ -1,0 +1,48 @@
+/* next126 zohaib — public pages + mobile visual QA.
+   Fresh angle: keyboard focus travel, WCAG text-spacing, double-tap.
+   1) html{scroll-behavior:smooth} made Tab focus glide for ~1s over
+      long jumps: measured 390px home, 600ms after Tab the focused
+      "All 9" theme filter was still at top=3194 (offscreen, y=67)
+      and the pricing CTA in transit — a keyboard visitor tabs blind.
+      Mouse anchor clicks keep the smooth glide (click focus is not
+      :focus-visible); keyboard focus lands instantly. */
+html:has(:focus-visible){scroll-behavior:auto}
+
+/* 2) Double-tap zoom: every public control measured
+      touch-action:auto (home 56, faq 118, support 18, docs 21,
+      login/signup 9) — rapid taps on FAQ questions, theme filters
+      or +/- zoom the page instead of acting. Storefront pills
+      already use manipulation; public shells now match. Pinch zoom
+      is untouched. Buttons/summaries also stop selecting their own
+      label text on double-tap. */
+.sv-home a,.sv-home button,.sv-home summary,.sv-home label,
+.sv-home input,.sv-home select,.sv-home textarea,
+.inner-shell a,.inner-shell button,.inner-shell summary,
+.inner-shell label,.inner-shell input,.inner-shell select,
+.inner-shell textarea,
+.auth-glass a,.auth-glass button,.auth-glass label,
+.auth-glass input,.auth-glass select,.auth-glass textarea,
+.sv-docs-header a,.sv-docs-header button,
+.sv-docs-main a,.sv-docs-main button,.sv-docs-main summary,
+.sv-docs-pager a,.sv-docs-footer a,.sv-docs-footer button,
+.sv-skip-link
+{touch-action:manipulation}
+.sv-home button,.sv-home summary,.sv-home a.sv-btn,
+.inner-shell button,.inner-shell summary,
+.auth-glass button,.sv-docs-main button,.sv-docs-main summary
+{-webkit-user-select:none;user-select:none}
+
+/* 3) WCAG 1.4.12 text spacing (line-height 1.5, letter-spacing
+      .12em, word-spacing .16em): the hero primary CTA clipped its
+      own label at 390px — "Start free month" scrollWidth 209 in a
+      189px nowrap pill, S and arrow cut off in the shot. Let the
+      hero CTA row wrap as whole pills instead of squeezing them
+      (min-width:max-content on the pills, original 1.35:1 flex at
+      normal spacing, so the one-row layout is unchanged; under
+      text-spacing the pills stack full-width, labels intact). Wrapping the label text
+      itself was tried first and regressed normal spacing to a
+      two-line 78px pill — reverted. */
+@media(max-width:520px){
+ .sv-home.sv-home .sv-hero .sv-ctas.sv-ctas{flex-wrap:wrap}
+ .sv-home.sv-home .sv-hero .sv-ctas .sv-btn.sv-btn{min-width:max-content}
+}

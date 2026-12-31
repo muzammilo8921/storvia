@@ -10,11 +10,12 @@ import {prisma} from '@/lib/prisma';
 import {authenticateApiKey,hasScope,apiResourceDto,apiOrderDto,apiProductDto,type ApiScope} from '@/lib/api-keys';
 import {claimIdempotency,completeIdempotency,completeIdempotencyTx,idempotencyKeyError,hashRequestBody} from '@/lib/api-idempotency';
 import {assertStoreWritable,assertStoreSellable,requireWritableStore} from '@/lib/tenant';
-import {emitWebhook,orderWebhookData,productWebhookData} from '@/lib/webhooks-out';
+import {emitWebhook,orderWebhookData,productWebhookData,customerWebhookData} from '@/lib/webhooks-out';
 import {slugify,parseJSON,defaultSettings} from '@/lib/utils';
 import {isValidProductImageUrl} from '@/lib/product-images';
 import {liveProductWhere} from '@/lib/products';
 import {isPurchasable} from '@/lib/product-options';
+import {neutralizeNoteMarkers} from '@/lib/sanitize'; // dec30-next85
 import {normalizeKind,isVirtualKind} from '@/lib/product-types';
 import {parseCheckoutSettings} from '@/lib/checkout-settings';
 import {randomBytes} from 'node:crypto';
@@ -25,7 +26,9 @@ import {readTextCapped} from '@/lib/capped-body';
 const SCOPES:Record<string,ApiScope>={products:'read:products',orders:'read:orders',customers:'read:customers'};
 async function GETHandler(req:Request,{params}:{params:Promise<{slug:string;resource:string}>}){
  const{slug,resource}=await params;
- const scope=SCOPES[resource];if(!scope)return NextResponse.json({error:'Unknown resource. Use products, orders or customers.'},{status:404});
+ // dec30-next78: SCOPES['constructor'] is truthy via the prototype chain;
+ // the 404 gate passed and the error leaked function text. Own scopes only.
+ const scope=Object.prototype.hasOwnProperty.call(SCOPES,resource)?SCOPES[resource]:undefined;if(!scope)return NextResponse.json({error:'Unknown resource. Use products, orders or customers.'},{status:404});
  const a=await authenticateApiKey(req,slug);if('error' in a)return NextResponse.json({error:a.error},{status:a.status});
  if(!hasScope(a.ctx,scope))return NextResponse.json({error:`This key lacks the ${scope} scope.`},{status:403});
  if(await sharedRateLimited(null,'apiv1',a.ctx.key.id,600,3600_000))return NextResponse.json({error:'Rate limit: 600 requests/hour per key.'},{status:429});
@@ -97,11 +100,15 @@ async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string
  if(checkoutCfg.maxItemsPerOrder>0&&[...merged.values()].reduce((a:number,i:any)=>a+i.quantity,0)>checkoutCfg.maxItemsPerOrder)
   return err(`Maximum ${checkoutCfg.maxItemsPerOrder} items per order at this store.`);
  const lines:any[]=[];
+ // next142 N+1 fix: one query for every line's product (was one
+ // findFirst per item, up to 100 sequential round-trips per order).
+ const prodRows=await prisma.product.findMany({where:{id:{in:[...merged.values()].map(i=>i.productId)},storeId:sid,...liveProductWhere()},include:{variants:true}});
+ const prodById=new Map(prodRows.map((p:any)=>[p.id,p]));
  for(const item of merged.values()){
   // Uniform 400 for unknown, cross-tenant, hidden/scheduled, inactive
   // variant, member-only and bundle ids alike: the error must not confirm
   // that an id exists in this (or another) store, nor leak title/stock.
-  const prod=await prisma.product.findFirst({where:{id:item.productId,storeId:sid,...liveProductWhere()},include:{variants:true}});
+  const prod=prodById.get(item.productId);
   if(!prod||prod.memberOnly||normalizeKind(prod.kind)==='bundle')return err('A product is unavailable.');
   if(!item.variantId&&prod.variants.length>1)return err('Choose a variant for each product with variants.');
   const variant=item.variantId?prod.variants.find((v:any)=>v.id===item.variantId):prod.variants[0];
@@ -142,6 +149,11 @@ async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string
     // write:orders is not write:customers: an existing customer profile is
     // never overwritten by an API order naming their email. The order row
     // itself carries the submitted name/address for fulfilment.
+    // dec31-next141: locked existed-check (checkout lock key) so a
+    // first-seen API customer emits customer.created exactly once.
+    if(String(process.env.DATABASE_URL||'').startsWith('postgres'))
+     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'customer:'+sid+':'+d.email}))`;
+    const existed=await tx.customer.findUnique({where:{storeId_email:{storeId:sid,email:d.email}},select:{id:true}});
     const customer=await tx.customer.upsert({where:{storeId_email:{storeId:sid,email:d.email}},
      update:{},
      create:{storeId:sid,name:d.name,email:d.email,phone:d.phone,address:d.address,city:d.city}});
@@ -150,13 +162,14 @@ async function createApiOrder(ctx:any,d:z.infer<typeof OrderBody>,keyHash:string
      province:d.province,postalCode:d.postalCode,status:'pending',
      paymentMethod:'cod',paymentStatus:'pending',currency:settings.currency||'Rs',
      subtotal,discount:0,shipping:0,tax:0,total:subtotal,checkoutKey,
-     note:[`API order (key ${ctx.key.prefix}…)`,d.note].filter(Boolean).join(' · '),
+     note:[`API order (key ${ctx.key.prefix}…)`,neutralizeNoteMarkers(d.note)].filter(Boolean).join(' · '),
      items:{create:lines.map(l=>({productId:l.productId,title:l.title,variant:l.variant,price:l.price,quantity:l.quantity}))}},
      include:{items:true}});
     const body={ok:true,data:apiOrderDto(order)};
     await completeIdempotencyTx(tx,claimId,201,JSON.stringify(body),epoch);
-    return{order,body};
+    return{order,body,newCustomer:existed?null:customer};
    });
+   if(done.newCustomer)emitWebhook(sid,'customer.created',customerWebhookData(done.newCustomer)).catch(()=>{});
    emitWebhook(sid,'order.created',orderWebhookData(done.order)).catch(()=>{});
    return{status:201,body:done.body,completed:true};
   }catch(e:any){

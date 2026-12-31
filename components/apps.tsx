@@ -6,6 +6,7 @@ import {useConfirm} from './modal-drawer';
 import styles from './apps-marketplace.module.css';
 import Link from 'next/link';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
+import {matchPanelSearch} from './panel-search';
 // Where each installed app is managed/seen — install must not be a dead end.
 const MANAGE:Record<string,(slug:string)=>{href:string;label:string}>={
  reviews:s=>({href:`/dashboard/${s}/content`,label:'Moderate reviews'}),
@@ -16,18 +17,33 @@ const MANAGE:Record<string,(slug:string)=>{href:string;label:string}>={
  quickbuy:s=>({href:`/s/${s}/shop`,label:'View storefront'}),
 };
 const PANEL_APPS=['freeshipping','countdown','whatsapp','abandoned'];
-export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:any[];installed:string[];
+export function AppsGrid({slug,catalog:rawCatalog,installed:rawInstalled,truth:rawTruth={}}:{slug:string;catalog:any[];installed:string[];
  /** Server-proven state for panel apps (on ≠ showing). Key = app key. */
  truth?:Record<string,string>}){
- const router=useRouter();const confirmDialog=useConfirm();const [apps,setApps]=useState<string[]>(installed);const [busy,setBusy]=useState('');
- const lockRef=useRef(false);
+ // Corrupt catalog rows (null, object name, duplicate key) crashed the
+ // marketplace; a non-list installed value broke every On state.
+ const catalog=(()=>{const seen=new Set<string>();
+  return (Array.isArray(rawCatalog)?rawCatalog:[])
+   .filter((a:any)=>a&&typeof a==='object'&&typeof a.key==='string'&&typeof a.name==='string'
+     &&!seen.has(a.key)&&seen.add(a.key))
+   .map((a:any)=>({...a,desc:typeof a.desc==='string'?a.desc:'',
+     category:typeof a.category==='string'&&a.category?a.category:'Other',featured:a.featured===true}));})();
+ const truth:Record<string,string>={};
+ if(rawTruth&&typeof rawTruth==='object')for(const[k,v]of Object.entries(rawTruth))
+  if(typeof v==='string')truth[k]=v;
+ const router=useRouter();const confirmDialog=useConfirm();
+ const [apps,setApps]=useState<string[]>(Array.isArray(rawInstalled)
+  ?[...new Set(rawInstalled.filter((k:any)=>typeof k==='string'))]:[]);const [busy,setBusy]=useState('');
+ const lockRef=useRef(false);const searchRef=useRef<HTMLInputElement>(null);
  const [query,setQuery]=useState('');const [cat,setCat]=useState('All');const [err,setErr]=useState<{key:string;msg:string}|null>(null);
  const cats=useMemo(()=>['All','Installed',...Array.from(new Set(catalog.map(a=>a.category).filter(Boolean)))],[catalog]);
+ // Ghost category: a refresh removed "Sales" but the filter stayed on it,
+ // showing "No apps match" with no chip to tap back.
+ const effCat=cats.includes(cat)?cat:'All';
  const shown=catalog.filter(a=>{
-  if(cat==='Installed'&&!apps.includes(a.key))return false;
-  if(cat!=='All'&&cat!=='Installed'&&a.category!==cat)return false;
-  const q=query.trim().toLowerCase();
-  return !q||`${a.name} ${a.desc} ${a.category}`.toLowerCase().includes(q);
+  if(effCat==='Installed'&&!apps.includes(a.key))return false;
+  if(effCat!=='All'&&effCat!=='Installed'&&a.category!==effCat)return false;
+  return matchPanelSearch(`${a.name} ${a.key} ${a.desc} ${a.category}`,query);
  });
  async function toggle(a:any){
   if(lockRef.current)return;lockRef.current=true;
@@ -42,30 +58,44 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
   try{
    const r=await fetch(`/api/dashboard/${slug}/apps`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:a.key,install})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok&&d.ok!==false){setApps(Array.isArray(d.apps)?d.apps.filter((k:any)=>typeof k==='string'):install?[...apps,a.key]:apps.filter(k=>k!==a.key));
+   // Empty-200 / ok:"false" flipped the card to On + "installed" with
+   // no server proof (next63 probe). Need ok===true and an apps echo
+   // that actually matches the requested install state.
+   const echoApps:string[]|null=Array.isArray(d.apps)?[...new Set((d.apps as unknown[]).filter((k):k is string=>typeof k==='string'))]:null;
+   // dec30-next80: an echo naming only this app (+ a ghost key) flipped
+   // every other installed app Off in the grid. The echo must be the
+   // previous set with exactly this key added/removed, catalog keys only.
+   const wantApps=install?[...new Set([...apps,a.key])]:apps.filter(k=>k!==a.key);
+   const echoExact=!!echoApps&&echoApps.length===wantApps.length
+    &&wantApps.every(k=>echoApps.includes(k))
+    &&echoApps.every(k=>catalog.some(c=>c.key===k));
+   if(r.ok&&d.ok===true&&echoApps&&echoExact){setApps(echoApps);
     toast.success(install?(PANEL_APPS.includes(a.key)?`${a.name} installed — set up below.`:`${a.name} installed — open your store to check it (not tested yet).`):`${a.name} uninstalled.`);router.refresh();
     if(install&&PANEL_APPS.includes(a.key))setTimeout(()=>document.getElementById('app-'+a.key)?.scrollIntoView({behavior:'smooth',block:'start'}),350)}
-   else{const m=humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:install?'Install':'Uninstall',
+   else{const m=r.ok?'That change could not be confirmed — the app is unchanged here. Try again.'
+     :humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:install?'Install':'Uninstall',
      permissionFrom:'the store owner/admin',dataSafe:'This app was not changed.'});setErr({key:a.key,msg:m})}
   }catch{const m=NETWORK_ERROR(install?'Install':'Uninstall')+' This app was not changed.';setErr({key:a.key,msg:m})}
   finally{setBusy('')}
  }
  return <div>
   <div className={styles.toolbar}>
-   <input className={styles.search} type="search" value={query} onChange={e=>{setQuery(e.target.value);setErr(null)}}
-    placeholder="Search apps…" aria-label="Search apps"/>
+   <input ref={searchRef} className={styles.search} type="search" value={query} onChange={e=>{setQuery(e.target.value);setErr(null)}}
+    dir="auto" placeholder="Search apps…" aria-label="Search apps"/>
    <div className={styles.chips} aria-label="Filter apps by category">
-    {cats.map(c=><button key={c} type="button" aria-pressed={cat===c}
-     className={`${styles.chip} ${cat===c?styles.chipOn:''}`} onClick={()=>{setCat(c);setErr(null)}}>{c}</button>)}
+    {cats.map(c=><button key={c} type="button" aria-pressed={effCat===c}
+     className={`${styles.chip} ${effCat===c?styles.chipOn:''}`} onClick={()=>{setCat(c);setErr(null)}}>{c}</button>)}
    </div>
    {/* Count only while filtered: unfiltered it repeated the Installed
        chip + every card's On state. */}
-   {(query.trim()||cat!=='All')&&<span className={styles.count} aria-live="polite">{shown.length} of {catalog.length} shown</span>}
+   {(query.trim()||effCat!=='All')&&<span className={styles.count} aria-live="polite">{shown.length} of {catalog.length} shown</span>}
   </div>
   {shown.length===0
-   ?<div className={styles.empty} role="status">No apps match “{query}”{cat!=='All'?` in ${cat}`:''} — nothing is broken, the filter is just narrow.
+   ?<div className={styles.empty} role="status">No apps match “{query}”{effCat!=='All'?` in ${effCat}`:''} — nothing is broken, the filter is just narrow.
       <div style={{marginTop:10}}><button type="button" className="btn small secondary" style={{minHeight:44}}
-        onClick={()=>{setQuery('');setCat('All')}}>Show all apps</button></div></div>
+        onClick={()=>{setQuery('');setCat('All');
+          // This button unmounts; keep keyboard focus in the toolbar.
+          requestAnimationFrame(()=>searchRef.current?.focus({preventScroll:true}));}}>Show all apps</button></div></div>
    :<div className={`grid grid3 ${styles.grid}`}>
   {shown.map((a,i)=>{const on=apps.includes(a.key);return <div className={`card ${styles.card} ${on?styles.installed:''}`}
    style={{animationDelay:`${Math.min(i,11)*55}ms`}} key={a.key}>
@@ -95,10 +125,24 @@ export function AppsGrid({slug,catalog,installed,truth={}}:{slug:string;catalog:
  </div>}
  </div>
 }
-export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];currency:string}){
+export function AbandonedList({slug,carts:rawCarts,currency:rawCurrency}:{slug:string;carts:any[];currency:string}){
+ // Corrupt carts (null row, "many" total, bad date) crashed the list or
+ // read NaN / Invalid Date as money truth.
+ const currency=typeof rawCurrency==='string'&&rawCurrency?rawCurrency:'Rs';
+ const carts=(()=>{const seen=new Set<string>();
+  return (Array.isArray(rawCarts)?rawCarts:[])
+   .filter((c:any)=>c&&typeof c==='object'&&(typeof c.id==='string'||typeof c.id==='number')
+     &&!seen.has(String(c.id))&&seen.add(String(c.id)))
+   .map((c:any)=>({...c,id:String(c.id),
+     email:typeof c.email==='string'?c.email:'',
+     total:Number.isFinite(Number(c.total))?Number(c.total):0,
+     createdAt:typeof c.createdAt==='string'&&!isNaN(new Date(c.createdAt).getTime())?c.createdAt:'',
+     recovered:c.recovered===true,emailedAt:typeof c.emailedAt==='string'?c.emailedAt:''}));})();
  const router=useRouter();const confirmDialog=useConfirm();const [result,setResult]=useState<{zone:string;msg:string;err?:boolean;warn?:boolean}|null>(null);const [busy,setBusy]=useState('');
  const lockRef=useRef(false);
- const itemsOf=(c:any)=>{try{const a=typeof c.cart==='string'?JSON.parse(c.cart):c.items;return Array.isArray(a)?a:[]}catch{return[]}};
+ const itemsOf=(c:any)=>{try{const a=typeof c.cart==='string'?JSON.parse(c.cart):c.items;
+  return (Array.isArray(a)?a:[]).filter((i:any)=>i&&typeof i==='object'&&typeof i.title==='string')
+   .map((i:any)=>({title:i.title,quantity:Number.isFinite(Number(i.quantity))&&Number(i.quantity)>0?Number(i.quantity):1}))}catch{return[]}};
  const waiting=carts.filter(c=>!c.recovered&&!c.emailedAt);
  const recoverable=carts.filter(c=>!c.recovered).reduce((a,c)=>a+(Number(c.total)||0),0);
  const recovered=carts.filter(c=>c.recovered).length;
@@ -122,15 +166,27 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
   try{
    const r=await fetch(`/api/dashboard/${slug}/abandoned-cart`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const d=await r.json().catch(()=>({}));
-   if(r.ok&&d.ok!==false){const m=d.dev?'Email prepared, but email sending is not set up yet — nothing was actually sent. Connect your store email in Settings → Integrations, then try again.'
-     :body.action==='sendAll'?(typeof d.sent==='number'&&Number.isFinite(d.sent)
-       ?`Recovery emails sent: ${d.sent}${typeof d.failed==='number'&&d.failed?`, failed: ${d.failed}`:''}`
-       :'Send finished, but the sent count could not be confirmed — check the list before sending again.')
+   // Empty-200 / ok:"false" read "Recovery email sent." (next63).
+   /* sendAll counts must add up: sent:999.5 claimed "sent: 999.5"
+      to a 2-person list, and dev-prepared mail was silently counted
+      as done (next76). Server caps a run at 100 attempted. */
+   const whole=(v:any)=>typeof v==='number'&&Number.isInteger(v)&&v>=0;
+   const countsOk=body.action!=='sendAll'||(whole(d.attempted)&&whole(d.sent)&&whole(d.dev)&&whole(d.failed)
+     &&d.attempted<=100&&d.sent+d.dev+d.failed===d.attempted
+     // dec30-next80: attempted 99 against a 2-waiting list read as sent.
+     &&d.attempted<=waiting.length);
+   const devOk=body.action!=='send'||typeof d.dev==='boolean';
+   if(r.ok&&d.ok===true&&countsOk&&devOk){const m=d.dev===true?'Email prepared, but email sending is not set up yet — nothing was actually sent. Connect your store email in Settings → Integrations, then try again.'
+     :body.action==='sendAll'?(d.attempted===0?'No waiting shoppers to email.'
+       :[d.sent?`Recovery emails sent: ${d.sent}`:'',
+         d.dev?`${d.dev} prepared but not sent — email sending is not set up yet. Connect your store email in Settings → Integrations, then try again.`:'',
+         d.failed?`failed: ${d.failed}`:''].filter(Boolean).join(' · '))
      :body.action==='dismiss'?'Cart dismissed.':'Recovery email sent.';
     // Dismiss removes the row on refresh, taking a row-zone result with
     // it — the seller saw no confirmation. Dismiss reports at list top.
-    setResult({zone:body.action==='dismiss'?'all':label,msg:m,warn:!!d.dev});router.refresh()}
-   else setResult({zone:label,err:true,msg:humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})});
+    setResult({zone:body.action==='dismiss'?'all':label,msg:m,warn:d.dev===true||(body.action==='sendAll'&&d.dev>0)});router.refresh()}
+   else setResult({zone:label,err:true,msg:r.ok?'That could not be confirmed — check the list before sending again, so nobody gets it twice.'
+     :humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Recovery email',dataSafe:'Nothing was sent or changed.'})});
   }catch{setResult({zone:label,err:true,msg:'Network error — nothing was sent or changed. Check your connection and try again.'})}
   finally{setBusy('')}
  }
@@ -144,9 +200,9 @@ export function AbandonedList({slug,carts,currency}:{slug:string;carts:any[];cur
  <table style={{tableLayout:'fixed',width:'100%'}}><thead><tr><th>Email</th><th>Items</th><th>Total</th><th>Status</th><th>When</th><th></th></tr></thead>
  <tbody>{carts.map(c=><tr key={c.id}><td style={{overflowWrap:'anywhere'}}>{c.email}</td>
   <td className="muted" style={{overflowWrap:'anywhere'}}>{itemsOf(c).map((i:any)=>`${i.title} ×${i.quantity}`).join(', ')||'—'}</td>
-  <td>{currency} {Number(c.total).toLocaleString()}</td>
+  <td data-label="Total">{currency} {Number(c.total).toLocaleString()}</td>
   <td><span className="pill">{c.recovered?'Recovered ✓':c.emailedAt?'Email sent':'Waiting'}</span></td>
-  <td>{new Date(c.createdAt).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})}</td>
+  <td data-label="When">{c.createdAt?new Date(c.createdAt).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'—'}</td>
   <td><div className="row" style={{gap:6}}>{!c.recovered&&<button className="btn secondary small" style={{minHeight:44}} disabled={!!busy}
     onClick={()=>act({action:'send',id:c.id,force:!!c.emailedAt},c.id)}>{busy===c.id?'…':c.emailedAt?'Resend':'Send recovery email'}</button>}
    <button className="btn danger small" style={{minHeight:44}} disabled={!!busy} onClick={()=>act({action:'dismiss',id:c.id},'d'+c.id)}>Dismiss</button></div>

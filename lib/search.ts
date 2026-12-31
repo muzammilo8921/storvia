@@ -3,6 +3,7 @@ import {liveWhere} from './content';import {listedProductWhere} from '@/lib/prod
 import {publicProducts} from './public-product';
 import {isBuyable,isOnSale,minPurchasablePrice,purchasableVariants,saleDiscountRatio} from './catalog';
 import {attachBundleAvailability} from './product-types-server';
+import {latinDigits} from './shopper-digits'; // dec30-next87 Urdu digits
 /** Storefront search (complete100/085): tokenized multi-term matching across
  * title, description, SKU, slug, collection and variant title/SKU, ranked by
  * relevance (exact title > title prefix > title term > sku > collection >
@@ -78,12 +79,41 @@ export function scoreProduct(p:any,terms:string[],q:string){
  return s;
 }
 /** Price bounds from ?min=&max= (shared by shop + search): invalid/negative
- * values ignored, swapped bounds corrected, capped to sane money values. */
+ * values ignored, swapped bounds corrected, capped to sane money values.
+ * dec31-next125: "Rs 500" / "500/-" / WhatsApp paste `"500".` bhi chalta
+ * hai — pehle ye chup chaap ignore ho kar khaana khaali kar deta tha aur
+ * shopper samajhta tha chhant lag gayi. Jo phir bhi na chale, us ki wajah
+ * priceFilterNotice Roman mein naam le kar batata hai. */
+function priceBound(v:any):{raw:string;value?:number;kind:'empty'|'ok'|'bad'|'nonpositive'}{
+ const raw=String((Array.isArray(v)?v[0]:v)??'').trim();
+ if(!raw)return{raw,kind:'empty'};
+ let t=latinDigits(raw).trim()
+  .replace(/^["'“”‘’]+|["'“”‘’.,;:]+$/g,'').trim()
+  .replace(/^(rs|pkr|₨)\.?\s*/i,'').replace(/\s*(\/-|rs|pkr|₨)\.?$/i,'')
+  .replace(/[\s,]/g,'');
+ if(/^-?\d+(\.\d+)?$/.test(t)){const n=Number(t);
+  if(Number.isFinite(n)&&n>0)return{raw,value:Math.min(n,1e9),kind:'ok'}; // dec29-next77: min=-500 chup chaap min=500 ban jata tha
+  return{raw,kind:'nonpositive'}}
+ return{raw,kind:'bad'}}
 export function parsePriceFilter(sp:any):{min?:number;max?:number}{
- const num=(v:any)=>{const n=Number(String(v??'').replace(/[^0-9.]/g,''));return Number.isFinite(n)&&n>0?Math.min(n,1e9):undefined};
- let min=num(sp?.min),max=num(sp?.max);
+ let min=priceBound(sp?.min).value,max=priceBound(sp?.max).value;
  if(min!==undefined&&max!==undefined&&min>max)[min,max]=[max,min];
  return {min,max};}
+/** Roman wajah jab qeemat wali chhant shopper ki likhi hui shakal mein nahi
+ * lagi (ghalat text / 0-minus / ulta min-max) — warna null. Typed text
+ * khaane mein rehta hai (PriceFilterFields) taake theek kar sakein. */
+export function priceFilterNotice(sp:any,currency='Rs'):string|null{
+ const lo=priceBound(sp?.min),hi=priceBound(sp?.max);const parts:string[]=[];
+ const fmt=(n:number)=>`${currency} ${n.toLocaleString('en-US')}`;
+ const bad=(b:typeof lo,label:string)=>{
+  const shown=b.raw.length>24?b.raw.slice(0,24)+'…':b.raw;
+  if(b.kind==='bad')parts.push(`${label} wali jagah "${shown}" likha hai — wahan sirf number chalta hai, masalan 500, is liye ye chhant nahi lagi`);
+  else if(b.kind==='nonpositive')parts.push(`${label} wali jagah "${shown}" likha hai — qeemat 0 ya minus nahi hoti, is liye ye chhant nahi lagi`)};
+ bad(lo,'Kam se kam');bad(hi,'Zyada se zyada');
+ if(lo.kind==='ok'&&hi.kind==='ok'&&lo.value!>hi.value!)
+  parts.push(`aap ne kam se kam ${fmt(lo.value!)} aur zyada se zyada ${fmt(hi.value!)} likha tha — ye ulta tha, is liye ${fmt(hi.value!)} se ${fmt(lo.value!)} wali cheezein dikha rahe hain`);
+ if(!parts.length)return null;
+ const s=parts.join('; ');return s.charAt(0).toUpperCase()+s.slice(1)+'. Paisay nahi katay.'}
 export type SearchFilters={collectionSlug?:string;sort?:string;take?:number;
  minPrice?:number;maxPrice?:number;sale?:boolean;stockOnly?:boolean;
  tag?:string;vendor?:string;type?:string;minRating?:number};

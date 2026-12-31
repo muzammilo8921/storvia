@@ -17,7 +17,9 @@ export function parseAuthIntent(sp:{theme?:string|string[];plan?:string|string[]
  const plan=typeof sp.plan==='string'?sp.plan.toLowerCase():'';
  return {
   ...(THEME_PRESETS.some(t=>t.key===theme)?{theme}:{}),
-  ...(plan in PLANS?{plan:plan==='trial'?'free':plan}:{}),
+  // dec30-next78: 'constructor' in PLANS is true via the prototype chain
+  // and planName returned the Object constructor as the plan label.
+  ...(Object.prototype.hasOwnProperty.call(PLANS,plan)?{plan:plan==='trial'?'free':plan}:{}),
  };
 }
 
@@ -38,7 +40,7 @@ export function themeName(key?:string):string|undefined{
 }
 
 export function planName(plan?:string):string|undefined{
- return plan?PLANS[plan]:undefined;
+ return plan&&Object.prototype.hasOwnProperty.call(PLANS,plan)?PLANS[plan]:undefined;
 }
 
 /** One short chip line, e.g. "Bold theme · Growth plan — 1 month free first". */

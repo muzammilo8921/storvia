@@ -6,6 +6,7 @@ import {sanitizeColorsFonts,isHexColor,isSafeFont} from './theme-editor';
 import {normalizeHeaderFooter,headerFooterSchema} from './header-footer';
 import {sanitizeHtml,scopeCss,customSectionClass} from './sanitize';
 import {authSecret} from './session-security';
+import {maskedActorIdentity} from './whatsapp-otp-shared'; // dec31-next118: reserved phone-only actor masked
 
 /**
  * Server theme drafts (FEATURE-PARITY #11 P0). Truth lives in StoreTheme
@@ -195,7 +196,7 @@ export async function createDraft(store:any,actor:string,name:string,
     `You have ${MAX_THEME_DRAFTS} draft themes — delete one before adding another.`,409);
   return tx.storeTheme.create({data:{storeId:store.id,
    name:(name||'Draft theme').slice(0,80),status:'draft',
-   payload:JSON.stringify(payload),createdBy:actor,updatedBy:actor}});
+   payload:JSON.stringify(payload),createdBy:maskedActorIdentity(actor),updatedBy:maskedActorIdentity(actor)}});
  });
 }
 
@@ -237,7 +238,7 @@ export async function publishTheme(store:any,actor:string,themeId:string,
     }else{
      await tx.storeTheme.update({where:{id:oldLive.id},
       data:{status:'draft',name:`Previous live · ${oldLive.name}`.slice(0,80),
-       version:{increment:1},updatedBy:actor}});
+       version:{increment:1},updatedBy:maskedActorIdentity(actor)}});
     }
    }
   }
@@ -258,7 +259,7 @@ export async function publishTheme(store:any,actor:string,themeId:string,
    ...(freshTheme.currency?{currency:freshTheme.currency}:{})};
   const updated=await tx.storeTheme.update({where:{id:row.id},data:{
    status:'live',payload:JSON.stringify(finalPayload),
-   version:{increment:1},publishedAt,updatedBy:actor}});
+   version:{increment:1},publishedAt,updatedBy:maskedActorIdentity(actor)}});
   await tx.store.update({where:{id:store.id},data:{
    theme:JSON.stringify(theme),
    sections:JSON.stringify(finalPayload.sections)}});

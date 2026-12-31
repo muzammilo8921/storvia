@@ -1,5 +1,6 @@
 // Orders list (agent 34): shared constants + pure query parsing/building.
 import { csvCell } from './sanitize';
+import { panelSearchWordVariants } from './text-fold';
 // Used by app/dashboard/[storeSlug]/orders/page.tsx. Status values must match
 // the PATCH validator in app/api/dashboard/[slug]/[resource]/[id]/route.ts.
 export const ORDER_STATUSES = ['pending', 'confirmed', 'ready_for_pickup', 'shipped', 'delivered', 'cancelled', 'refunded', 'returned', 'partially_refunded'] as const;
@@ -38,7 +39,13 @@ export function ordersWhere(storeId: string, p: Pick<OrdersListParams, 'q' | 'st
   // the tag filter options come from stored tags verbatim.
   if (p.tag) where.tags = { contains: JSON.stringify(p.tag) };
   if (p.q) {
-    where.OR = ['number', 'name', 'email', 'phone', 'city'].map((f) => ({ [f]: { contains: p.q } }));
+    // dec31-next119: every typed word must match some field, case-
+    // insensitively, with phone trunk/country + Urdu-digit spellings
+    // ("khan ahmed", "0300…", "#1001" hid the order before).
+    where.AND = panelSearchWordVariants(p.q).map((vs) => ({
+      OR: vs.flatMap((v) => ['number', 'name', 'email', 'phone', 'city']
+        .map((f) => ({ [f]: { contains: v, mode: 'insensitive' } }))),
+    }));
   }
   return where;
 }

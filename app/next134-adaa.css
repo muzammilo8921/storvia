@@ -1,0 +1,13 @@
+/* next134 adaa — returns queue labels (coordinator imports; not wired
+   here). Case/payout lines carry finished human words ("On its way
+   back", "COD payout", "Refund (no return)"); long lines wrap inside
+   the card, never clip or hscroll on phones. */
+.rq-line134 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.rq-filters134 {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  max-width: 100%;
+}

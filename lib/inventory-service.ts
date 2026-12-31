@@ -7,6 +7,7 @@
 // the exact total read), inside the caller's transaction.
 import {normalizeReason} from './inventory';
 import {parseStoreSettings} from './store-settings';
+import {maskedActorIdentity} from './whatsapp-otp-shared'; // dec31-next118: reserved phone-only actor masked
 
 export class InvError extends Error{constructor(public code:string,msg:string){super(msg)}}
 const err=(c:string,m:string)=>new InvError(c,m);
@@ -77,6 +78,13 @@ export async function resyncVariantTotals(tx:any,storeId:string){
  await assertInventoryWritable(tx,storeId);
  const levels=await tx.inventoryLevel.findMany({where:{storeId},include:{location:{select:{active:true,fulfillOnline:true}}}});
  const sums=new Map<string,number>();
+ // dec30-next108: seed 0 for every variant that HAS levels. Building
+ // sums only from fulfilling levels omitted a variant whose only level
+ // sits at a just-withdrawn (fulfillOnline off / inactive) location, so
+ // its Variant.stock was never zeroed and withdrawn stock stayed
+ // purchasable online. Variants with no levels at all (legacy
+ // variant-only stock) are not seeded and stay untouched.
+ for(const l of levels)if(!sums.has(l.variantId))sums.set(l.variantId,0);
  for(const l of levels)if(l.location.active&&l.location.fulfillOnline)
   sums.set(l.variantId,(sums.get(l.variantId)||0)+Math.max(0,l.available));
  const products=new Set<string>();
@@ -102,7 +110,7 @@ export async function adjustStock(tx:any,a:AdjustArgs){
   if(!r.count)throw err('CONFLICT','Stock changed while editing.');
   await tx.inventoryMovement.create({data:{storeId:a.store.id,productId:a.product.id,locationId:def.id,
    title:a.product.title,sku:a.product.sku||'',deltaAvailable:target-cur,beforeQty:cur,afterQty:target,
-   reason,refType:a.refType||'',refId:a.refId||'',actor:a.actor||'',note:a.note||''}});
+   reason,refType:a.refType||'',refId:a.refId||'',actor:maskedActorIdentity(a.actor),note:a.note||''}});
   return{stock:target,locationStock:target,delta:target-cur};
  }
  const{levels,locations,def,total}=await reconcileVariant(tx,a.store,a.product,a.variant);
@@ -149,7 +157,7 @@ export async function adjustStock(tx:any,a:AdjustArgs){
   title:a.product.title+(a.variant.title&&a.variant.title!=='Default'?` — ${a.variant.title}`:''),
   sku:a.variant.sku||a.product.sku||'',deltaAvailable:delta,deltaUnavailable:a.deltaUnavailable||0,
   beforeQty:total,afterQty:afterTotal,reason,refType:a.refType||'',refId:a.refId||'',
-  actor:a.actor||'',note:a.note||''}});
+  actor:maskedActorIdentity(a.actor),note:a.note||''}});
  await resyncProduct(tx,a.product.id);
  return{stock:afterTotal,locationStock:loc?target:afterTotal,delta};
 }

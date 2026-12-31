@@ -10,7 +10,7 @@ import {withSchemaLock} from './schema-lock';
 // logged and skipped so one bad table never kills every page. Called
 // from getUser/requireStore, so every dashboard/owner page is covered.
 const COLUMNS:Record<string,string[]>={
- User:[`"email" TEXT DEFAULT ''`,`"name" TEXT DEFAULT ''`,`"passwordHash" TEXT DEFAULT ''`,`"emailVerifiedAt" TIMESTAMP(3)`,`"role" TEXT DEFAULT 'USER'`,`"status" TEXT DEFAULT 'active'`,`"tokenVersion" INTEGER DEFAULT 0`,`"ownerBootstrapPendingAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
+ User:[`"email" TEXT DEFAULT ''`,`"name" TEXT DEFAULT ''`,`"passwordHash" TEXT DEFAULT ''`,`"emailVerifiedAt" TIMESTAMP(3)`,`"phone" TEXT`,`"phoneVerifiedAt" TIMESTAMP(3)`,`"role" TEXT DEFAULT 'USER'`,`"status" TEXT DEFAULT 'active'`,`"tokenVersion" INTEGER DEFAULT 0`,`"ownerBootstrapPendingAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"updatedAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  TrialClaim:[`"emailHash" TEXT DEFAULT ''`,`"ipHash" TEXT`,`"trialStartedAt" TIMESTAMP(3)`,`"storeId" TEXT`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],
  OtpVerifyBudget:[`"keyHash" TEXT DEFAULT ''`,`"fails" INTEGER DEFAULT 0`,`"lastFailAt" TIMESTAMP(3)`,`"nextAttemptAt" TIMESTAMP(3)`,`"expiresAt" TIMESTAMP(3)`],
  OtpCode:[`"email" TEXT DEFAULT ''`,`"codeHash" TEXT DEFAULT ''`,`"codeEnc" TEXT`,`"lastSentAt" TIMESTAMP(3)`,`"purpose" TEXT DEFAULT ''`,`"expiresAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`,`"attempts" INTEGER DEFAULT 0`,`"usedAt" TIMESTAMP(3)`,`"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP`],

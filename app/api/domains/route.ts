@@ -7,6 +7,7 @@ import {slugAvailability,slugReservedByOther,slugHistoryOf,SLUG_RESERVATION_MS,v
 import {attachDomain,detachDomainHosts,vercelDomainsConfigured} from '@/lib/vercel-domains';
 import {jsonRoute} from '@/lib/api-error';
 import {requireWritableStore} from '@/lib/tenant';
+import {maskedActorIdentity} from '@/lib/whatsapp-otp-shared'; // dec31-next117
 export const dynamic='force-dynamic';
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 
@@ -241,17 +242,18 @@ async function POSTHandler(req:Request){
       // Suggestion checked free like create/check-slug: consenting to a
       // taken/reserved rewrite only to hit 409 next is a broken promise.
       // Lookup failure omits the suggestion, never promises blind.
-      const ownerRow=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true}}).catch(()=>null);
+      const ownerRow:any=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true,emailVerifiedAt:true} as any}).catch(()=>null);
       const free=await (async()=>{try{
         const taken=await prisma.store.findUnique({where:{slug:v.slug},select:{id:true}});
         return (!taken||taken.id===store.id)
-          &&!(await slugReservedByOther(v.slug,store.id,ownerRow?.email||ctx.user.email));
+          &&!(await slugReservedByOther(v.slug,store.id,(ownerRow?.emailVerifiedAt?ownerRow.email:undefined)||((ctx.user as any).emailVerifiedAt?ctx.user.email:undefined))); // next116 verified-only
       }catch{return false}})();
       return NextResponse.json({error:'Store address can only use letters, numbers and hyphens (no spaces, dots or underscores).',
         slug:typedSlug,suggestions:free?[v.slug]:[],code:'SLUG_NOT_ALLOWED'},{status:400});}
     if(v.slug===store.slug)return NextResponse.json({ok:true,slug:store.slug,unchanged:true});
-    const storeOwner=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true}}).catch(()=>null);
-    const avail=await slugAvailability(v.slug,store.id,storeOwner?.email||ctx.user.email);
+    const storeOwner:any=await prisma.user.findUnique({where:{id:store.ownerId},select:{email:true,emailVerifiedAt:true} as any}).catch(()=>null);
+    const verifiedOwnerEmail=(storeOwner?.emailVerifiedAt?storeOwner.email:undefined)||((ctx.user as any).emailVerifiedAt?ctx.user.email:undefined);
+    const avail=await slugAvailability(v.slug,store.id,verifiedOwnerEmail);
     if(!avail.available)return NextResponse.json({error:avail.error,reserved:avail.reserved,suggestions:avail.suggestions},{status:409});
     try{
       // CAS on slug + exact settings string, re-merge on contention:
@@ -265,7 +267,7 @@ async function POSTHandler(req:Request){
       // between the availability check and this write.
       const outcome=await prisma.$transaction(async(tx:any)=>{
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:slug-claim'}))`;
-        if(await slugReservedByOther(v.slug,store.id,storeOwner?.email||ctx.user.email,tx,Date.now()+10_000))return{kind:'reserved' as const}; // locked scan budget
+        if(await slugReservedByOther(v.slug,store.id,verifiedOwnerEmail,tx,Date.now()+10_000))return{kind:'reserved' as const}; // locked scan budget
         const holder=await tx.store.findUnique({where:{slug:v.slug},select:{id:true}});
         // Holder is THIS store (a concurrent rename already landed):
         // that is success, not another store's 409.
@@ -284,8 +286,11 @@ async function POSTHandler(req:Request){
         // 10, so an 11th rename in 30 days dropped the earliest live
         // reservation. slugReservedByOther reads this marker (excepts
         // only this store) for the full 30 days, delete included.
-        await tx.activityLog.create({data:{actor:ctx.user.email,action:'store.slug-reserved',
-          detail:`slug=${store.slug} store=${store.id} owner=${(storeOwner?.email||ctx.user.email).toLowerCase()}`.slice(0,500)}});
+        // dec31-next117: marker owner= verified-only + actor masked
+        // (reserved address embeds full phone; unverified given email
+        // handed the reclaim exception to the claimed victim).
+        await tx.activityLog.create({data:{actor:maskedActorIdentity(ctx.user.email),action:'store.slug-reserved',
+          detail:`slug=${store.slug} store=${store.id} owner=${(verifiedOwnerEmail||'-').toLowerCase()}`.slice(0,500)}});
         return{kind:'ok' as const};
       },{maxWait:15_000,timeout:20_000});
       // One answer for taken/reserved (batch65 oracle): distinguishing

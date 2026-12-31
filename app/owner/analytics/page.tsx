@@ -3,8 +3,11 @@ import { getOwnerAnalytics, clampDays } from '@/lib/owner-analytics';
 import { RevenueAreaChart, GrowthBars, DonutChart, RankedBars, Delta, chartCard, OwnerAnalyticsStyles } from '@/components/owner-charts';
 import { OwnerAnalyticsInsights } from '@/components/owner-analytics-insights';
 import { money } from '@/lib/utils';
+import { planLabel } from '@/components/panel-label';
+import {panelDateTime} from '@/components/panel-date';
 
 export const dynamic = 'force-dynamic';
+export const metadata={title:'Platform analytics'}; // dec30-next99 own tab title (was layout default)
 
 /** Owner-only (guarded by app/owner/layout.tsx requireOwner). All figures are live DB aggregates. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ days?: string }> }) {
@@ -25,7 +28,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
     <div>
       <OwnerAnalyticsStyles />
       <h1>Platform analytics</h1>
-      <p className="muted">Live figures from every store on Storvia — cancelled orders excluded from revenue. Updated {new Date(a.generatedAt).toLocaleString()}.</p>
+      <p className="muted">Live figures from every store on Storvia — cancelled orders excluded from revenue. Updated {panelDateTime(a.generatedAt,'Asia/Karachi')}.</p>
       <nav aria-label="Date range" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '16px 0 4px' }}>
         {ranges.map(d => (
           <Link key={d} href={`/owner/analytics?days=${d}`} className="pill oa-pill"
@@ -62,7 +65,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(320px,100%),1fr))', marginTop: 20 }}>
         <section className="oa-card" style={chartCard}><h3 style={{ marginTop: 0 }}>Top stores by revenue</h3>
-          <RankedBars format={money} rows={a.topStores.map(s => ({ label: s.name, sub: `${s.plan} · ${s.orders} orders · ${s.ownerEmail}`, value: s.revenue }))} />
+          <RankedBars format={money} rows={a.topStores.map(s => ({ label: s.name, sub: `${planLabel(s.plan)} · ${s.orders} orders · ${s.ownerEmail}`, value: s.revenue }))} />
           {a.topStores.length > 0 && <p className="muted" style={{ fontSize: 13 }}>{a.topStores.map(s => <span key={s.id} style={{ marginRight: 12 }}><Link href={`/s/${s.slug}`} target="_blank" style={{ color: '#6d28d9', fontWeight: 700 }}>{s.name}</Link> ({s.products} products)</span>)}</p>}
         </section>
         <section className="oa-card" style={chartCard}><h3 style={{ marginTop: 0 }}>Top products by units sold</h3>

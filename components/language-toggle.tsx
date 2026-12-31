@@ -28,10 +28,10 @@ function applyLocale(l: Locale) {
   document.documentElement.dir = localeDir(l);
 }
 export function setLocale(l: Locale) {
-  try {
-    localStorage.setItem(LOCALE_COOKIE, l);
-    document.cookie = `${LOCALE_COOKIE}=${l};path=/;max-age=31536000;samesite=lax`;
-  } catch { /* private mode: still apply for this page */ }
+  // dec29-next66: alag try — localStorage band (private mode) par cookie
+  // bhi ruk jati thi, refresh par zuban wapas purani ho jati thi.
+  try { localStorage.setItem(LOCALE_COOKIE, l); } catch { /* cookie phir bhi */ }
+  try { document.cookie = `${LOCALE_COOKIE}=${l};path=/;max-age=31536000;samesite=lax`; } catch { /* is page par lag gayi hai */ }
   applyLocale(l);
   window.dispatchEvent(new CustomEvent<Locale>(EVENT, { detail: l }));
 }
@@ -48,7 +48,7 @@ export function useLocale(initialLocale: Locale = 'en'):
     // script before hydration; trust it over the 'en' default so a
     // store whose default language is Urdu renders Urdu checkout too.
     const stamped = isLocale(document.documentElement.lang) ? document.documentElement.lang as Locale : null;
-    const initial = saved ?? stamped ?? initialLocale;
+    const initial = saved ?? stamped ?? (isLocale(initialLocale) ? initialLocale : 'en'); // dec30-next79: garbage initial cookie mein ja kar refresh loop banata tha
     setState(initial); applyLocale(initial);
     const onChange = (e: Event) => setState((e as CustomEvent<Locale>).detail);
     window.addEventListener(EVENT, onChange);
@@ -58,11 +58,16 @@ export function useLocale(initialLocale: Locale = 'en'):
   return { locale, t: (key, vars) => t(key, locale, vars) };
 }
 
-export default function LanguageToggle({ initialLocale = 'en', enabled = ['en', 'ur-Latn', 'ur'], fg }:
+export default function LanguageToggle({ initialLocale: rawInitial = 'en', enabled = ['en', 'ur-Latn', 'ur'], fg: rawFg }:
   { initialLocale?: Locale; enabled?: Locale[]; fg?: string }) {
+  const fg = typeof rawFg === 'string' ? rawFg : undefined;
+  // dec30-next79: enabled object page gira deta tha; garbage initial par
+  // koi zuban pressed nahi thi aur clamp refresh loop chalata tha.
+  const enabledList = Array.isArray(enabled) ? enabled.filter(isLocale) : [];
+  const order = LOCALES.filter(l => enabledList.includes(l));
+  const initialLocale: Locale = isLocale(rawInitial) && order.includes(rawInitial) ? rawInitial : (order[0] ?? 'en');
   const { locale } = useLocale(initialLocale);
   const router = useRouter();
-  const order = LOCALES.filter(l => enabled.includes(l));
   // A choice saved on another store must not leak into a store that does
   // not publish that language: client chrome (checkout) would render a
   // language the seller turned off while SSR header/footer stayed on the

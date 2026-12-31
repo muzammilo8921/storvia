@@ -1,0 +1,10 @@
+/* next130 jan — themes-list preview typography truth.
+   Coordinator: import this from app/layout.tsx (jan does not edit it).
+   The preview now loads the theme's real Google font and headings use
+   headingFont (Playfair/Bebas etc.); keep long hero words inside the
+   preview at 390px and let the loaded face render crisply. */
+.sv-th-layout{font-optical-sizing:auto;text-rendering:optimizeLegibility}
+.sv-th-layout strong{overflow-wrap:anywhere;min-width:0}
+@media (prefers-reduced-motion:no-preference){
+  .sv-th-layout{transition:background-color .24s ease,color .24s ease}
+}

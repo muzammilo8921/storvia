@@ -32,31 +32,38 @@ function safeHref(href: string | undefined, fallback: string): string {
   return fallback;
 }
 
-export function HeroSection({ section, theme, storeSlug }: { section: any; theme: any; storeSlug: string }) {
-  const s = section || {};
-  const set = (s.settings && typeof s.settings === 'object') ? s.settings : {};
-  const shop = `/s/${storeSlug}/shop`;
+export function HeroSection({ section, theme: rawTheme, storeSlug, preview }: { section: any; theme: any; storeSlug: string; preview?: boolean }) {
+  // dec29-next75: corrupt section/theme (title/eyebrow object) poora
+  // storefront home gira deta tha; hideButton:true par button phir bhi tha.
+  const s = (section && typeof section === 'object' && !Array.isArray(section)) ? section : {};
+  const theme = (rawTheme && typeof rawTheme === 'object' && !Array.isArray(rawTheme)) ? rawTheme : {};
+  const txt = (v: any) => typeof v === 'string' ? v : '';
+  const set = (s.settings && typeof s.settings === 'object' && !Array.isArray(s.settings)) ? s.settings : {};
+  const hideButton = set.hideButton === true || set.hideButton === 1
+    || (typeof set.hideButton === 'string' && ['1', 'true', 'yes', 'on'].includes(set.hideButton.trim().toLowerCase()));
+  const shop = `/s/${encodeURIComponent(typeof storeSlug === 'string' ? storeSlug : '')}/shop`; // dec30-next83: slug raw href mein tha
+  const safeColor = (v: any, fb: string) => typeof v === 'string' && /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|hsla?\([\d\s.,%]+\)|[a-z]{3,20})$/i.test(v.trim()) ? v.trim() : fb; // dec30-next83: primary url(evil)/object gradient mein lagta tha
   const isHero = s.type === 'hero';
-  const rawTitle = (s.title && s.title !== 'Hero' && s.title !== 'Banner') ? s.title : (theme.heroTitle || s.title || '');
+  const rawTitle = (txt(s.title) && s.title !== 'Hero' && s.title !== 'Banner') ? txt(s.title) : (txt(theme.heroTitle) || txt(s.title) || '');
   const title = !rawTitle || rawTitle === 'Welcome' || rawTitle === 'Welcome to our store' ? 'Hamari dukaan mein khush aamdeed' : rawTitle;
-  const rawText = s.text || (isHero ? theme.heroText : '');
+  const rawText = txt(s.text) || (isHero ? txt(theme.heroText) : '');
   const text = rawText === 'Quality products, honest prices.' || rawText === 'Quality products, honest prices, fast delivery.' ? 'Achhi cheezein, sahi qeematein, tez delivery.' : rawText;
-  const image = s.image || theme.heroImage || '';
+  const image = txt(s.image) || txt(theme.heroImage) || '';
   const align = ['left', 'center', 'right'].includes(set.align) ? set.align : undefined;
   const overlay = Math.min(90, Math.max(0, Number(set.overlay) || 0));
   // Exact platform default (incl. stored) reads Roman for the shopper;
   // a seller's own wording is never rewritten.
-  const rawBtn = String(set.buttonText || '').trim();
+  const rawBtn = txt(set.buttonText).trim();
   const btnText = !rawBtn || rawBtn === 'Shop now' ? 'Abhi shopping karein' : rawBtn;
-  const secText = String(set.secondaryText || '').trim();
+  const secText = txt(set.secondaryText).trim();
 
   return (
     <section
       className="store-hero"
       style={{
-        marginBottom: 44, maxWidth: '100%', overflow: 'hidden',
+        marginBottom: 48, maxWidth: '100%', overflow: 'hidden',
         minHeight: HEIGHTS[set.height] || (isHero ? undefined : '300px'),
-        ...(image ? {} : { background: `linear-gradient(120deg, ${theme.primary || '#111827'}, ${theme.accent || '#6d28d9'})` }),
+        ...(image ? {} : { background: `linear-gradient(120deg, ${safeColor(theme.primary, '#111827')}, ${safeColor(theme.accent, '#6d28d9')})` }),
         ...(align ? { justifyContent: align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'flex-start' } : {}),
       }}
     >
@@ -67,17 +74,25 @@ export function HeroSection({ section, theme, storeSlug }: { section: any; theme
       <div className="shade" />
       {overlay > 0 && <div style={{ position: 'absolute', inset: 0, background: `rgba(0,0,0,${overlay / 100})` }} />}
       <div className="content" style={align ? { textAlign: align as any, ...(align === 'center' ? { marginLeft: 'auto', marginRight: 'auto' } : {}) } : undefined}>
-        {set.eyebrow && (
-          <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 800, letterSpacing: '.22em', textTransform: 'uppercase', padding: '6px 14px', borderRadius: 999, border: '1px solid rgba(255,255,255,.55)', background: 'rgba(0,0,0,.25)', marginBottom: 16 }}>
-            {set.eyebrow}
+        {txt(set.eyebrow) && (
+          <span style={{ display: 'inline-block', fontSize: 13, fontWeight: 800, letterSpacing: '.22em', textTransform: 'uppercase', padding: '8px 16px', borderRadius: 999, border: '1px solid rgba(255,255,255,.55)', background: 'rgba(0,0,0,.25)', marginBottom: 16 }}>
+            {txt(set.eyebrow)}
           </span>
         )}
         <h1 style={{ overflowWrap: 'break-word' }}>{title}</h1>
-        {text && <p style={{ fontSize: 18, maxWidth: 'min(560px, 100%)', overflowWrap: 'break-word', ...(align === 'center' ? { marginLeft: 'auto', marginRight: 'auto' } : {}) }}>{text}</p>}
-        {(set.hideButton !== '1' || secText) && (
-          <div className="row" style={{ gap: 12, flexWrap: 'wrap', ...(align === 'center' ? { justifyContent: 'center' } : align === 'right' ? { justifyContent: 'flex-end' } : {}) }}>
-            {set.hideButton !== '1' && <Link className="btn" href={safeHref(set.buttonLink, shop)} style={{ background: theme.accent }}>{btnText}</Link>}
-            {secText && <Link className="btn secondary" href={safeHref(set.secondaryLink, shop)}>{secText}</Link>}
+        {text && <p style={{ fontSize: 16, maxWidth: 'min(560px, 100%)', overflowWrap: 'break-word', ...(align === 'center' ? { marginLeft: 'auto', marginRight: 'auto' } : {}) }}>{text}</p>}
+        {(!hideButton || secText) && (
+          <div className="row" style={{ gap: 16, flexWrap: 'wrap', ...(align === 'center' ? { justifyContent: 'center' } : align === 'right' ? { justifyContent: 'flex-end' } : {}) }}>
+            {/* Customize preview: inert CTAs like every other section
+                button — live links here were focusable dead ends
+                (editor capture swallows the click) with a shopper
+                URL on hover/right-click (next139 probe). */}
+            {!hideButton && (preview
+              ? <span className="btn" data-preview-link style={{ background: safeColor(theme.accent, '#6d28d9') }}>{btnText.slice(0, 80)}</span>
+              : <Link className="btn" href={safeHref(set.buttonLink, shop)} style={{ background: safeColor(theme.accent, '#6d28d9') }}>{btnText.slice(0, 80)}</Link>)}
+            {secText && (preview
+              ? <span className="btn secondary" data-preview-link>{secText.slice(0, 80)}</span>
+              : <Link className="btn secondary" href={safeHref(set.secondaryLink, shop)}>{secText.slice(0, 80)}</Link>)}
           </div>
         )}
       </div>

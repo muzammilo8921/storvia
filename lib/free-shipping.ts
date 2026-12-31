@@ -9,22 +9,24 @@ export type FreeShippingProgress={
  percent:number;unlocked:boolean;
 };
 import {parseStrictNumber} from './validation';
+import {currencyExponent} from './markets'; // dec29-next58: KWD/JPY par whole-round jhoot tha
 // Strict (next51): threshold:[1] promised free shipping over Rs 1.
 const finite=(v:unknown)=>parseStrictNumber(v)??0;
 /** Progress toward the free-shipping goal for a (discounted) subtotal. */
-export function freeShippingProgress(total:unknown,threshold:unknown):FreeShippingProgress{
+export function freeShippingProgress(total:unknown,threshold:unknown,currency='Rs'):FreeShippingProgress{
  const over=Math.max(0,finite(threshold));
  const t=Math.max(0,finite(total));
  if(over<=0)return{state:'disabled',threshold:0,total:t,remaining:0,percent:0,unlocked:false};
  const unlocked=t>=over;
- // Round remaining UP to whole currency units: "add Rs 1 more" must be true,
- // never "add Rs 0.4 more" / a rounded-down amount that still misses the goal.
- const remaining=unlocked?0:Math.ceil(over-t);
+ // Round remaining UP to the currency's minor unit (dec29-next58: whole-unit
+ // ceil told a KWD shopper 0.001 short to add KWD 1; Rs stays whole).
+ const unit=10**currencyExponent(currency);
+ const remaining=unlocked?0:Math.ceil((over-t)*unit-1e-9)/unit;
  const percent=unlocked?100:Math.min(99,Math.floor(t/over*100));
  const state:FreeShippingState=unlocked?'unlocked':t<=0?'empty':percent>=80?'almost':'progress';
  return{state,threshold:over,total:t,remaining,percent,unlocked};
 }
-export const money=(currency:string,n:number)=>`${currency} ${Math.round(n).toLocaleString()}`;
+export const money=(currency:string,n:number)=>/^(rs|pkr)$/i.test(String(currency||'').trim())?`Rs ${Math.round(n).toLocaleString('en-PK')}`:`${currency} ${Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:currencyExponent(currency)})}`; // dec29-next58 // dec30-next104: phone language qeemat/tareekh ke digits badal deti thi (Rs 120.000 / Arabic digits), receipt se mismatch + hydration
 /** Customer-facing copy for each state. Empty cart still advertises the goal. */
 /** dec28-next37: cart/drawer totals are PRE-discount; the server measures
  *  the threshold on the discounted subtotal, so an automatic/code discount

@@ -65,7 +65,7 @@ export function FullThemeHome({storeSlug,storeName,theme,products,collections,cu
    {featured.length
     ?<div className="ft-grid">{featured.map((p:any,i:number)=>
       <div key={p.id} className="ft-cell" style={{'--i':i} as any}>
-       <ProductCard slug={storeSlug} product={p} currency={currency} accent={theme?.accent} wishlist={wishlist}/>
+       <ProductCard slug={storeSlug} product={p} currency={currency} accent={theme?.accent} wishlist={wishlist} preview={preview}/>
       </div>)}</div>
     :<div className="ft-grid">{FALLBACK_CATS.concat(FALLBACK_CATS).map((c,i)=>
       <Link key={i} className="ft-cat ft-cat-tall" href={`/s/${storeSlug}/shop`} style={{'--i':i} as any}>

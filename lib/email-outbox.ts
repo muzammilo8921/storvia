@@ -3,6 +3,7 @@ import {prisma} from './prisma';
 import {withSchemaLock} from './schema-lock';
 import {mailErrorCode,sendMailImmediate} from './mailer';
 import {sanitizeHeaderValue} from './sanitize';
+import {singleMailAddress,cleanMailHeaders} from './mail-boundary'; // dec30-next95
 
 /**
  * Email outbox + retry.
@@ -98,18 +99,19 @@ export interface EnqueueEmailResult{
  queued:boolean;
 }
 
-function cleanHeaders(headers?:Record<string,string>):Record<string,string>{
- if(!headers)return{};
- return Object.fromEntries(Object.entries(headers)
-  .filter(([k])=>/^[A-Za-z0-9-]+$/.test(k))
-  .map(([k,v])=>[k,sanitizeHeaderValue(String(v),500)]));
-}
+// dec30-next95: shared boundary cleaner — also drops envelope-override
+// header names (Bcc/Cc/Reply-To/…) a stored headers blob could carry.
+const cleanHeaders=cleanMailHeaders;
 
 /** Persist one email. Never sends. Duplicate key = existing row returned. */
 export async function enqueueEmail(input:EnqueueEmailInput){
  await ensureEmailOutboxTable();
- const to=String(input.to||'').trim().toLowerCase();
- if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to))throw Object.assign(
+ // dec30-next95: the old regex accepted "victim,attacker@y" (one @),
+ // which nodemailer reroutes to the attacker only at delivery. One
+ // bare mailbox or the enqueue refuses; stored legacy rows are caught
+ // again in sendMailImmediate and dead-letter as EENVELOPE.
+ const to=singleMailAddress(input.to)?.toLowerCase()||'';
+ if(!to)throw Object.assign(
   new Error('Invalid email address.'),{code:'EENVELOPE'});
  const idempotencyKey=(input.idempotencyKey||'').trim().slice(0,300)
   ||`auto:${randomUUID()}`;
@@ -155,6 +157,10 @@ export async function deliverOutboxRow(id:string):Promise<
   data:{status:'sending',lockedAt:now,attempts:{increment:1},updatedAt:now},
  });
  if(claimed.count!==1)return{outcome:'skipped'};
+ // dec30-next81: every finalize below pins lockedAt=now (this claim's
+ // fence). Pinning status='sending' alone let a claim that finished
+ // after a stale-claim takeover overwrite the new owner's row
+ // (sent/scrubbed/dead) and strand its delivery.
  const row=await outbox().findUnique({where:{id}});
  if(!row)return{outcome:'skipped'};
  // Suppression is re-checked at DELIVERY time, not just enqueue time:
@@ -179,10 +185,11 @@ export async function deliverOutboxRow(id:string):Promise<
    }
   }else if(isMarketing){
    const {platformSuppressedEmails}=await import('./newsletter-campaigns');
-   suppressed=(await platformSuppressedEmails([row.toEmail])).has(row.toEmail.trim().toLowerCase().replace(/\.+$/,'')); // set is dot-normalised
+   const {canonicalEmailIdentity}=await import('./email-identity');
+   suppressed=(await platformSuppressedEmails([row.toEmail])).has(canonicalEmailIdentity(row.toEmail)); // set is canonical (next57)
   }
   if(suppressed){
-   await outbox().updateMany({where:{id,status:'sending'},data:{
+   await outbox().updateMany({where:{id,status:'sending',lockedAt:now},data:{
     status:'dead',lockedAt:null,lastError:'SUPPRESSED: recipient unsubscribed/suppressed or store not active at delivery',
     html:'',text:'',headers:'{}',updatedAt:new Date()}}).catch((e:any)=>console.error('[Storvia mail] outbox finalize failed:',id,e?.code||'',e instanceof Error?e.message:e));
    return{outcome:'skipped',error:'SUPPRESSED'};
@@ -192,7 +199,7 @@ export async function deliverOutboxRow(id:string):Promise<
   // Suppression/store lookup failed: fail closed — schedule a retry
   // (attempt already counted at claim), never deliver unverified.
   const dead=row.attempts>=EMAIL_OUTBOX_MAX_ATTEMPTS;
-  await outbox().updateMany({where:{id,status:'sending'},data:{
+  await outbox().updateMany({where:{id,status:'sending',lockedAt:now},data:{
    status:dead?'dead':'pending',lockedAt:null,
    nextAttemptAt:new Date(Date.now()+emailBackoffMs(row.attempts)),
    lastError:`SUPPRESSION_CHECK_FAILED: ${String(e?.message||e).slice(0,300)}`,
@@ -206,13 +213,19 @@ export async function deliverOutboxRow(id:string):Promise<
  if(String(row.headers||'').trim()&&String(row.headers).trim()!=='{}'){
   let h:any;try{h=JSON.parse(row.headers)}catch{h=null}
   if(!h||typeof h!=='object'||Array.isArray(h)){
-   await outbox().updateMany({where:{id,status:'sending'},data:{
+   await outbox().updateMany({where:{id,status:'sending',lockedAt:now},data:{
     status:'dead',lockedAt:null,lastError:'HEADERS_CORRUPT: stored mail headers could not be read; not sent',
     html:'',text:'',headers:'{}',updatedAt:new Date()}}).catch((e:any)=>console.error('[Storvia mail] outbox finalize failed:',id,e?.code||'',e instanceof Error?e.message:e));
    return{outcome:'dead',error:'HEADERS_CORRUPT'};
   }
   headers=cleanHeaders(h);
  }
+ // dec30-next81: re-verify claim ownership immediately before sending;
+ // a takeover during the suppression/header checks means another drain
+ // owns delivery now — sending anyway would double-mail.
+ const fence=await outbox().updateMany({where:{id,status:'sending',lockedAt:now},
+  data:{lockedAt:now,updatedAt:new Date()}});
+ if(fence.count!==1)return{outcome:'skipped'};
  try{
   const r:any=await sendMailImmediate(row.toEmail,row.subject,row.html,
    row.text||undefined,{storeId:row.storeId||undefined,headers});
@@ -220,12 +233,12 @@ export async function deliverOutboxRow(id:string):Promise<
    // Dev-only unconfigured SMTP: mailer logged instead of sending.
    // Honest dead-letter, never a fake 'sent' (production throws instead
    // and is retried below, so fixing the config revives queued mail).
-   await outbox().updateMany({where:{id,status:'sending'},data:{
+   await outbox().updateMany({where:{id,status:'sending',lockedAt:now},data:{
     status:'dead',lockedAt:null,lastError:'SMTP_NOT_CONFIGURED (dev: logged only)',
     html:'',text:'',updatedAt:new Date()}}).catch((e:any)=>console.error('[Storvia mail] outbox finalize failed:',id,e?.code||'',e instanceof Error?e.message:e));
    return{outcome:'dev',error:'SMTP_NOT_CONFIGURED'};
   }
-  await outbox().updateMany({where:{id,status:'sending'},data:{
+  await outbox().updateMany({where:{id,status:'sending',lockedAt:now},data:{
    status:'sent',sentAt:new Date(),lockedAt:null,lastError:'',
    // Scrub the body once delivered: no reason to keep customer mail
    // content (order details, unsubscribe tokens) sitting in the DB.
@@ -239,7 +252,7 @@ export async function deliverOutboxRow(id:string):Promise<
   // is retryable until the attempt cap.
   const permanent=code==='EENVELOPE';
   const dead=permanent||row.attempts>=EMAIL_OUTBOX_MAX_ATTEMPTS;
-  await outbox().updateMany({where:{id,status:'sending'},data:{
+  await outbox().updateMany({where:{id,status:'sending',lockedAt:now},data:{
    status:dead?'dead':'pending',lockedAt:null,
    nextAttemptAt:new Date(Date.now()+emailBackoffMs(row.attempts)),
    lastError:`${code}: ${detail}`.slice(0,500),updatedAt:new Date(),

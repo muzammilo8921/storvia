@@ -23,6 +23,15 @@ const parseList=(s:string)=>s.split(',').map(x=>x.trim()).filter(Boolean);
  * locally, the parsed list is emitted on every keystroke, and the text is
  * tidied on blur. External changes (template load, server normalization)
  * still sync in when they differ from what the current text parses to. */
+// Clearing a rate amount snapped it to 0 (FREE shipping) while the
+// seller was mid-retype (next88 probe). Raw text is kept; blank emits
+// NaN, which rawError names and blocks Save until a real amount is typed.
+function RawNum({value,onChange,step}:{value:number;onChange:(v:number)=>void;step?:string}){
+ const [text,setText]=useState(Number.isFinite(value)?String(value):'');
+ useEffect(()=>{ if(text.trim()!==''&&Number(text)!==value) setText(Number.isFinite(value)?String(value):''); },[value]); // eslint-disable-line
+ return <input style={inp} type="number" onWheel={e=>e.currentTarget.blur()} min={0} step={step} inputMode="decimal" value={text}
+  onChange={e=>{setText(e.target.value);onChange(e.target.value.trim()===''?NaN:Number(e.target.value));}}/>;
+}
 function ListInput({value,onChange,placeholder}:{value:string[];onChange:(v:string[])=>void;placeholder?:string}){
  const [text,setText]=useState(value.join(', '));
  useEffect(()=>{ if(value.join(', ')!==parseList(text).join(', ')) setText(value.join(', ')); },[value]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -35,12 +44,13 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
  pickupLocations:pickup0=[],shippingUncovered:uncovered0='flat',shippingHidePaidWhenFree:hidePaid0=true}:
  {slug:string;initial:ShippingZone[];starter:ShippingZone[]|null;flatFee:number;freeShippingOver:number;currency:string;
   pickupLocations?:PickupLocation[];shippingUncovered?:string;shippingHidePaidWhenFree?:boolean}){
- const [zones,setZones]=useState<ShippingZone[]>(initial);
- const [pickup,setPickup]=useState<PickupLocation[]>(pickup0);
+ // Corrupt stored zones (null rows, object names, text lists) crashed.
+ const [zones,setZones]=useState<ShippingZone[]>(()=>normalizeZones(initial));
+ const [pickup,setPickup]=useState<PickupLocation[]>(()=>normalizePickupLocations(pickup0));
  const [uncovered,setUncovered]=useState(uncovered0==='block'?'block':'flat');
- const [hidePaid,setHidePaid]=useState(hidePaid0!==false);
+ const [hidePaid,setHidePaid]=useState(hidePaid0===true);
  const snapshot=()=>JSON.stringify({zones,pickup,uncovered,hidePaid});
- const [baseline,setBaseline]=useState(()=>JSON.stringify({zones:initial,pickup:pickup0,uncovered:uncovered0==='block'?'block':'flat',hidePaid:hidePaid0!==false}));
+ const [baseline,setBaseline]=useState(()=>JSON.stringify({zones:normalizeZones(initial),pickup:normalizePickupLocations(pickup0),uncovered:uncovered0==='block'?'block':'flat',hidePaid:hidePaid0===true}));
  const [msg,setMsg]=useState('');
  const dirty=snapshot()!==baseline;
  const curRef=useRef('');curRef.current=snapshot();
@@ -57,11 +67,14 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
  // FREE (0), and two active rates with one name = duplicate checkout rows.
  const rawError=(()=>{for(const z of zones){const seen=new Set<string>();
    for(const r of z.rates){
+     if([r.price,r.perKg,r.perItem,r.freeOver,r.minOrder,r.maxOrder,r.minWeightKg,r.maxWeightKg].some(v=>!Number.isFinite(Number(v))))
+       return `Rate "${r.name||'Untitled'}" in "${z.name}": an amount is blank — type a number (0 is allowed) to save.`;
      if([r.price,r.perKg,r.perItem,r.freeOver,r.minOrder,r.maxOrder,r.minWeightKg,r.maxWeightKg].some(v=>Number(v)<0))
        return `Rate "${r.name||'Untitled'}" in "${z.name}": amounts cannot be below 0 — a negative price would save as free.`;
      if(r.active){const k=(r.name||'').trim().toLowerCase();
        if(k&&seen.has(k))return `Zone "${z.name}" has two active rates called "${r.name}" — customers would see duplicate choices. Rename one.`;
        seen.add(k);}}}
+  for(const pl of pickup)if(!Number.isFinite(Number(pl.fee)))return `Pickup "${pl.name||'Untitled'}": fee is blank — type a number (0 is allowed) to save.`;
   for(const pl of pickup)if(Number(pl.fee)<0)return `Pickup "${pl.name||'Untitled'}": fee cannot be below 0 — a negative fee would save as free.`;
   return null})();
  const validationError=rawError||validateZones(normalizeZones(zones),normalizePickupLocations(pickup));
@@ -78,13 +91,21 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
   try{
    const r=await fetch(`/api/dashboard/${slug}/shipping-zones`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({zones,pickupLocations:pickup,shippingUncovered:uncovered,shippingHidePaidWhenFree:hidePaid})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok&&d.ok!==false){const saved=d.zones||zones;const sp=d.pickupLocations||pickup;
+   // 200 {} used to baseline the sent zones as saved. Require echo.
+   // Echo of other zones baselined them as saved ("Checkout now
+   // charges these") while the screen kept the rename (next74).
+   const echoOk=r.ok&&d.ok===true&&Array.isArray(d.zones)&&Array.isArray(d.pickupLocations)
+    &&JSON.stringify(normalizeZones(d.zones))===JSON.stringify(normalizeZones(zones))
+    &&JSON.stringify(normalizePickupLocations(d.pickupLocations))===JSON.stringify(normalizePickupLocations(pickup))
+    &&d.shippingUncovered===uncovered&&d.shippingHidePaidWhenFree===hidePaid;
+   if(echoOk){const saved=normalizeZones(d.zones);const sp=normalizePickupLocations(d.pickupLocations);
     setBaseline(JSON.stringify({zones:saved,pickup:sp,uncovered,hidePaid}));
     // Edits typed during the save stay on screen and stay dirty —
     // the sent snapshot must not overwrite or falsely "save" them.
     if(curRef.current===sentSnap){setZones(saved);setPickup(sp);setMsg('Checkout now charges these zone rates.')}
     else setMsg('Saved — your newer edits are not saved yet. Tap Save again.');}
-   else setMsg(humanError({status:r.status,server:d.error,action:'Shipping save',dataSafe:'Your saved zones are unchanged — checkout still uses them.'}));
+   else if(r.ok&&d.ok!==false)setMsg('That save could not be confirmed — your edits are still here and not saved yet. Tap Save shipping again.');
+   else setMsg(humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined,action:'Shipping save',dataSafe:'Your saved zones are unchanged — checkout still uses them.'}));
   }catch{setMsg(NETWORK_ERROR('Shipping save')+' Your saved zones are unchanged.')}
   finally{lockRef.current=false;setBusy(false)}
  }
@@ -92,12 +113,21 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
   if(quoting)return;
   const seq=++quoteSeq.current;setQuoting(true);
   try{
-   const r=await fetch(`/api/s/${slug}/shipping-quote`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(test)});
+   const r=await fetch(`/api/s/${slug}/shipping-quote`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...test,subtotal:Number(test.subtotal)||0,weightKg:Math.min(1000,Math.max(0,Number(test.weightKg)||0))})});
    const d=await r.json().catch(()=>null);
    // Echo the weight the fee was quoted at, so a per-kg result stays readable
    // even after the seller edits the weight field for the next test.
    if(quoteSeq.current!==seq)return; // fields changed mid-quote: stale result
-   setQuote(d?{...d,quotedWeightKg:test.weightKg}:{error:'Could not get a quote. Check your connection and try again.'});
+   // ok:'false' quote showed a ghost Rs 1 rate; object rateName
+   // printed [object Object] (next74).
+   const str=(v:any)=>typeof v==='string'?v:'';
+   setQuote(d&&r.ok&&d.ok===true?{options:(()=>{const seen=new Set<string>();
+     return (Array.isArray(d.options)?d.options:[])
+     .filter((o:any)=>o&&typeof o==='object'&&(o.free===true||(Number.isFinite(Number(o.fee))&&Number(o.fee)>=0)))
+     .filter((o:any)=>{const k=String(o.id||'')+'|'+String(o.rateName||'')+'|'+String(o.zoneName||'')+'|'+Number(o.fee);return !seen.has(k)&&!!seen.add(k);});})()
+     .map((o:any)=>({id:str(o.id)||str(o.rateName),kind:str(o.kind),fee:Number(o.fee)||0,free:o.free===true,
+       rateName:str(o.rateName),zoneName:str(o.zoneName),estimate:str(o.estimate)})),
+     quotedWeightKg:Math.min(1000,Math.max(0,Number(test.weightKg)||0))}:{error:'Could not get a quote. Check your connection and try again.'});
   }catch{ if(quoteSeq.current===seq)setQuote({error:'Could not get a quote. Check your connection and try again.'}); }
   finally{ setQuoting(false); }
  }
@@ -106,7 +136,7 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
    Customers choose between rates (Standard / Express / Local delivery) or pickup at checkout.
    No matching zone → {uncovered==='block'?'checkout blocked for that address':`flat fee ${currency} ${flatFee}${freeShippingOver>0?` (free over ${currency} ${freeShippingOver})`:''}`}.</p>
   {zones.length===0&&<div className="card"><p>No zones yet — every order pays the flat fee.</p>
-   {starter&&<button className="btn" style={{minHeight:44}} onClick={()=>setZones(starter)}>Start from Pakistan template (same-city / nationwide / international)</button>}
+   {starter&&<button className="btn" style={{minHeight:44}} onClick={()=>setZones(normalizeZones(starter))}>Start from Pakistan template (same-city / nationwide / international)</button>}
    <p className="muted" style={{fontSize:13}}>Tip: put your own city in the “Same city” zone, then tick it Active so local orders get the cheaper rate.</p></div>}
   {zones.map((z,zi)=><section key={z.id} className="card" style={{display:'grid',gap:12}}>
    <div style={{display:'flex',gap:10,alignItems:'end',flexWrap:'wrap'}}>
@@ -126,14 +156,14 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
     <label style={{...lbl,flex:'1 1 130px'}}>Rate name<input style={inp} value={r.name} onChange={e=>patchRate(zi,ri,{name:e.target.value})}/></label>
     <label style={{...lbl,flex:'0 1 140px'}}>Type<CustomSelect style={inp} aria-label="Rate type" value={r.kind||'ship'} onChange={(e:any)=>patchRate(zi,ri,{kind:e.target.value})}>
       <option value="ship">Shipping</option><option value="local">Local delivery</option></CustomSelect></label>
-    <label style={{...lbl,flex:'0 1 110px'}}>Price ({currency})<input style={inp} type="number" min={0} value={r.price} onChange={e=>patchRate(zi,ri,{price:Number(e.target.value)||0})}/></label>
-    <label style={{...lbl,flex:'0 1 110px'}}>Per kg<input style={inp} type="number" min={0} value={r.perKg} onChange={e=>patchRate(zi,ri,{perKg:Number(e.target.value)||0})}/></label>
-    <label style={{...lbl,flex:'0 1 110px'}}>Per item<input style={inp} type="number" min={0} value={r.perItem||0} onChange={e=>patchRate(zi,ri,{perItem:Number(e.target.value)||0})}/></label>
-    <label style={{...lbl,flex:'0 1 110px'}}>Min kg<input style={inp} type="number" min={0} step="0.1" value={r.minWeightKg||0} onChange={e=>patchRate(zi,ri,{minWeightKg:Number(e.target.value)||0})}/></label>
-    <label style={{...lbl,flex:'0 1 110px'}}>Max kg (0=∞)<input style={inp} type="number" min={0} step="0.1" value={r.maxWeightKg||0} onChange={e=>patchRate(zi,ri,{maxWeightKg:Number(e.target.value)||0})}/></label>
-    <label style={{...lbl,flex:'0 1 120px'}}>Free over (0=off)<input style={inp} type="number" min={0} value={r.freeOver} onChange={e=>patchRate(zi,ri,{freeOver:Number(e.target.value)||0})}/></label>
-    <label style={{...lbl,flex:'0 1 110px'}}>Min order<input style={inp} type="number" min={0} value={r.minOrder} onChange={e=>patchRate(zi,ri,{minOrder:Number(e.target.value)||0})}/></label>
-    <label style={{...lbl,flex:'0 1 110px'}}>Max order (0=∞)<input style={inp} type="number" min={0} value={r.maxOrder} onChange={e=>patchRate(zi,ri,{maxOrder:Number(e.target.value)||0})}/></label>
+    <label style={{...lbl,flex:'0 1 110px'}}>Price ({currency})<RawNum value={r.price||0} onChange={v=>patchRate(zi,ri,{price:v})}/></label>
+    <label style={{...lbl,flex:'0 1 110px'}}>Per kg<RawNum value={r.perKg||0} onChange={v=>patchRate(zi,ri,{perKg:v})}/></label>
+    <label style={{...lbl,flex:'0 1 110px'}}>Per item<RawNum value={r.perItem||0} onChange={v=>patchRate(zi,ri,{perItem:v})}/></label>
+    <label style={{...lbl,flex:'0 1 110px'}}>Min kg<RawNum value={r.minWeightKg||0} step="0.1" onChange={v=>patchRate(zi,ri,{minWeightKg:v})}/></label>
+    <label style={{...lbl,flex:'0 1 110px'}}>Max kg (0=∞)<RawNum value={r.maxWeightKg||0} step="0.1" onChange={v=>patchRate(zi,ri,{maxWeightKg:v})}/></label>
+    <label style={{...lbl,flex:'0 1 120px'}}>Free over (0=off)<RawNum value={r.freeOver||0} onChange={v=>patchRate(zi,ri,{freeOver:v})}/></label>
+    <label style={{...lbl,flex:'0 1 110px'}}>Min order<RawNum value={r.minOrder||0} onChange={v=>patchRate(zi,ri,{minOrder:v})}/></label>
+    <label style={{...lbl,flex:'0 1 110px'}}>Max order (0=∞)<RawNum value={r.maxOrder||0} onChange={v=>patchRate(zi,ri,{maxOrder:v})}/></label>
     <label style={{...lbl,flex:'1 1 150px'}}>Delivery estimate<input style={inp} value={r.estimate} onChange={e=>patchRate(zi,ri,{estimate:e.target.value})} placeholder="2-4 business days"/></label>
     <label style={{...lbl,flex:'1 1 180px'}}>Info shown at checkout<input style={inp} value={r.info||''} onChange={e=>patchRate(zi,ri,{info:e.target.value})} placeholder="Order by 4pm for same-day"/></label>
     <label style={chk}><input type="checkbox" style={{width:20,height:20}} checked={r.active} onChange={e=>patchRate(zi,ri,{active:e.target.checked})}/> Active</label>
@@ -149,7 +179,7 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
     <label style={{...lbl,flex:'1 1 150px'}}>Name<input style={inp} value={pl.name} onChange={e=>setPickup(a=>a.map((x,j)=>j===pi?{...x,name:e.target.value}:x))}/></label>
     <label style={{...lbl,flex:'2 1 220px'}}>Address<input style={inp} value={pl.address} onChange={e=>setPickup(a=>a.map((x,j)=>j===pi?{...x,address:e.target.value}:x))} placeholder="Shop address"/></label>
     <label style={{...lbl,flex:'1 1 150px'}}>Ready in<input style={inp} value={pl.processingTime} onChange={e=>setPickup(a=>a.map((x,j)=>j===pi?{...x,processingTime:e.target.value}:x))} placeholder="Ready in 2-4 hours"/></label>
-    <label style={{...lbl,flex:'0 1 110px'}}>Fee ({currency})<input style={inp} type="number" min={0} value={pl.fee} onChange={e=>setPickup(a=>a.map((x,j)=>j===pi?{...x,fee:Number(e.target.value)||0}:x))}/></label>
+    <label style={{...lbl,flex:'0 1 110px'}}>Fee ({currency})<RawNum value={pl.fee} onChange={v=>setPickup(a=>a.map((x,j)=>j===pi?{...x,fee:v}:x))}/></label>
     <label style={{...lbl,flex:'1 1 200px'}}>Instructions<input style={inp} value={pl.instructions} onChange={e=>setPickup(a=>a.map((x,j)=>j===pi?{...x,instructions:e.target.value}:x))} placeholder="Bring your order number"/></label>
     <label style={chk}><input type="checkbox" style={{width:20,height:20}} checked={pl.active} onChange={e=>setPickup(a=>a.map((x,j)=>j===pi?{...x,active:e.target.checked}:x))}/> Active</label>
     <button type="button" className="btn danger small" style={{minHeight:44,minWidth:44}} aria-label={`Delete pickup ${pl.name}`} onClick={async()=>{if(lockRef.current)return;lockRef.current=true;try{if(await confirm({title:`Delete pickup "${pl.name||'Untitled'}"?`,danger:true,confirmLabel:'Delete pickup',cancelLabel:'Keep it',description:'Customers stop seeing this pickup option when you save.'}))setPickup(a=>a.filter(x=>x.id!==pl.id))}finally{lockRef.current=false}}}>✕</button>
@@ -165,10 +195,11 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
    </div>
    {zones.some(z=>z.rates.some(r=>r.perKg>0))&&<p className="muted" style={{margin:0,fontSize:13}}>Per-kg rates use product weights — set Weight (kg) on each product/variant, or they add 0.</p>}
   </section>
-  {validationError&&<p id="shipping-validation" role="alert" style={{margin:0,padding:'10px 14px',borderRadius:12,fontSize:14,
+  {validationError&&<p id="shipping-validation" role="alert" style={{margin:0,padding:'10px 14px',borderRadius:12,fontSize:13,
     background:'rgba(254,242,242,.85)',border:'1px solid rgba(220,38,38,.35)',color:'#991b1b',backdropFilter:'blur(8px)'}}>
    ⚠ {validationError} Fix this to save.</p>}
-  <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
+  {/* dec30-next87: dirty Save sticks above the bottom nav. */}
+  <div className={dirty||busy?'set-savebar':undefined} style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',padding:'10px 14px',borderRadius:16,background:'rgba(255,255,255,.92)',border:'1px solid rgba(132,204,22,.45)',boxShadow:'0 12px 30px rgba(80,110,40,.16)',backdropFilter:'blur(10px)'}}>
    <button className="btn" style={{minHeight:44}} onClick={()=>setZones(z=>[...z,newZone()])}>+ Add zone</button>
    <button className="btn primary" style={{minHeight:44}} disabled={busy||!dirty||!!validationError}
     title={validationError||undefined} aria-describedby={validationError?'shipping-validation':undefined}
@@ -179,13 +210,13 @@ export function ShippingZonesEditor({slug,initial,starter,flatFee,freeShippingOv
   <section className="card" style={{display:'grid',gap:10}}>
    <h3 style={{margin:0}}>Test a quote</h3>
    <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'end'}}>
-    <label style={lbl}>City<input style={inp} value={test.city} onChange={e=>{quoteSeq.current++;setQuote(null);setTest({...test,city:e.target.value})}} placeholder="Lahore"/></label>
-    <label style={lbl}>Province<input style={inp} value={test.province} onChange={e=>{quoteSeq.current++;setQuote(null);setTest({...test,province:e.target.value})}} placeholder="Punjab"/></label>
-    <label style={lbl}>Postal code<input style={inp} value={test.postalCode} onChange={e=>{quoteSeq.current++;setQuote(null);setTest({...test,postalCode:e.target.value})}} placeholder="54000"/></label>
-    <div style={lbl}>Country<CountrySelect valueMode="name" value={test.country||'Pakistan'} onChange={v=>{quoteSeq.current++;setQuote(null);setTest({...test,country:v})}}/></div>
-    <label style={lbl}>Order subtotal<input style={inp} type="number" min={0} value={test.subtotal} onChange={e=>{quoteSeq.current++;setQuote(null);setTest({...test,subtotal:Number(e.target.value)||0})}}/></label>
-    <label style={lbl}>Parcel weight (kg)<input style={inp} type="number" min={0} max={1000} step={0.1} value={test.weightKg}
-      onChange={e=>{quoteSeq.current++;setQuote(null);setTest({...test,weightKg:Math.min(1000,Math.max(0,Number(e.target.value)||0))})}}/></label>
+    <label style={lbl}>City<input style={inp} value={test.city} onChange={e=>{quoteSeq.current++;setQuote(null);const v=e.target.value;setTest(t=>({...t,city:v}));}} placeholder="Lahore"/></label>
+    <label style={lbl}>Province<input style={inp} value={test.province} onChange={e=>{quoteSeq.current++;setQuote(null);const v=e.target.value;setTest(t=>({...t,province:v}));}} placeholder="Punjab"/></label>
+    <label style={lbl}>Postal code<input style={inp} inputMode="numeric" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={test.postalCode} onChange={e=>{quoteSeq.current++;setQuote(null);const v=e.target.value;setTest(t=>({...t,postalCode:v}));}} placeholder="54000"/></label>
+    <div style={lbl}>Country<CountrySelect valueMode="name" value={test.country||'Pakistan'} onChange={v=>{quoteSeq.current++;setQuote(null);setTest(t=>({...t,country:v}));}}/></div>
+    <label style={lbl}>Order subtotal<input style={inp} type="number" onWheel={e=>e.currentTarget.blur()} min={0} value={test.subtotal} inputMode="decimal" onChange={e=>{quoteSeq.current++;setQuote(null);const v=e.target.value;setTest(t=>({...t,subtotal:v as any}));}}/></label>
+    <label style={lbl}>Parcel weight (kg)<input style={inp} type="number" onWheel={e=>e.currentTarget.blur()} min={0} max={1000} step={0.1} value={test.weightKg} inputMode="decimal"
+      onChange={e=>{quoteSeq.current++;setQuote(null);const v=e.target.value;setTest(t=>({...t,weightKg:v as any}));}}/></label>
     <button className="btn" style={{minHeight:44}} disabled={quoting||dirty} title={dirty?'Save first — quotes use saved zones':undefined} onClick={runQuote}>{quoting?'Quoting…':dirty?'Save first, then quote':'Quote'}</button>
    </div>
    {quote&&<div style={{margin:0}} role="status" aria-live="polite">{quote.error

@@ -14,10 +14,22 @@ function randomCode() {
   return 'SAVE-' + [...buf].map(b => alphabet[b % alphabet.length]).join('');
 }
 
-export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; codes: string[]; discounts?: DiscountSummary[] }) {
+export function DiscountTools({ slug, codes: codesRaw, discounts: discountsRaw = [] }: { slug: string; codes: string[]; discounts?: DiscountSummary[] }) {
   const router = useRouter(); const confirm = useConfirm(); const [pausing, setPausing] = useState(false);
   const [pauseResult, setPauseResult] = useState<{ok:boolean;text:string}|null>(null);
-  const live = discounts.filter((d) => d.live ?? d.active);
+  // Corrupt rows crashed the Discounts tab / "FALSE" read as live
+  // (next61): text codes only, real-true live/active, finite value.
+  const codes=[...new Set((Array.isArray(codesRaw)?codesRaw:[]).filter((c:any)=>typeof c==='string'&&c.trim()))];
+  const discounts=(Array.isArray(discountsRaw)?discountsRaw:[])
+    .filter((d:any)=>d&&typeof d==='object'&&typeof d.id==='string'&&d.id)
+    .map((d:any)=>({id:d.id,code:typeof d.code==='string'?d.code:null,
+      title:typeof d.title==='string'?d.title:null,active:d.active===true,
+      live:typeof d.live==='boolean'?d.live:d.active===true,
+      type:typeof d.type==='string'?d.type:undefined,
+      value:Number.isFinite(Number(d.value))?Number(d.value):0,
+      maxDiscount:Number.isFinite(Number(d.maxDiscount))&&Number(d.maxDiscount)>0?Number(d.maxDiscount):null,
+      usageLimit:Number.isFinite(Number(d.usageLimit))&&Number(d.usageLimit)>0?Number(d.usageLimit):null}));
+  const live = discounts.filter((d) => d.live);
   const uncapped = live.filter((d) => d.type === 'percent' && (d.value || 0) >= 50 && !d.maxDiscount && !d.usageLimit);
   const pausingRef = useRef(false); // lock from first tap, before the confirm
   async function pauseAll() {
@@ -33,7 +45,11 @@ export function DiscountTools({ slug, codes, discounts = [] }: { slug: string; c
       const r = await fetch(`/api/dashboard/${slug}/discounts/${d.id}`, { method: 'PATCH',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: false }) }).catch(() => null);
       const dd = r ? await r.json().catch(() => ({})) : null;
-      if (r?.ok && dd?.ok !== false) done++; // 200 ok:false is still live
+      // Only an echo naming it inactive proves paused: ok:true with
+      // no echo / still-active counted as paused (next61).
+      // Echo must name THIS discount: another row's inactive echo
+      // counted as paused here (next79 ghost).
+      if (r?.ok && dd?.ok === true && dd?.data?.id === d.id && dd?.data?.active === false) done++;
     }
     setPausing(false);
     setPauseResult({ok:done===live.length,text:done === live.length ? `${done} live discount${done===1?'':'s'} paused.` : `${done} of ${live.length} paused — the rest are still live. Try again.`});

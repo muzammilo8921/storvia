@@ -9,6 +9,12 @@ import { COURIERS, COURIER_STATUSES, trackingInfoText, courierLabel, safeTrackin
 import { normalizeWhatsAppNumber, whatsappChatLink } from '@/lib/whatsapp';
 import { sendStoreTemplate } from '@/lib/email-templates';
 import {jsonRoute} from '@/lib/api-error';
+import {appendOrderTimeline,canOrderTransition} from '@/lib/order-detail';
+import {activatePurchases} from '@/lib/product-types-server';
+import {awardOrderLoyaltyEarn} from '@/lib/loyalty';
+import {emitWebhook,orderWebhookData} from '@/lib/webhooks-out';
+import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';
+import {parseJSON} from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +30,52 @@ async function load(slug: string, id: string) {
   const order = await prisma.order.findFirst({ where: { id, storeId: c.store.id } });
   if (!order) return { error: NextResponse.json({ error: 'Order not found.' }, { status: 404 }) };
   return { c, order };
+}
+/** dec31-next131: courier status is not a bare-status side door around
+ *  the seller order PATCH. Mirroring onto the order only happens for a
+ *  transition that PATCH itself allows a fulfilment member
+ *  (canOrderTransition, no admin extras: confirmed->shipped,
+ *  ready/shipped->delivered — never pending->shipped/delivered, never
+ *  shipped->returned), CAS-pinned on the read status, with timeline,
+ *  digital/membership activation, loyalty earn, CAPI, webhook and the
+ *  delivered email the PATCH runs. Returned (RTO) never mirrors: it is
+ *  a terminal money state owned by seller cancel/returns (restock,
+ *  refund-due, grant revoke, loyalty reverse) — the booking records
+ *  the courier outcome and shopper tracking already says the store
+ *  will update the order. Returns the warning text ('' when clean). */
+async function mirrorOrderStatus(c: any, order: any, to: string, req: Request, slug: string) {
+  if (!canOrderTransition(order.status, to, false)) return { mirrored: false, warning: '' };
+  const r = await prisma.order.updateMany({
+    where: { id: order.id, storeId: c.store.id, status: order.status },
+    data: { status: to, ...(to === 'delivered' && !order.deliveredAt ? { deliveredAt: new Date() } : {}),
+      timeline: appendOrderTimeline(order.timeline,
+        { kind: 'status', body: `Status ${order.status} -> ${to} (courier)`, actor: c.user.email }) } as any });
+  if (r.count === 0) return { mirrored: false, warning: '' };
+  let warning = '';
+  const fail = async (label: string, fn: () => Promise<any>) => {
+    try { await fn(); } catch (e: any) {
+      warning = (warning ? warning + ' ' : '') + label;
+      await logActivity(c.user.email, 'order.activation_failed',
+        `${slug} ${order.number} courier-${to}: ${e?.message || ''}`).catch(() => {});
+    }
+  };
+  await fail('Digital/membership activation failed — retry by saving the order status again.',
+    () => activatePurchases(order.id, { paid: true, origin: new URL(req.url).origin }));
+  const items = await prisma.orderItem.findMany({ where: { orderId: order.id } }).catch(() => []);
+  await fail('Loyalty/CAPI update failed — save the order status again to retry.', async () => {
+    await awardOrderLoyaltyEarn(order.id);
+    await sendPurchaseCapiForPaidOrder(parseJSON<any>(c.store.settings, {}),
+      { ...order, status: to, productIds: items.map((i: any) => i.productId).filter(Boolean) });
+  });
+  emitWebhook(c.store.id, 'order.updated',
+    orderWebhookData({ ...order, status: to, items })).catch(() => {});
+  if (to === 'delivered' && order.email)
+    sendStoreTemplate(c.store as any, 'order_delivered', order.email, {
+      customer_name: order.name, order_number: order.number,
+      order_total: `${order.currency || 'Rs'} ${order.total}`,
+      payment_method: order.paymentMethod, tracking_info: '',
+    }, { idempotencyKey: `order:${order.id}:status:delivered` }).catch(() => {});
+  return { mirrored: true, warning };
 }
 const waLink = (order: any, storeName: string, booking: any) => {
   if (!normalizeWhatsAppNumber(order.phone)) return null;
@@ -71,6 +123,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const d = p.data;
   if (d.trackingUrl.trim() && !safeTrackingUrl(d.trackingUrl))
     return NextResponse.json({ error: 'Tracking link must be a public https:// URL.' }, { status: 400 });
+  if (order!.status === 'draft')
+    return NextResponse.json({ error: 'This is a draft order — convert it to an order before courier booking.' }, { status: 409 });
   if (['cancelled', 'refunded', 'returned', 'delivered'].includes(order!.status))
     return NextResponse.json({ error: `This order is ${order!.status} and cannot be booked.` }, { status: 409 });
   // Idempotent retry: same courier + tracking number already saved for this
@@ -97,22 +151,26 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       status: 'booked', codAmount: order!.paymentMethod === 'cod' ? order!.total : 0,
       fee: d.fee, note: d.note.trim() },
   });
-  let shipped = false;
-  if (d.markShipped && ['pending', 'confirmed'].includes(order!.status)) {
-    const r = await prisma.order.updateMany({
-      where: { id, storeId: c!.store.id, status: order!.status }, data: { status: 'shipped' } });
-    shipped = r.count > 0;
+  // Mark-shipped mirrors only a PATCH-legal transition (confirmed ->
+  // shipped). A pending order keeps its booking but stays pending
+  // until confirmed — and gets no "shipped" email for a parcel the
+  // order does not yet say has shipped.
+  let shipped = false; let warning = '';
+  if (d.markShipped) {
+    const m = await mirrorOrderStatus(c, order, 'shipped', req, slug);
+    shipped = m.mirrored; warning = m.warning;
   }
+  const shipNotice = shipped || order!.status === 'shipped';
   let emailed = false; let emailQueued = false; let emailRateLimited = false;
   // Each new tracking number mints a fresh idempotency key, so plain
   // staff could mail the customer unbounded "shipped" notices for one
   // order. Cap notices per order (durable); the booking itself still
   // saves, only the email is skipped and reported.
-  if (d.notifyCustomer && order!.email) {
+  if (d.notifyCustomer && order!.email && shipNotice) {
     const { sharedRateLimited } = await import('@/lib/auth-guard');
     emailRateLimited = await sharedRateLimited(null, 'courier-notify', id, 10, 3600_000);
   }
-  if (d.notifyCustomer && order!.email && !emailRateLimited) {
+  if (d.notifyCustomer && order!.email && shipNotice && !emailRateLimited) {
     const r: any = await sendStoreTemplate(c!.store as any, 'order_shipped', order!.email, {
       customer_name: order!.name, order_number: order!.number,
       order_total: `${order!.currency || 'Rs'} ${order!.total}`,
@@ -126,9 +184,10 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     `${slug} ${order!.number} ${courierLabel(d.courier)} ${booking.trackingNumber || 'no-tracking'}`,
     { storeId: c!.store.id, resource: 'orders', resourceId: id });
   return NextResponse.json({ ok: true, booking, shipped, emailed, emailQueued,
+    ...(warning ? { warning } : {}),
     emailSkipped: d.notifyCustomer && !emailed && !emailQueued
-      ? (emailRateLimited ? 'rate-limited' : order!.email ? 'mail-not-sent' : 'no-customer-email') : '',
-    whatsappLink: waLink(order, c!.store.name, booking) });
+      ? (!shipNotice ? 'not-shipped' : emailRateLimited ? 'rate-limited' : order!.email ? 'mail-not-sent' : 'no-customer-email') : '',
+    whatsappLink: waLink({ ...order, status: shipped ? 'shipped' : order!.status }, c!.store.name, booking) });
 }
 
 const Patch = z.object({
@@ -169,20 +228,26 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ slug: 
       ...(p.data.fee !== undefined ? { fee: p.data.fee } : {}) },
   });
   if (r.count === 0) return NextResponse.json({ error: 'Booking just changed. Reload and try again.' }, { status: 409 });
-  // Courier outcome mirrors onto the order (never backwards, never over a
-  // cancelled/refunded order). Delivered also stamps deliveredAt (COD
-  // collection / returns window depend on it) even when the seller never
-  // marked the order shipped first. Returned (RTO) mirrors from shipped.
-  if (p.data.status === 'delivered' && ['pending', 'confirmed', 'ready_for_pickup', 'shipped'].includes(order!.status))
-    await prisma.order.updateMany({ where: { id, storeId: c!.store.id, status: order!.status },
-      data: { status: 'delivered', ...((order as any).deliveredAt ? {} : { deliveredAt: new Date() }) } });
-  if (p.data.status === 'returned' && order!.status === 'shipped')
-    await prisma.order.updateMany({ where: { id, storeId: c!.store.id, status: 'shipped' }, data: { status: 'returned' } });
+  // Delivered mirrors only a PATCH-legal transition (ready/shipped ->
+  // delivered, with deliveredAt + side effects — see
+  // mirrorOrderStatus). Pending/confirmed parcels recorded delivered
+  // here leave the order for the seller to confirm/ship/deliver, so
+  // activation/loyalty/webhook/email are never skipped. Returned
+  // (RTO) never mirrors: terminal money state owned by seller
+  // cancel/returns (restock + refund-due), not a courier status pick
+  // by any fulfilment member.
+  let mirrored = false; let warning = '';
+  if (p.data.status === 'delivered') {
+    const m = await mirrorOrderStatus(c, order, 'delivered', req, slug);
+    mirrored = m.mirrored; warning = m.warning;
+  }
   await logActivity(c!.user.email, 'courier.status', `${slug} ${order!.number} ${p.data.status}`,
     { storeId: c!.store.id, resource: 'orders', resourceId: id });
   const booking = await (prisma as any).courierBooking.findUnique({ where: { id: p.data.bookingId } });
   return NextResponse.json({ ok: true, booking,
-    whatsappLink: waLink(order, c!.store.name, booking) });
+    orderStatus: mirrored ? 'delivered' : order!.status,
+    ...(warning ? { warning } : {}),
+    whatsappLink: waLink({ ...order, status: mirrored ? 'delivered' : order!.status }, c!.store.name, booking) });
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

@@ -7,6 +7,7 @@ import { productsExportCsv } from './product-csv';
 import { ordersExportCsv } from './order-csv';
 import { sha256Hex } from './backup-manifest';
 import { isOffValue } from './validation';
+import { publicMessage } from './support-public';
 
 export type ExportFile = { name: string; content: string };
 type Row = Record<string, any>;
@@ -18,7 +19,7 @@ type Row = Record<string, any>;
 // rode into the export zip while the settings payload stripped them.
 // Depth-capped + proto keys dropped, same as the settings walker: a
 // deeply nested imported blob recursed until stack overflow.
-const SECRET_KEY = /(^key$|token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
+const SECRET_KEY = /(^key$|token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|storecreditcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i;
 // next40: batch63 settings shapes (pin/cvv/cardNumber, bank* except the
 // shopper-visible bankDetails/bankTransferEnabled, slugHistory) were
 // stripped from the settings payload but rode into this output.
@@ -118,8 +119,10 @@ function sanitizeExtra(name: string, rows: Row[]): Row[] {
   if (name === 'supportTickets')
     return rows.map(({internalNote, assignedTo, userId, ...r}) => r);
   if (name === 'supportMessages')
+    // dec31-next120: owner replies carried the platform owner's
+    // login email in authorEmail — same DTO as the thread endpoint.
     return rows.filter((r) => r.internal !== true)
-      .map(({internal, authorId, ...r}) => r);
+      .map((r) => publicMessage(r, false));
   return rows;
 }
 

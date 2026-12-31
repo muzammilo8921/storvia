@@ -63,6 +63,7 @@ export function FaqSection({ limit, showSearch = true, heading = 'Frequently ask
                 <div className="muted" style={{ padding: '0 22px 20px', lineHeight: 1.75 }}>{f.a}
                   {!compact && <div style={{ marginTop: 12 }}>
                     <button type="button" className={styles.copyLink} data-faq-copy={id}
+                      aria-live="polite"
                       aria-label={`Copy link to: ${f.q}`}>Copy link</button>
                   </div>}
                 </div>

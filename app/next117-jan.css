@@ -1,0 +1,149 @@
+/* next117 jan — token residuals next113-116 did not reach (LOCAL).
+   Scope: theme-store chrome (filters/cards/preview modal — the cqw
+   sample mock inside stays container-scaled, deliberate), full-theme
+   home blocks beyond next114's headings/buttons (marquee/cats/grid/
+   banner/quotes/news/hero copy), editor rowIcon/secWrap/deviceMobile
+   preview insets + ghost/save/publish depth. Tokens only
+   (28/20/16/13 + hero display, 8pt, glass/depth/glow). Flow
+   untouched: no display/visibility on Customize/Make Live; preset
+   colour/font/geometry untouched, dark presets never white-washed,
+   bold hard shadows kept. Doubled/tripled scope classes: theme-
+   store.css (page import) and segment theme CSS load after root CSS. */
+
+/* ===== THEME STORE chrome (mock cqw type untouched) ===== */
+.sv-tstore.sv-tstore{margin-top:var(--sp-4)}
+.sv-tstore.sv-tstore .sv-tstore-filters{gap:var(--sp-1);
+  padding:var(--sp-1) 0 var(--sp-2)}
+.sv-tstore.sv-tstore .sv-tstore-filters button{font-size:var(--fs-3);
+  min-height:48px;padding:var(--sp-1) var(--sp-3)}
+.sv-tstore.sv-tstore .sv-tstore-filters button span{
+  font-size:var(--fs-4);padding:0 var(--sp-1)}
+.sv-tstore.sv-tstore .sv-tstore-count{font-size:var(--fs-4);
+  margin:var(--sp-1) 0 0}
+.sv-tstore.sv-tstore .sv-tstore-grid{gap:var(--sp-3);
+  margin-top:var(--sp-3)}
+.sv-tstore.sv-tstore .sv-tcard{border-radius:var(--r-3);
+  background:var(--glass-1);box-shadow:var(--depth-1)}
+.sv-tstore.sv-tstore .sv-tcard:hover{box-shadow:var(--depth-2)}
+.sv-tstore.sv-tstore .sv-tcard-bar{gap:var(--sp-1);padding:var(--sp-1)}
+.sv-tstore.sv-tstore .sv-tcard-bar em{font-size:var(--fs-4);
+  padding:0 var(--sp-1);margin-left:var(--sp-1)}
+.sv-tstore.sv-tstore .sv-sample-badge{font-size:var(--fs-4);
+  padding:0 var(--sp-1)}
+.sv-tstore.sv-tstore .sv-tcard-hover{font-size:var(--fs-3);
+  min-height:48px;padding:var(--sp-1) var(--sp-3);bottom:var(--sp-2)}
+.sv-tstore.sv-tstore .sv-tcard-body{gap:var(--sp-1);padding:var(--sp-3)}
+.sv-tstore.sv-tstore .sv-tcard-head{gap:var(--sp-2)}
+.sv-tstore.sv-tstore .sv-tcard-head h3{font-size:var(--fs-2);
+  line-height:1.2;gap:var(--sp-1)}
+.sv-tstore.sv-tstore .sv-tcard-free,
+.sv-tstore.sv-tstore .sv-tcard-preview-chip{font-size:var(--fs-4);
+  padding:var(--sp-1) var(--sp-2)}
+.sv-tstore.sv-tstore .sv-tcard-style{font-size:var(--fs-4)}
+.sv-tstore.sv-tstore .sv-tcard-desc{font-size:var(--fs-3);line-height:1.6}
+.sv-tstore.sv-tstore .sv-tcard-actions{gap:var(--sp-1);
+  padding-top:var(--sp-2)}
+.sv-tstore.sv-tstore .sv-tcard-actions .sv-btn,
+.sv-tmodal.sv-tmodal .sv-tmodal-foot .sv-btn{font-size:var(--fs-3);
+  min-height:48px;padding:var(--sp-1) var(--sp-3)}
+/* preview modal floats highest: glass-3 + depth-3 */
+.sv-tmodal-backdrop.sv-tmodal-backdrop{padding:var(--sp-2)}
+.sv-tmodal.sv-tmodal{border-radius:var(--r-3);padding:var(--sp-3);
+  background:var(--glass-3);box-shadow:var(--depth-3)}
+.sv-tmodal.sv-tmodal .sv-tmodal-head{gap:var(--sp-2)}
+.sv-tmodal.sv-tmodal .sv-tmodal-head h3{font-size:var(--fs-1);
+  line-height:1.15}
+.sv-tmodal.sv-tmodal .sv-tmodal-head p{font-size:var(--fs-3);
+  margin:var(--sp-1) 0 0}
+.sv-tmodal.sv-tmodal .sv-tmodal-sample{font-size:var(--fs-4)}
+.sv-tmodal.sv-tmodal .sv-tmodal-tools{gap:var(--sp-1)}
+.sv-tmodal.sv-tmodal .sv-tdevice{padding:var(--sp-1);gap:var(--sp-1);
+  background:var(--glass-1);box-shadow:var(--depth-1)}
+.sv-tmodal.sv-tmodal .sv-tdevice button{font-size:var(--fs-4);
+  min-height:48px;padding:0 var(--sp-2)}
+.sv-tmodal.sv-tmodal .sv-tmodal-x{width:48px;height:48px;
+  font-size:var(--fs-3);background:var(--glass-3);box-shadow:var(--depth-1)}
+.sv-tmodal.sv-tmodal .sv-tmodal-stage{margin-top:var(--sp-3);
+  border-radius:var(--r-3);padding:var(--sp-2)}
+.sv-tmodal.sv-tmodal .sv-tmodal-frame{border-radius:var(--r-2);
+  box-shadow:var(--depth-2)}
+.sv-tmodal.sv-tmodal .sv-tmodal-foot{gap:var(--sp-2);
+  margin-top:var(--sp-3)}
+.sv-tmodal.sv-tmodal .sv-tmodal-desc{font-size:var(--fs-3);line-height:1.6}
+
+/* ===== FULL-THEME HOME blocks (headings/buttons done next114) ===== */
+.sv-storefront.sv-storefront.sv-storefront .ft-hero-copy{
+  padding:var(--sp-6)}
+.sv-storefront.sv-storefront.sv-storefront .ft-cta{gap:var(--sp-2)}
+.sv-storefront.sv-storefront.sv-storefront .ft-btn{min-height:48px}
+.sv-storefront.sv-storefront.sv-storefront .ft-marquee{
+  padding:var(--sp-2) 0}
+.sv-storefront.sv-storefront.sv-storefront .ft-marquee-set{
+  gap:var(--sp-6);padding-right:var(--sp-6)}
+.sv-storefront.sv-storefront.sv-storefront .ft-marquee-set i{
+  margin-left:var(--sp-6)}
+.sv-storefront.sv-storefront.sv-storefront .ft-sec{gap:var(--sp-3)}
+.sv-storefront.sv-storefront.sv-storefront .ft-head a{
+  font-size:var(--fs-3);display:inline-flex;align-items:center;
+  min-height:48px}
+.sv-storefront.sv-storefront.sv-storefront .ft-cat span{
+  font-size:var(--fs-3);left:var(--sp-2);bottom:var(--sp-2);
+  padding:var(--sp-1) var(--sp-2);box-shadow:var(--depth-1)}
+.sv-storefront.sv-storefront.sv-storefront .ft-grid{gap:var(--sp-3)}
+.sv-storefront.sv-storefront.sv-storefront .ft-banner-copy{
+  padding:var(--sp-6)}
+.sv-storefront.sv-storefront.sv-storefront .ft-banner-copy h2{
+  margin:0 0 var(--sp-2)}
+.sv-storefront.sv-storefront.sv-storefront .ft-quote{
+  padding:var(--sp-3)}
+.sv-storefront.sv-storefront.sv-storefront .ft-stars{
+  font-size:var(--fs-3);margin-bottom:var(--sp-1)}
+.sv-storefront.sv-storefront.sv-storefront .ft-news{
+  padding:var(--sp-6)}
+.sv-storefront.sv-storefront.sv-storefront .ft-news p{
+  font-size:var(--fs-3);line-height:1.6;margin:0}
+.sv-storefront.sv-storefront.sv-storefront .ft-news-row{
+  gap:var(--sp-1);margin-top:var(--sp-2)}
+.sv-storefront.sv-storefront.sv-storefront .ft-news-row .input{
+  font-size:var(--fs-3);min-height:48px;padding:var(--sp-1) var(--sp-2)}
+
+/* ===== THEME EDITOR residuals ===== */
+.sv-te.sv-te [class*="_rowIcon__"]{width:32px;height:32px;
+  border-radius:var(--r-2);background:var(--glass-1);
+  box-shadow:var(--depth-1)}
+.sv-te.sv-te [class*="_secWrap__"]{border-radius:var(--r-2)}
+.sv-te.sv-te [class*="_btnGhost__"]{background:var(--glass-3);
+  box-shadow:var(--depth-1)}
+.sv-te.sv-te [class*="_btnSave__"]{box-shadow:var(--depth-1)}
+.sv-te.sv-te [class*="_btnPublish__"]{box-shadow:var(--depth-2)}
+.sv-te.sv-te [class*="_dot__"]{width:8px;height:8px}
+.sv-te.sv-te [class*="_deviceMobile__"] [class*="_headerPreview__"]{
+  padding:var(--sp-2);gap:var(--sp-2)}
+.sv-te.sv-te [class*="_deviceMobile__"] [class*="_storeMain__"]{
+  padding:var(--sp-2)}
+.sv-te.sv-te [class*="_deviceMobile__"] [class*="_footerPreview__"]{
+  padding:var(--sp-3) var(--sp-2)}
+
+@media(max-width:860px){
+  .sv-storefront.sv-storefront.sv-storefront .ft-grid{gap:var(--sp-2)}
+  .sv-storefront.sv-storefront.sv-storefront .ft-cats{gap:var(--sp-2)}
+}
+@media(max-width:640px){
+  .sv-tstore.sv-tstore .sv-tstore-filters button{
+    padding:var(--sp-1) var(--sp-2)}
+  .sv-tstore.sv-tstore .sv-tstore-grid{gap:var(--sp-2)}
+  .sv-tstore.sv-tstore .sv-tcard-body{padding:var(--sp-2)}
+  .sv-tstore.sv-tstore .sv-tcard-bar em{font-size:var(--fs-4)}
+  .sv-tmodal.sv-tmodal{padding:var(--sp-2);border-radius:var(--r-3)}
+  .sv-tmodal.sv-tmodal .sv-tmodal-stage{padding:var(--sp-1)}
+  .sv-storefront.sv-storefront.sv-storefront .ft-hero-copy,
+  .sv-storefront.sv-storefront.sv-storefront .ft-banner-copy,
+  .sv-storefront.sv-storefront.sv-storefront .ft-news{
+    padding:var(--sp-3)}
+  .sv-storefront.sv-storefront.sv-storefront .ft-cat span{
+    left:var(--sp-1);bottom:var(--sp-1);padding:var(--sp-1) var(--sp-2)}
+}
+@media(prefers-reduced-motion:reduce){
+  .sv-tstore.sv-tstore .sv-tcard,
+  .sv-tstore.sv-tstore .sv-tstore-filters button{transition:none}
+}

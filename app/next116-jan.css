@@ -1,0 +1,100 @@
+/* next116 jan — token residuals next113-115 did not reach (LOCAL).
+   Scope: themes list/editor module classes with no 114/115 selector
+   (editorBar/back/preview, iconBtn/aiPicker/preset/inspActions/
+   pickerOverlay/toast, legacy sections-builder card/head/count/
+   handle/palette/empty), FAQ question tap height + mobile pill
+   (explicit next115 residual), categories card depth, announcement
+   message, breadcrumbs on storefront subpages. Tokens only
+   (28/20/16/13, 8pt, glass/depth/glow). Flow untouched: no
+   display/visibility on Customize/Make Live; preset colour/font/
+   geometry untouched, dark presets never white-washed. miniBtn/
+   grip stay 44px (row hover padding is sized to them). */
+
+/* ===== THEMES LIST residuals ===== */
+.sv-th [class*="_editorBar__"]{gap:var(--sp-2);margin:var(--sp-2) 0 0}
+.sv-th [class*="_back__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);
+  min-height:48px;background:var(--glass-3);box-shadow:var(--depth-1)}
+.sv-th [class*="_preview__"]{border-radius:var(--r-3);box-shadow:var(--depth-2)}
+.sv-th [class*="_layout__"]{border-radius:var(--r-3)}
+.sv-th [class*="_activatePrimary__"]{box-shadow:var(--depth-1)}
+.sv-th [class*="_draftItem__"] [class*="_rowBtns__"],
+.sv-th [class*="_backupItem__"] [class*="_rowBtns__"]{gap:var(--sp-1)}
+
+/* ===== THEME EDITOR residuals ===== */
+.sv-te [class*="_iconBtn__"]{width:48px;height:48px;border-radius:var(--r-2)}
+.sv-te [class*="_aiPickerCard__"]{gap:var(--sp-2);margin-top:var(--sp-2);
+  padding:var(--sp-2);border-radius:var(--r-3);box-shadow:var(--depth-2);
+  min-height:48px}
+.sv-te [class*="_aiPickerCard__"] b{font-size:var(--fs-3);line-height:1.3}
+.sv-te [class*="_aiPickerCard__"] small{font-size:var(--fs-4);line-height:1.6;
+  margin-top:var(--sp-1)}
+.sv-te [class*="_presetGrid__"]{gap:var(--sp-1)}
+.sv-te [class*="_preset__"]{padding:var(--sp-2);border-radius:var(--r-2);
+  font-size:var(--fs-4);min-height:48px}
+.sv-te [class*="_inspActions__"]{gap:var(--sp-1);margin-top:var(--sp-3)}
+.sv-te [class*="_dangerBtn__"]{font-size:var(--fs-3);min-height:48px}
+.sv-te [class*="_pickerOverlay__"]{padding:var(--sp-2)}
+.sv-te [class*="_thumb__"]{border-radius:var(--r-2);margin-top:var(--sp-1)}
+.sv-te [class*="_toastBar__"]{font-size:var(--fs-4);padding:var(--sp-2) var(--sp-3);
+  bottom:var(--sp-3);box-shadow:var(--depth-3)}
+.sv-te [class*="_navRow__"]{gap:var(--sp-1)}
+.sv-te [class*="_railCloseRow__"]{margin-bottom:var(--sp-1)}
+.sv-te [class*="_colorRow__"] input[type=color]{width:48px;height:48px;
+  border-radius:var(--r-2)}
+.sv-te [class*="_pwInput__"]{padding:0 var(--sp-2);border-radius:var(--r-2);
+  font-size:var(--fs-3)}
+
+/* legacy sections builder (inside .sv-theme-editor): count was only
+   covered under #faq/.sv-cat-sec scopes, card/head/handle unreached */
+.sv-theme-editor [class*="_head__"]{gap:var(--sp-2)}
+.sv-theme-editor [class*="_count__"]{font-size:var(--fs-4);gap:var(--sp-1);
+  padding:var(--sp-1) var(--sp-2);background:var(--glass-3);
+  box-shadow:var(--depth-1)}
+.sv-theme-editor [class*="_card__"]{padding:var(--sp-2);margin-bottom:var(--sp-1);
+  border-radius:var(--r-2);background:var(--glass-1);box-shadow:var(--depth-1)}
+.sv-theme-editor [class*="_handle__"]{width:48px;height:48px;
+  border-radius:var(--r-2)}
+.sv-theme-editor [class*="_panel__"]{margin-top:var(--sp-2);padding-top:var(--sp-1)}
+.sv-theme-editor [class*="_palette__"]{gap:var(--sp-1)}
+.sv-theme-editor [class*="_empty__"]{font-size:var(--fs-3);line-height:1.6;
+  padding:var(--sp-3) var(--sp-2);border-radius:var(--r-2)}
+.sv-theme-editor [class*="_search__"]{margin:var(--sp-1) 0 var(--sp-2)}
+
+/* ===== STOREFRONT residuals ===== */
+/* FAQ: full 48px question tap row (next115 residual), pill on scale */
+.sv-storefront #faq [class*="_question__"]{min-height:48px;align-items:center}
+.sv-storefront #faq [class*="_question__"] .pill{font-size:var(--fs-4);
+  padding:var(--sp-1) var(--sp-2)}
+.sv-storefront #faq [class*="_supportLink__"]{font-size:var(--fs-3)}
+.sv-storefront #faq [class*="_filter__"]{min-height:48px;font-size:var(--fs-4)}
+/* categories card = base glass layer; studio flat geometry kept by
+   its module rule (higher specificity :global(.theme-studio)) */
+.sv-cat-sec [class*="_card__"]{border-radius:var(--r-3);
+  background:var(--glass-1);box-shadow:var(--depth-1)}
+.sv-cat-sec [class*="_card__"]:hover{box-shadow:var(--depth-2)}
+/* announcement message on scale (glyphs done next115) */
+.sv-storefront .announce [class*="_msg__"]{font-size:var(--fs-4);line-height:1.5}
+/* breadcrumbs on storefront subpages: quiet 13, 8pt rhythm */
+.sv-storefront [class*="_crumbs__"]{font-size:var(--fs-4);margin:0 0 var(--sp-2)}
+.sv-storefront [class*="_crumbs__"] ol{gap:var(--sp-1)}
+.sv-storefront [class*="_crumbs__"] li{gap:var(--sp-1)}
+
+@media(max-width:760px){
+  .sv-te [class*="_iconBtn__"]{width:48px;height:48px}
+  .sv-te [class*="_pickerOverlay__"]{padding:0}
+  .sv-theme-editor [class*="_card__"]{padding:var(--sp-2)}
+}
+@media(max-width:640px){
+  .sv-storefront #faq [class*="_question__"]{min-height:48px}
+  .sv-storefront #faq [class*="_question__"] .pill{margin-left:var(--sp-1)!important}
+}
+@media(prefers-reduced-motion:reduce){
+  .sv-cat-sec [class*="_card__"]{transition:none}
+}
+/* hero display re-assert: next115 main-h1 rule carries :not(.sr-only)
+   (0,4,2) and silently capped the next114 hero display token (0,4,1)
+   at 28 on every preset — measured 28 before this rule. Subpage h1
+   stays 28; only the hero heading is display. */
+.sv-storefront.sv-storefront.sv-storefront main .sv-store-home .store-hero h1,
+.sv-storefront.sv-storefront.sv-storefront main .ft-hero h1{
+  font-size:var(--fs-display);line-height:1.05}

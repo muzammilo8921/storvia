@@ -31,3 +31,10 @@
 .full:hover{text-decoration:underline}
 @media(max-width:640px){.body{grid-template-columns:1fr;padding:16px}.img{min-height:200px;max-height:300px}}
 @media(prefers-reduced-motion:reduce){.trigger{transition:none}.dialog[open]{animation:none}}
+
+/* dec30-next103: short-height screens — the quick-view photo kept a
+   200-260px minimum, pushing price/Add far down the dialog scroll.
+   Shrink the photo floor; dialog still scrolls, tall screens same. */
+@media(max-height:600px){
+  .img{min-height:140px;max-height:calc(100dvh - 180px)}
+}

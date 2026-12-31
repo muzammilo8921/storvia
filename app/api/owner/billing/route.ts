@@ -1,4 +1,4 @@
-import {NextResponse} from 'next/server';import {z} from 'zod';import bcrypt from 'bcryptjs';
+import {NextResponse} from 'next/server';import {z} from 'zod';import {hashPassword,verifyPassword} from '@/lib/password';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireOwner,logActivity} from '@/lib/auth';
 import {sharedRateLimited} from '@/lib/auth-guard';
@@ -56,7 +56,7 @@ async function POSTHandler(req:Request){
    // Money-moving owner actions need password reauth, like connect.
    if(await sharedRateLimited(null,'owner-billing-reauth',owner.id,20,3600_000))
     return NextResponse.json({error:'Too many billing actions. Try again later.'},{status:429});
-   const okPw=await bcrypt.compare(p.data.password,owner.passwordHash||'');
+   const okPw=await verifyPassword(p.data.password,owner.passwordHash||'');
    if(!okPw)return NextResponse.json({error:'Enter your password to continue.'},{status:401});
    const payment=await db.payment.findUnique({where:{id:p.data.paymentId},include:{store:true}});
    if(!payment||payment.status!=='pending')
@@ -66,25 +66,50 @@ async function POSTHandler(req:Request){
    if(p.data.action==='verify'&&payment.provider!=='stripe')
     return NextResponse.json({error:'Owner billing is Stripe only. This legacy payment cannot be verified — reject it instead.'},{status:400});
    if(p.data.action==='reject'){
+    // dec29-next75: CAS on pending — the unconditional update flipped a
+    // payment verified (webhook/owner) between the read and this write
+    // back to rejected, then mailed the seller "not verified" while the
+    // plan stayed active. A miss is a 409: no audit, no mail.
+    let rejected=false;
     await prisma.$transaction(async tx=>{
-     await (tx as any).payment.update({where:{id:payment.id},data:{status:'rejected'}});
+     const won=await (tx as any).payment.updateMany(
+      {where:{id:payment.id,status:'pending'},data:{status:'rejected'}});
+     if(won.count!==1)return;
+     rejected=true;
      const others=await (tx as any).payment.count({where:{storeId:payment.storeId,status:'pending',id:{not:payment.id}}});
-     if(!others)await tx.store.update({where:{id:payment.storeId},
-      data:{paymentPending:false,paymentPendingSince:null} as any});
+     // Pin the pending-claim stamp read with the payment: a newer claim
+     // filed since must not have its protection cleared by this reject.
+     if(!others)await (tx.store as any).updateMany(
+      {where:{id:payment.storeId,
+        paymentPendingSince:(payment.store as any).paymentPendingSince??null},
+       data:{paymentPending:false,paymentPendingSince:null}});
     });
+    if(!rejected)return NextResponse.json(
+     {error:'Payment just changed (already verified or rejected). Refresh.'},{status:409});
     await auditBilling('owner',owner.id,payment.storeId,'payment.rejected',{paymentId:payment.id,planId:payment.planId});
-    const seller=await prisma.user.findUnique({where:{id:payment.store.ownerId},select:{email:true}}).catch(()=>null);
-    if(seller?.email){const link=`${siteUrl()}/dashboard/${payment.store.slug}/settings/billing`;
+    const seller=await prisma.user.findUnique({where:{id:payment.store.ownerId},select:{email:true,emailVerifiedAt:true} as any}).catch(()=>null);
+    // dec31-next117: verified inbox only (unverified given/reserved
+    // address on a WhatsApp account gets no billing mail).
+    if((seller as any)?.email&&(seller as any).emailVerifiedAt){const link=`${siteUrl()}/dashboard/${payment.store.slug}/settings/billing`;
      const text=`We could not verify your Storvia payment (reference ${payment.manualReference||payment.providerRef||''}) for ${payment.store.name}. Check the reference and try again: ${link}`;
-     await sendMail(seller.email,`Storvia payment not verified — ${payment.store.name}`,
+     await sendMail((seller as any).email,`Storvia payment not verified — ${payment.store.name}`,
       `<div style="font-family:sans-serif"><p>${escapeHtml(text)}</p></div>`,text).catch(()=>{});}
     return NextResponse.json({ok:true,message:'Rejected.'});
    }
-   const planId=payment.planId as PlanId;const price=PLAN_PRICES[planId];
+   const planId=payment.planId as PlanId;
+   const price=Object.prototype.hasOwnProperty.call(PLAN_PRICES,planId)?PLAN_PRICES[planId]:undefined;
    if(!price||payment.amountMinor!==price.amountMinor||payment.currency!==price.currency)
     return NextResponse.json({error:'Amount does not match plan price.'},{status:400});
    if(!payment.providerRef){payment.providerRef=`manual:${payment.id}`;
-    await db.payment.update({where:{id:payment.id},data:{providerRef:payment.providerRef}});}
+    // dec29-next75: stamp only a still-pending, still-unreferenced row.
+    // Overwriting a Stripe ref that landed concurrently orphaned the
+    // webhook's payment identity — its invoice.paid then created a
+    // second payment and extended the plan again.
+    const stamped=await db.payment.updateMany(
+     {where:{id:payment.id,status:'pending',providerRef:null},
+      data:{providerRef:payment.providerRef}});
+    if(stamped.count!==1)return NextResponse.json(
+     {error:'Payment just changed. Refresh and retry.'},{status:409});}
    const rec=planRecordFromStore(payment.store);
    const {periodStartsAt,periodEndsAt}=nextPeriod(rec,price.periodDays);
    await billingDeps.applyVerifiedPayment({storeId:payment.storeId,planId,
@@ -105,14 +130,14 @@ async function POSTHandler(req:Request){
   // Test uses saved keys server-side only; nothing is revealed.
   // Reauth first: a stolen owner session must not probe key validity.
   if(p.data.action==='test'){
-   const okPw=await bcrypt.compare(p.data.password,owner.passwordHash||'');
+   const okPw=await verifyPassword(p.data.password,owner.passwordHash||'');
    if(!okPw)return NextResponse.json({error:'Enter your password to continue.'},{status:401});
    const r=await testOwnerProvider(p.data.provider);
    await auditBilling('owner',owner.id,null,'billing.provider_tested',{provider:p.data.provider,ok:r.ok});
    return NextResponse.json({ok:r.ok,message:r.message},{status:r.ok?200:400});
   }
   // Provider connect/disconnect: reauth with owner password, keys encrypted.
-  const ok=await bcrypt.compare(p.data.password,owner.passwordHash||'');
+  const ok=await verifyPassword(p.data.password,owner.passwordHash||'');
   if(!ok)return NextResponse.json({error:'Enter your password to continue.'},{status:401});
   if(p.data.action==='connect'){
    await saveOwnerProviderCredentials(p.data.provider,p.data.values);
