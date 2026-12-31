@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {logEvent} from '@/lib/observability'; // dec31-next143
 import {readJsonCapped} from '@/lib/capped-body';
 import {assertStoreWritable} from '@/lib/tenant';
 import {z} from 'zod';
@@ -21,6 +22,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const {slug}=await params;const c=await ctx(slug,true);if(!c)return NextResponse.json({error:'Owner/admin only'},{status:403});const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const raw=await readJsonCapped(req,1048576);
  if(raw?.action==='test'){
+   // dec31-next117: verified inbox only (unverified given email at
+   // WhatsApp signup must not receive test mail — see email-templates).
+   if(!(c.user as any).emailVerifiedAt)return NextResponse.json({error:'Test email ke liye pehle apna email verify karein.'},{status:400});
    if(await sharedRateLimited(null,'mail-test',c.store.id,5,3600_000))return NextResponse.json({error:'Too many test emails'},{status:429});
    try{const r=await sendViaStoreMail(c.store.id,c.user.email,`Test email from ${c.store.name}`,
      `<div style="font-family:sans-serif;padding:24px"><h2>${String(c.store.name).replace(/&/g,'&amp;').replace(/</g,'&lt;')}</h2><p>Your store mail is connected and working.</p></div>`,
@@ -34,7 +38,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  try{const connection=await saveStoreMail(c.store.id,p.data);
    await logActivity(c.user.email,'email_connection.saved',slug);
    return NextResponse.json({ok:true,connection});
- }catch(e:any){console.error('[email-connection]',e instanceof Error?e.message:e);return NextResponse.json({error:'Could not save. Check the email settings and try again.'},{status:400})}
+ }catch(e:any){logEvent('error','email_connection.save_failed',{message:e instanceof Error?e.message:String(e)});return NextResponse.json({error:'Could not save. Check the email settings and try again.'},{status:400})}
 }
 async function DELETEHandler(_:Request,{params}:{params:Promise<{slug:string}>}){
  const {slug}=await params;const c=await ctx(slug,true);if(!c)return NextResponse.json({error:'Owner/admin only'},{status:403});const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});

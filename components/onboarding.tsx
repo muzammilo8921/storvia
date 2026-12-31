@@ -25,8 +25,15 @@ type SlugState={status:'idle'|'checking'|'available'|'taken'|'error';slug:string
 const DRAFT_KEY='storvia-onboarding-draft';
 const DEFAULT_FORM={name:'',slug:'',category:'Clothing',themeKey:'minimal',description:'',phone:'',country:'PK',currency:'PKR',seedProducts:false};
 
-export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{existingStores?:number;existingSlug?:string;intent?:AuthIntent}){
+export function OnboardingWizard({existingStores:rawExisting=0,existingSlug:rawExistingSlug='',intent:rawIntent={}}:{existingStores?:number;existingSlug?:string;intent?:AuthIntent}){
  const router=useRouter();
+ // Corrupt props: existingStores:'1'/NaN hid or showed the wizard wrongly,
+ // a ghost intent theme left Theme tiles blank and seeded an unknown
+ // themeKey the server would reject (next75b probe).
+ const existingStores=typeof rawExisting==='number'&&Number.isFinite(rawExisting)?Math.max(0,Math.floor(rawExisting)):0;
+ const existingSlug=typeof rawExistingSlug==='string'?rawExistingSlug:'';
+ const intent:AuthIntent={...(rawIntent&&typeof rawIntent==='object'?rawIntent:{}),
+  theme:THEME_PRESETS.some(t=>t.key===(rawIntent as any)?.theme)?(rawIntent as any).theme:undefined};
  const [step,setStep]=useState(1);
  const [form,setForm]=useState({...DEFAULT_FORM,...(intent.theme?{themeKey:intent.theme}:{})});
  const [slugState,setSlugState]=useState<SlugState>({status:'idle',slug:''});
@@ -91,7 +98,17 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
     if(r.status===401){router.push('/login?next=/onboarding');return}
     const d=await r.json().catch(()=>({}));
     if(req!==slugReq.current)return;
-    if(r.ok&&d.ok!==false)setSlugState({status:d.available?'available':'taken',slug:d.slug||candidate,suggestion:d.suggestion});
+    // ok:'false' / available:'false' (truthy) promised a taken link.
+    // Echo naming another slug promised that ghost address as
+    // available (next78): the checked slug must be the candidate,
+    // and a suggestion must be a real, different slug.
+    if(r.ok&&(d.ok===undefined||d.ok===true)&&typeof d.available==='boolean'
+     &&d.slug===candidate)
+     setSlugState({status:d.available===true?'available':'taken',
+      slug:candidate,
+      suggestion:typeof d.suggestion==='string'&&d.suggestion!==candidate
+       &&/^[a-z0-9]+(-[a-z0-9]+)*$/.test(d.suggestion)&&d.suggestion.length>=3
+       ?d.suggestion:undefined});
     else setSlugState({status:'error',slug:candidate});
    }catch{if(req===slugReq.current)setSlugState({status:'error',slug:candidate})}
   },400);
@@ -110,7 +127,10 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
  }
 
  function finish(store:any,extra:any={}){
-  setCreated({...store,logoUrl:extra.logoUrl||'',logoWarning:extra.logoWarning||'',trial:extra.trial||null});
+  setCreated({...store,logoUrl:typeof extra.logoUrl==='string'&&(/^(https:\/\/|\/(?!\/))/.test(extra.logoUrl))?extra.logoUrl:'',logoWarning:typeof extra.logoWarning==='string'?extra.logoWarning:'',
+   // trial.daysLeft object/string printed as fact / crashed the success screen.
+   trial:extra.trial&&typeof extra.trial==='object'?{resumed:extra.trial.resumed===true,
+    daysLeft:typeof extra.trial.daysLeft==='number'&&Number.isFinite(extra.trial.daysLeft)?Math.max(0,Math.floor(extra.trial.daysLeft)):0}:null});
   setRestored(false);
   try{sessionStorage.removeItem(DRAFT_KEY)}catch{}
   // No success toast: the success screen below already says it once and
@@ -125,7 +145,11 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    try{
     const r=await fetch('/api/stores');
     if(r.ok){const d=await r.json().catch(()=>({}));
-     const mine=(Array.isArray(d.stores)?d.stores:[]).find((x:any)=>x&&x.role==='owner');
+     const base=onboardingSlug(form.name,form.slug);
+     const mine=(d.ok===undefined||d.ok===true?Array.isArray(d.stores)?d.stores:[]:[])
+      .find((x:any)=>x&&x.role==='owner'&&typeof x.slug==='string'
+       &&(x.slug===base||new RegExp('^'+base+'-[0-9]+$').test(x.slug))
+       &&x.name===form.name.trim());
      if(mine)return mine;}
    }catch{/* still offline: retry below */}
    if(i<2)await new Promise(res=>setTimeout(res,1500));
@@ -151,7 +175,14 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    const r=await fetch('/api/stores',{method:'POST',body:fd,signal:ctrl.signal});
    const d=await r.json().catch(()=>({}));
    if(r.status===401){busyRef.current=false;setBusy(false);router.push('/login?next=/onboarding');return}
-   if(r.ok&&d.ok!==false&&d.store)finish(d.store,d);
+   // Ghost store echo showed another store as "live ho gayi" and
+   // cleared the draft (next78): name must be the typed name, slug
+   // the typed/derived address (name-derived may be suffixed).
+   const base=onboardingSlug(form.name,form.slug);
+   const slugOk=d.store&&(form.slug.trim()?d.store.slug===base
+    :d.store.slug===base||new RegExp('^'+base+'-[0-9]+$').test(String(d.store.slug||'')));
+   if(r.ok&&d.ok===true&&d.store&&slugOk&&d.store.name===form.name.trim())finish(d.store,d);
+   else if(r.ok&&d.ok===true){setErr('Store ban gayi ya nahi, ye tay nahi hua — likha hua yahin hai. Dobara launch na karein, pehle Dashboard khol kar check karein.');}
    else if(r.status>=500){
     const mine=await reconcile();
     if(mine)finish(mine,{logoWarning:logo?'Store live hai. Agar logo header mein nazar na aaye to Dashboard → Theme → Header se laga lein.':''});
@@ -210,7 +241,11 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    <Link className="ob-btn" href={existingSlug?`/dashboard/${existingSlug}`:'/dashboard'}>Dashboard kholein</Link>
   </div>
  </div>;
- const step1Ok=form.name.trim().length>=2&&slugState.status!=='checking';
+ // Taken with no suggestion: Aagay used to promise a blank "/s/ milega"
+ // address and launch into a link the seller never saw. Hold step 1
+ // until the name/link changes (a suggestion means the server suffixes).
+ const slugBlocked=slugState.status==='taken'&&!slugState.suggestion;
+ const step1Ok=form.name.trim().length>=2&&slugState.status!=='checking'&&!slugBlocked;
  const phoneDigits=form.phone.replace(/\D/g,'');
  const phoneOk=!form.phone||(phoneDigits.length>=7&&phoneDigits.length<=15);
  const themeName=THEME_PRESETS.find(t=>t.key===form.themeKey)?.name;
@@ -231,8 +266,10 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    {slugState.slug&&<p className="ob-hint" aria-live="polite">
     {slugState.status==='checking'&&`/s/${slugState.slug} check ho raha hai…`}
     {slugState.status==='available'&&<span className="ob-ok">✓ /s/{slugState.slug} mil sakta hai</span>}
-    {slugState.status==='taken'&&<span className="ob-warn">Yeh link pehle se liya hua hai — aap ko /s/{slugState.suggestion} milega</span>}
-    {slugState.status==='error'&&`/s/${slugState.slug}`}
+    {slugState.status==='taken'&&(slugState.suggestion
+      ?<span className="ob-warn">Yeh link pehle se liya hua hai — aap ko /s/{slugState.suggestion} milega</span>
+      :<span className="ob-warn">Yeh link pehle se liya hua hai — naam ya link thoda badal lein, naya link yahin check ho jayega.</span>)}
+    {slugState.status==='error'&&<span className="ob-warn">/s/{slugState.slug} — link abhi check nahi ho saka, launch par dobara check hoga.</span>}
    </p>}
    <StoreLogoPicker file={logo} onChange={setLogo} storeName={form.name}/>
    <label id="ob-cat-label" htmlFor="ob-category">Aap kya bechein ge?</label>
@@ -242,7 +279,7 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
     {STORE_CATEGORIES.map(c=><option key={c.key} value={c.key} data-short={`${c.icon} ${catRoman(c.key)[0]}`} data-search={`${c.label} ${c.key} ${c.blurb} ${catRoman(c.key)[0]} ${catRoman(c.key)[1]}`}>{c.icon} {catRoman(c.key)[0]} — {catRoman(c.key)[1]}</option>)}
    </CustomSelect>
    <p className="ob-hint">{categoryByKey(form.category).icon} {catRoman(form.category)[1]}</p>
-   {!step1Ok&&<p className="ob-hint" role="status">{form.name.trim().length<2?'Store ka naam likhein (kam az kam 2 harf) — phir Aagay wala button chalega.':'Store link check ho raha hai — aik lamha rukain.'}</p>}
+   {!step1Ok&&<p className="ob-hint" role="status">{form.name.trim().length<2?'Store ka naam likhein (kam az kam 2 harf) — phir Aagay wala button chalega.':slugBlocked?'Link badal lein — yeh wala pehle se liya hua hai, is liye Aagay wala button band hai.':'Store link check ho raha hai — aik lamha rukain.'}</p>}
    <div className="ob-actions"><button className="ob-btn" disabled={!step1Ok} onClick={()=>setStep(2)}>Aagay barhein →</button></div>
   </div>}
 
@@ -309,7 +346,7 @@ export function OnboardingWizard({existingStores=0,existingSlug='',intent={}}:{e
    </div>
    <div className="ob-review" style={{marginTop:14}}>
     <b>Launch se pehle ki list</b>
-    <div style={{display:'grid',gap:6,marginTop:8,fontSize:14}}>
+    <div style={{display:'grid',gap:6,marginTop:8,fontSize:16}}>
      <span>{form.name.trim().length>=2?'✓':'⚠'} Store ka naam aur link</span>
      <span>✓ Theme chun liya — <b>Customize</b> matlab baad mein us ki shakal badalna (Theme page se)</span>
      <span>{form.phone?'✓ Phone / WhatsApp lag gaya':'○ Phone nahi lagaya — laga lein taake COD customers aap se rabta kar sakein'}</span>

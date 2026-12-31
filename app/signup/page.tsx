@@ -27,5 +27,5 @@ export default async function Page({searchParams}:{searchParams:Promise<{next?:s
   if(intent.theme||intent.plan)redirect(onboardingPath(intent));
   redirect(safeInternalPath(sp.next));
  }
- return <div className="auth-glass signup-white"><SignupForm intent={intent}/></div>
+ return <main className="auth-glass signup-white"><SignupForm intent={intent}/></main>
 }

@@ -9,9 +9,15 @@ import { isOwnerAdmin, assertStoreWritable, requireWritableStore } from '@/lib/t
 import { parseJSON, defaultSettings } from '@/lib/utils';
 import { normalizeTags, parseTags } from '@/lib/customer-segments';
 import { appendOrderTimeline } from '@/lib/order-detail';
-import { bundleComponents } from '@/lib/product-types-server';
+import { bundleComponents, activatePurchases } from '@/lib/product-types-server';
+import { awardOrderLoyaltyEarn } from '@/lib/loyalty';
+import { emitWebhook, orderWebhookData, customerWebhookData } from '@/lib/webhooks-out';
+import { sendPurchaseCapiForPaidOrder } from '@/lib/meta-pixel';
+import { sendStoreTemplate } from '@/lib/email-templates';
+import { notificationsFromSettings } from '@/lib/notifications-settings';
 import { parseStrictNumber } from '@/lib/validation';
 import { normalizeKind, isVirtualKind, isPreorder } from '@/lib/product-types';
+import { resolveVariantByTitle } from '@/lib/variants'; // dec29-next67
 import { COD_OUTCOMES, COD_CHANNELS, codOutcomeTag, orderEditBlock,
   recomputeOrderTotals, stockDeltas, type CodOutcome } from '@/lib/order-fulfilment';
 
@@ -137,7 +143,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             ? activeVariants.find((v: any) => v.id === item.variantId) : activeVariants[0];
           if (item.variantId && !variant) return err('A product variant is unavailable.');
           lines.push({ productId: prod.id, variantId: variant?.id || null, title: prod.title,
-            variant: activeVariants.length > 1 ? (variant?.title || '') : '',
+            variant: prod.variants.length > 1 ? (variant?.title || '') : '', // dec29-next67: snapshot identity even when one variant is inactive
             price: variant ? variant.price : prod.price, quantity: item.quantity });
         }
         const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
@@ -147,9 +153,17 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         const tags = normalizeTags(d.tags);
         const number = 'DRAFT-' + Date.now().toString(36).toUpperCase()
           + randomBytes(3).toString('hex').toUpperCase();
+        let draftNewCustomer:any=null; // dec31-next141
         const order = await prisma.$transaction(async (tx: any) => {
           let customerId: string | null = null;
           if (email) {
+            // Locked existed-check (checkout lock key): the profile is
+            // real and listed immediately, so first-seen emits
+            // customer.created once; the draft order itself stays silent.
+            if (String(process.env.DATABASE_URL || '').startsWith('postgres'))
+              await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'customer:'+sid+':'+email}))`;
+            const existed = await tx.customer.findUnique({
+              where: { storeId_email: { storeId: sid, email } }, select: { id: true } });
             const customer = await tx.customer.upsert({
               where: { storeId_email: { storeId: sid, email } },
               update: { name, ...(d.phone ? { phone: String(d.phone).slice(0, 40) } : {}),
@@ -158,6 +172,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
                 address: String(d.address || '').slice(0, 500), city: String(d.city || '').slice(0, 120) },
             });
             customerId = customer.id;
+            draftNewCustomer=existed?null:customer;
           }
           return tx.order.create({ data: {
             storeId: sid, customerId, channel: 'draft', number, email, name,
@@ -174,6 +189,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
               variant: l.variant, price: l.price, quantity: l.quantity })) },
           } as any });
         });
+        if (draftNewCustomer) emitWebhook(sid, 'customer.created', customerWebhookData(draftNewCustomer)).catch(() => {});
         await logActivity(actor, 'order.draft.create', `${slug} ${number} total=${total}`);
         return NextResponse.json({ ok: true, data: { id: order.id, number, total } });
       }
@@ -194,9 +210,17 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             const prod = await tx.product.findFirst({
               where: { id: item.productId, storeId: sid }, include: { variants: true } });
             if (!prod) throw new Error('GONE:' + item.title);
-            const variant = prod.variants.find((v: any) => v.title === item.variant)
-              || (prod.variants.length === 1 ? prod.variants[0] : null);
+            // dec31-next136: re-gate status at sale time (draft-create/
+            // POS/order-edit-new-line/exchange parity). A product
+            // withdrawn/archived/drafted after the draft was made must
+            // not convert into a live order; reactivate it first.
+            if (prod.status !== 'active') throw new Error('WITHDRAWN:' + item.title);
+            const variant :any = resolveVariantByTitle(prod.variants, item.variant); // dec29-next67
             if (variant && variant.active === false) throw new Error('GONE:' + item.title);
+            // dec29-next67: unresolved title — fail closed, never take
+            // stock from the mirror pool of the other variants.
+            if (!variant && prod.variants.length && !isVirtualKind(normalizeKind((prod as any).kind))
+              && normalizeKind((prod as any).kind) !== 'bundle') throw new Error('GONE:' + item.title);
             // Kind parity with checkout/POS: bundle stock is its
             // components, digital/membership never decrement, preorder
             // needs deposit+release recording (storefront), not a
@@ -208,6 +232,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
               const comps = await bundleComponents(sid, prod.id);
               if (!comps.length) throw new Error('GONE:' + item.title);
               for (const c of comps) {
+                // dec31-next136: unavailable = withdrawn/deleted component
+                // (stock:0 sentinel). POS pre-checks the sentinel; here the
+                // conditional decrement below reads the component's REAL
+                // stock, so without this a withdrawn component sold.
+                if (c.unavailable) throw new Error('WITHDRAWN:' + item.title);
                 if (!c.trackStock || (c.backorder==='allow'||c.backorder==='allow_notify')) continue;
                 const need = c.qty * item.quantity;
                 if (c.variantId) {
@@ -249,6 +278,13 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
           return tx.order.findUnique({ where: { id: order.id } });
         });
         await logActivity(actor, 'order.draft.convert', `${slug} ${order.number}`);
+        // dec31-next137: a converted draft is a real new order — it
+        // previously emitted no order.created webhook (checkout/v1/
+        // exchange parity), so integrations never saw manual sales.
+        // After commit only: the in-tx CAS loser throws CONFLICT and
+        // never reaches here, so a double-convert emits exactly once.
+        emitWebhook(sid, 'order.created',
+          orderWebhookData({ ...converted, items: order.items })).catch(() => {});
         return NextResponse.json({ ok: true, data: { id: converted.id, number: converted.number, status: 'pending' } });
       }
       case 'draft-delete': {
@@ -285,27 +321,71 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         // concurrent cancel/ship is never overwritten back to confirmed
         // and a concurrent note/tag entry is never erased/resurrected.
         let nextStatus = order.status;
+        let fromStatus = order.status;
         const r = await casOrderFields(order.id, (fresh) => {
           // Re-check eligibility on the fresh row each retry: a cancel/
           // ship landing mid-CAS must win, not receive a COD entry.
           if ((fresh.paymentMethod || 'cod') !== 'cod'
             || !['pending', 'confirmed'].includes(fresh.status))
             throw new Error('COD_GONE');
+          fromStatus = fresh.status;
           nextStatus = outcome === 'confirmed' ? 'confirmed' : fresh.status;
           const tags = tag
             ? normalizeTags([...parseTags(fresh.tags), tag])
             : parseTags(fresh.tags).filter((t: string) => !t.startsWith('cod-'));
+          const attempt = appendOrderTimeline(fresh.timeline, {
+            kind: 'cod-confirm',
+            body: `COD ${outcome} via ${channel}${note ? ` — ${note}` : ''}`, actor });
           return { extraWhere: { status: fresh.status,
               paymentMethod: fresh.paymentMethod },
             data: { status: nextStatus, tags: JSON.stringify(tags),
-              timeline: appendOrderTimeline(fresh.timeline, {
-                kind: 'cod-confirm',
-                body: `COD ${outcome} via ${channel}${note ? ` — ${note}` : ''}`, actor }) } as any };
+              timeline: nextStatus !== fresh.status
+                ? appendOrderTimeline(attempt, { kind: 'status',
+                    body: 'Status pending -> confirmed (COD)', actor })
+                : attempt } as any };
         });
         if (!r) return err('Order not found.', 404);
         if (r === 'conflict') return err('Order changed just now. Refresh and try again.', 409);
         await logActivity(actor, 'order.cod.confirm', `${slug} ${order.number} ${outcome} via ${channel}`);
-        return NextResponse.json({ ok: true, data: { status: nextStatus, outcome } });
+        // dec31-next132: confirmed here is the same pending->confirmed
+        // transition seller PATCH makes — it must not be a bare-status
+        // side door. PATCH runs digital/membership/subscription
+        // activation (paid:true for COD/bank), loyalty/CAPI retry,
+        // order.updated webhook and the order_confirmation email; a
+        // digital-only COD order confirmed by phone got none of those
+        // and may never ship to trigger them later. Helpers are
+        // idempotent/self-gated, so re-confirming an already-confirmed
+        // order heals activation/email; the webhook fires only on the
+        // actual transition. Failures warn, never silent.
+        let warning = '';
+        if (outcome === 'confirmed') {
+          const transitioned = fromStatus === 'pending';
+          const fail = async (label: string, fn: () => Promise<any>) => {
+            try { await fn(); } catch (e: any) {
+              warning = (warning ? warning + ' ' : '') + label;
+              await logActivity(actor, 'order.activation_failed',
+                `${slug} ${order.number} cod-confirm: ${e?.message || ''}`).catch(() => {});
+            }
+          };
+          await fail('Digital/membership activation failed — save the order status again to retry.',
+            () => activatePurchases(order.id, { paid: true, origin: new URL(req.url).origin }));
+          await fail('Loyalty/CAPI update failed — save the order status again to retry.', async () => {
+            await awardOrderLoyaltyEarn(order.id);
+            await sendPurchaseCapiForPaidOrder(parseJSON<any>(ctx.store.settings, {}),
+              { ...order, status: 'confirmed',
+                productIds: (order.items || []).map((i: any) => i.productId).filter(Boolean) });
+          });
+          if (transitioned) emitWebhook(sid, 'order.updated',
+            orderWebhookData({ ...order, status: 'confirmed' })).catch(() => {});
+          if (order.email && notificationsFromSettings(ctx.store.settings).orderConfirmation)
+            sendStoreTemplate(ctx.store as any, 'order_confirmation', order.email, {
+              customer_name: order.name, order_number: order.number,
+              order_total: `${order.currency || 'Rs'} ${order.total}`,
+              payment_method: order.paymentMethod, tracking_info: '',
+            }, { idempotencyKey: `order:${order.id}:status:confirmed` }).catch(() => {});
+        }
+        return NextResponse.json({ ok: true, data: { status: nextStatus, outcome },
+          ...(warning ? { warning } : {}) });
       }
       case 'order-edit': {
         if (!admin) return err('Owner/admin only.', 403);
@@ -349,7 +429,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
               ? activeVariants.find((v: any) => v.id === l.variantId) : activeVariants[0];
             if (l.variantId && !variant) return err('A product variant is unavailable.');
             lines.push({ productId: prod.id, title: prod.title,
-              variant: activeVariants.length > 1 ? (variant?.title || '') : '',
+              variant: prod.variants.length > 1 ? (variant?.title || '') : '', // dec29-next67: snapshot identity even when one variant is inactive
               price: variant ? variant.price : prod.price, quantity: l.quantity });
           } else return err('Each line needs a product.');
         }
@@ -372,6 +452,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         const deltas = order.status === 'draft' ? [] : stockDeltas(order.items as any, newLines);
         const summary = `Edited: ${order.items.length}→${newLines.length} lines, `
           + `total ${order.total}→${totals.total} ${order.currency}`;
+        let editNewCustomer:any=null; // dec31-next141
         await prisma.$transaction(async (tx: any) => {
           // CAS on updatedAt+status first: a concurrent edit/status change
           // aborts before any stock moves.
@@ -389,6 +470,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
                 { kind: 'edit', body: summary, actor }) } as any });
           if (r.count === 0) throw new Error('CONFLICT');
           if (email && email !== String(order.email || '').toLowerCase()) {
+            // Locked existed-check (checkout lock key): an edit onto a
+            // first-seen email mints a real profile — emit once.
+            if (String(process.env.DATABASE_URL || '').startsWith('postgres'))
+              await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'customer:'+sid+':'+email}))`;
+            const existed = await tx.customer.findUnique({
+              where: { storeId_email: { storeId: sid, email } }, select: { id: true } });
             const customer = await tx.customer.upsert({
               where: { storeId_email: { storeId: sid, email } },
               update: { name },
@@ -397,6 +484,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
                 address: String(d.address ?? order.address).slice(0, 500),
                 city: String(d.city ?? order.city).slice(0, 120) },
             });
+            editNewCustomer=existed?null:customer;
             await tx.order.update({ where: { id: order.id }, data: { customerId: customer.id } });
           } else if (!email && order.customerId) {
             await tx.order.update({ where: { id: order.id }, data: { customerId: null } });
@@ -404,9 +492,14 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
           for (const dl of deltas) {
             const prod = await tx.product.findFirst({
               where: { id: dl.productId, storeId: sid }, include: { variants: true } });
-            if (!prod) continue; // product deleted since sale: nothing to move
-            const variant = prod.variants.find((v: any) => v.title === dl.variant)
-              || (prod.variants.length === 1 ? prod.variants[0] : null);
+            // dec31-next136: removing units of a deleted/withdrawn line
+            // restocks nothing and stays allowed, but ADDING units must
+            // fail closed — was `continue`, selling phantom units of a
+            // deleted product at the snapshot price, and taking stock
+            // of a withdrawn product (no status gate on existing lines).
+            if (!prod) { if (dl.delta > 0) throw new Error('GONE:' + dl.title); continue; }
+            if (dl.delta > 0 && prod.status !== 'active') throw new Error('WITHDRAWN:' + dl.title);
+            const variant :any = resolveVariantByTitle(prod.variants, dl.variant); // dec29-next67
             const kind = normalizeKind((prod as any).kind);
             if (isVirtualKind(kind) || isPreorder(prod as any)) {
               // No stock ever moved for these at sale time; an edit
@@ -414,7 +507,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             } else if (kind === 'bundle') {
               const comps = await bundleComponents(sid, prod.id);
               for (const c of comps) {
-                if (!c.trackStock || (c.unavailable && dl.delta < 0)) continue; // restock skips withdrawn components; adding still blocks
+                // dec31-next136: adding units of a bundle whose component
+                // was withdrawn must block HERE — the conditional
+                // decrement below reads real component stock, bypassing
+                // the unavailable stock:0 sentinel POS pre-checks.
+                if (dl.delta > 0 && c.unavailable) throw new Error('WITHDRAWN:' + dl.title);
+                if (!c.trackStock || (c.unavailable && dl.delta < 0)) continue; // restock skips withdrawn components
                 const need = c.qty * Math.abs(dl.delta);
                 if (dl.delta > 0 && !(c.backorder==='allow'||c.backorder==='allow_notify')) {
                   const rr = c.variantId
@@ -433,6 +531,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
               }
             } else if (variant && variant.trackStock === false) {
               // Untracked variant: no stock movement either way.
+            } else if (!variant && prod.variants.length) {
+              // dec29-next67: unresolved variant title — adding units
+              // fails closed; removing units restocks nothing (mirror
+              // must not inflate). Seller re-picks the variant line.
+              if (dl.delta > 0) throw new Error('STOCK:' + dl.title);
             } else if (dl.delta > 0) {
               const backorder = variant && (variant.backorder==='allow'||variant.backorder==='allow_notify');
               const rr = variant
@@ -461,6 +564,15 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
             variant: l.variant, price: l.price, quantity: l.quantity })) });
         });
         await logActivity(actor, 'order.edit', `${slug} ${order.number} ${summary}`);
+        if (editNewCustomer) emitWebhook(sid, 'customer.created', customerWebhookData(editNewCustomer)).catch(() => {});
+        // dec31-next138: an edit rewrites lines/total/discount/shipping/
+        // contact — integrations subscribed to order.updated (seller
+        // PATCH/courier/COD parity) kept the old total and lines.
+        // After commit only (CAS loser throws CONFLICT, never emits);
+        // drafts never reached integrations, so draft edits stay silent.
+        if (order.status !== 'draft')
+          emitWebhook(sid, 'order.updated',
+            orderWebhookData({ ...order, name, email, city: String(d.city ?? order.city).slice(0, 120), ...totals, items: newLines })).catch(() => {});
         return NextResponse.json({ ok: true, data: { id: order.id, ...totals } });
       }
       default:
@@ -470,7 +582,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     const m = String(e?.message || '');
     if (m.startsWith('STOCK:')) return err(`Not enough stock for ${m.slice(6)}. Nothing was changed.`, 409);
     if (m.startsWith('PREORDER:')) return err(`Pre-order line cannot be converted here: ${m.slice(9)}. Sell it through the storefront so deposit/release are recorded. Draft kept.`, 409);
-    if (m.startsWith('GONE:')) return err(`Product no longer exists: ${m.slice(5)}. Draft kept.`, 409);
+    if (m.startsWith('GONE:')) return err(`Product no longer exists: ${m.slice(5)}. Nothing was changed.`, 409);
+    if (m.startsWith('WITHDRAWN:')) return err(`Product is not active: ${m.slice(10)}. Reactivate it or remove the line. Nothing was changed.`, 409);
     if (m === 'CONFLICT') return err('Order changed just now. Refresh and try again.', 409);
     if (m === 'COD_GONE') return err('This order no longer needs COD confirmation.', 409);
     return err('Could not save. Please try again.', 500);

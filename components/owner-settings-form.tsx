@@ -24,9 +24,21 @@ function Toggle({value, onChange, onLabel, offLabel, ariaLabel, disabled}: {
 const Count = ({value, max}: {value: string; max: number}) =>
   <span className={styles.count} aria-hidden="true">{value.length}/{max}</span>;
 
-export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
+// Corrupt initial/echo (object siteName, null email, maintenance
+// "FALSE") crashed Settings on .trim()/.length or showed a wrong
+// toggle state; only exact 'on' is on, text fields text-only (next71).
+function normSettings(x: any): PlatformSettings {
+  const s = (v: any) => typeof v === 'string' ? v : '';
+  return { siteName: s(x?.siteName), supportEmail: s(x?.supportEmail),
+    maintenance: x?.maintenance === 'on' ? 'on' : 'off',
+    maintenanceMessage: s(x?.maintenanceMessage),
+    signupOpen: x?.signupOpen === 'on' ? 'on' : 'off',
+    announcementBar: s(x?.announcementBar) };
+}
+export function OwnerSettingsForm({initial: rawInitial}: {initial: PlatformSettings}) {
   const router = useRouter();
   const confirm = useConfirm();
+  const [initial] = useState<PlatformSettings>(() => normSettings(rawInitial));
   const [v, setV] = useState<PlatformSettings>(initial);
   const [saved, setSaved] = useState<PlatformSettings>(initial);
   const [err, setErr] = useState('');
@@ -72,7 +84,7 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
   // saved twice; busy was only set after the confirms.
   const submitLock = useRef(false);
   const vRef = useRef(v); vRef.current = v;
-  const fe=(k:string)=>fieldErr[k]?<p id={`os-${k}-err`} role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:650,fontSize:13.5}}>{fieldErr[k]}</p>:null;
+  const fe=(k:string)=>fieldErr[k]?<p id={`os-${k}-err`} role="alert" style={{margin:'6px 0 0',color:'#b91c1c',fontWeight:650,fontSize:13}}>{fieldErr[k]}</p>:null;
 
   return (
     <form className={styles.form} aria-busy={busy} noValidate onSubmit={async e => {
@@ -97,11 +109,22 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
           body: JSON.stringify({settings: sent}),
         });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok || d.ok === false || !d.settings || typeof d.settings.siteName !== 'string') {
-          setErr(humanError({status:r.status,server:d.error,permissionFrom:'an owner account'})); return; }
-        setSaved(d.settings);
+        // ok:'false' + settings echo read as Saved (next71).
+        // Echo identity (next84): a ghost settings echo (other site
+        // name/email, maintenance on) was adopted as Saved and ate
+        // the typing. Echo must be what was sent, server-trimmed.
+        const echoOk=d?.settings&&typeof d.settings==='object'
+          &&['siteName','supportEmail','maintenanceMessage','announcementBar']
+            .every(k=>d.settings[k]===sent[k as keyof PlatformSettings].trim())
+          &&d.settings.maintenance===sent.maintenance
+          &&d.settings.signupOpen===sent.signupOpen;
+        if (!r.ok || d?.ok !== true || !echoOk) {
+          setErr(r.ok ? 'Save could not be confirmed — your typing is kept and not saved yet. Try again.'
+            : humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,permissionFrom:'an owner account'})); return; }
+        const echo = normSettings(d.settings);
+        setSaved(echo);
         // Typing during the confirm/save was overwritten and called Saved.
-        if (JSON.stringify(vRef.current) === JSON.stringify(sent)) setV(d.settings);
+        if (JSON.stringify(vRef.current) === JSON.stringify(sent)) setV(echo);
         else setErr('Saved — newer edits are not saved yet.');
         router.refresh(); // SaveStatus says Saved, once
       } catch { setErr(NETWORK_ERROR()); }
@@ -114,8 +137,8 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
       <label className={styles.label} htmlFor="os-support">Support email</label>
       {!v.supportEmail.trim() && <p className="muted" role="status" style={{margin:'0 0 6px',fontSize:13}}>
         Blank — people who cannot log in see no support email on the Support page.</p>}
-      <input id="os-support" className={styles.input} type="email" value={v.supportEmail}
-        placeholder="support@example.com" autoComplete="email"
+      <input id="os-support" className={styles.input} type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={v.supportEmail}
+        placeholder="support@example.com" autoComplete="off" /* dec30-next101: public support address, not personal autofill */
         onChange={e => set('supportEmail')(e.target.value)} disabled={busy} aria-invalid={!!fieldErr.supportEmail} aria-describedby={fieldErr.supportEmail?'os-supportEmail-err':undefined} />{fe('supportEmail')}
 
       <span className={styles.label} id="os-maint-label">Maintenance mode</span>
@@ -163,7 +186,7 @@ export function OwnerSettingsForm({initial}: {initial: PlatformSettings}) {
               description:'What you typed here has not been saved and will be lost.',
               confirmLabel:'Discard',cancelLabel:'Keep editing'})
               .finally(() => { submitLock.current = false; });
-              if (ok) { setV(saved); setErr(''); } }}>Discard changes</button>}
+              if (ok) { setV(saved); setErr(''); document.getElementById('os-site')?.focus(); } }}>Discard changes</button>}
         <SaveStatus busy={busy} dirty={dirty} />
         <span className={styles.dirty}>Save = live on the site</span>
       </div>

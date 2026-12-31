@@ -1,0 +1,48 @@
+/* next144 zohaib — public deep-link target was invisible.
+   Measured before (390 + 1440): /privacy#your-customers,
+   /terms#payments, /refund#store-plans, /faq#faq-how-do-i-pay…,
+   /support#ticket and /#pricing all landed with background
+   transparent, outline none, shadow none — pixel-identical to
+   their unlinked siblings. :target styling existed only in the
+   dashboard (.dash .card:target), so a person opening a shared
+   link (support answer, legal clause, pricing) got scrolled
+   somewhere with nothing saying "this one".
+   Fix: static lime tint + inset ring on the targeted block in
+   the three public shells. No layout move: legal sections and
+   docs headings expand via negative margin + equal padding, so
+   text stays put and only the highlight box grows into the
+   card's existing padding. Inputs, #main-content and #top are
+   excluded (skip link / form fields keep their own focus ring).
+   No animation, so reduced-motion needs nothing; forced-colors
+   gets a real outline because the tint is stripped there. */
+
+:is(.sv-home, .auth-glass, .sv-docs-main)
+  :is(section, details, h2, h3)[id]:target:not(#main-content, #top) {
+  background-color: rgba(163, 230, 53, 0.14);
+  box-shadow: inset 0 0 0 2px #65a30d;
+  border-radius: 16px;
+}
+
+/* Legal sections + docs headings: text sits flush at the block
+   edge, so grow the highlight 12px each side without moving it. */
+.auth-glass .legal-body section[id]:target,
+.sv-docs-main :is(h2, h3)[id]:target {
+  margin-inline: -12px;
+  padding-inline: 12px;
+}
+
+/* Support ticket panel already has its own soft shadow; keep it
+   under the ring instead of replacing it. */
+.auth-glass .inner-panel[id]:target {
+  box-shadow:
+    inset 0 0 0 2px #65a30d,
+    0 8px 32px rgba(101, 163, 13, 0.08);
+}
+
+@media (forced-colors: active) {
+  :is(.sv-home, .auth-glass, .sv-docs-main)
+    :is(section, details, h2, h3)[id]:target:not(#main-content, #top) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

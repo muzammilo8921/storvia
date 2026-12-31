@@ -20,7 +20,20 @@ import { useLocale } from './language-toggle';
 export function SkipLink({ href = '#main-content', children }:
   { href?: string; children?: React.ReactNode }) {
   const { t } = useLocale();
-  return <a className="sv-skip-link" href={href}>{children ?? t('skipToContent')}</a>;
+  // next123 zohaib: #main-content wraps header+footer too, so the
+  // default jump skipped nothing on pages with their own <main>
+  // (docs/blog also had a second skip link tabbed right after).
+  // Land on the page's <main> when there is one; href stays as the
+  // no-JS fallback.
+  const onClick = (e: React.MouseEvent) => {
+    const main = document.querySelector('main');
+    if (!main) return;
+    e.preventDefault();
+    if (!main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1');
+    main.focus({ preventScroll: true });
+    main.scrollIntoView();
+  };
+  return <a className="sv-skip-link" href={href} onClick={onClick}>{children ?? t('skipToContent')}</a>;
 }
 
 export function VisuallyHidden({ children, as: Tag = 'span' }:

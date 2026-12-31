@@ -1,6 +1,8 @@
 import {NextResponse} from 'next/server';
+import {logEvent} from '@/lib/observability'; // dec31-next143
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {jsonRoute} from '@/lib/api-error';
+import {maskedActorIdentity} from '@/lib/whatsapp-otp-shared'; // dec31-next118
 export const dynamic='force-dynamic';
 const db=prisma as any;
 // GET ?variantId=&productId=&locationId=&reason=&limit=&offset= — stock history.
@@ -16,8 +18,14 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
   const[data,total]=await Promise.all([
    db.inventoryMovement.findMany({where,orderBy:{createdAt:'desc'},take:limit,skip:offset}),
    db.inventoryMovement.count({where})]);
-  return NextResponse.json({data,total,limit,offset});
- }catch{return NextResponse.json({data:[],total:0,limit,offset});}
+  return NextResponse.json({ok:true,data:data.map((m:any)=>({...m,actor:maskedActorIdentity(m.actor)})),total,limit,offset});
+ // dec31-next130: a failed read must not read as "no stock movements"
+ // (200 empty, total 0) — this is the audit trail a seller checks for
+ // theft/loss. Honest 500, same as the locations sibling; ok:true
+ // above is what the inventory client's call() requires (without it
+ // even a successful history was rejected as unconfirmed).
+ }catch(e:any){logEvent('error','inventory.history_list_failed',{message:e instanceof Error?e.message:String(e)});
+  return NextResponse.json({error:'Could not load stock history.'},{status:500});}
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

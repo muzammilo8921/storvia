@@ -1,0 +1,17 @@
+/* dec31-next140 adaa: Newsletter row actions wrap instead of pushing
+   sideways on mobile; retained note and readonly email never clip.
+   Import after next139-adaa.css in app/layout.tsx (coordinator). */
+.crud-actions140 {
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.crud-note140 {
+  overflow-wrap: anywhere;
+  align-self: center;
+  min-width: 0;
+}
+.crud-readonly140 {
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}

@@ -4,6 +4,7 @@ import {getPlanAccess,planRecordFromStore,dataDeletionDate} from '@/lib/plan-sta
 import {ownerProviderCredentials} from '@/lib/billing-server';
 import {BillingView} from '@/components/billing-view';
 export const dynamic='force-dynamic';
+export const metadata={title:'Billing'}; // next101 own tab title (was layout default)
 import {formatMoney,marketsFromSettings} from '@/lib/markets';
 import {parseJSON} from '@/lib/utils';
 const fmt=(minor:number,currency='PKR')=>formatMoney(minor,currency); // exponent-aware (CLP/JPY/KWD), not /100
@@ -30,11 +31,19 @@ export default async function Page({params,searchParams}:
     the free month ends, so the trialing branch read "Free month —
     0 days left. No payment needed until it ends" to a seller whose
     store was already in grace or paused. */
+ /* next149: headline must not urge an admin to choose/pay — that
+    API is store-owner only (next146 hid the buttons; the headline
+    above the owner-only note still said "left to choose a plan"). */
+ const canManagePlan=ctx.role==='owner'||(ctx.user as any).role==='OWNER';
  const planLine=access.level==='grace'
    /* Grace after a paid period is not "free month ended" (see
       plan-state banner) — a cancelled/past-due seller paid before. */
-   ?`${store.planStatus==='trialing'?'Free month':'Paid period'} ended — ${access.graceDaysLeft??0} grace ${access.graceDaysLeft===1?'day':'days'} left to ${store.planStatus==='trialing'?'choose':'pay'} a plan.`
-   :access.level==='paused'?'Store paused — choose a plan to go live again. Your data is safe.'
+   ?canManagePlan
+     ?`${store.planStatus==='trialing'?'Free month':'Paid period'} ended — ${access.graceDaysLeft??0} grace ${access.graceDaysLeft===1?'day':'days'} left to ${store.planStatus==='trialing'?'choose':'pay'} a plan.`
+     :`${store.planStatus==='trialing'?'Free month':'Paid period'} ended — ${access.graceDaysLeft??0} grace ${access.graceDaysLeft===1?'day':'days'} left. Ask the store owner to ${store.planStatus==='trialing'?'choose':'pay'} a plan.`
+   :access.level==='paused'
+     ?canManagePlan?'Store paused — choose a plan to go live again. Your data is safe.'
+      :'Store paused — ask the store owner to choose a plan to go live again. Your data is safe.'
    :store.planStatus==='trialing'
     ?(access.daysLeft!=null?`Free month — ${access.daysLeft} ${access.daysLeft===1?'day':'days'} left. No payment needed until it ends.`:'Free month.')
    :subscribed?`${currentPlan==='growth'?'Growth':'Pro'} plan${access.daysLeft!=null?` — ${access.daysLeft} ${access.daysLeft===1?'day':'days'} left in this period`:''}.`
@@ -51,6 +60,10 @@ export default async function Page({params,searchParams}:
  ]);
  const hosted=!!stripe&&!(stripe.secretKey||'').includes('_test_');
  return <BillingView storeSlug={storeSlug} planLine={planLine}
+  /* dec31-next146: mirror the billing API gate exactly (store owner
+     or platform OWNER) — admins keep invoices/export, not pay taps
+     that 403. Staff never reach here (settings layout). */
+  canManagePlan={canManagePlan}
   businessCountry={businessCountry} hosted={hosted}
   /* Grace/paused: planLine already says it — the banner repeated
      "Paid period ended…" verbatim under it. Keep the banner only
@@ -60,7 +73,12 @@ export default async function Page({params,searchParams}:
      Cancelled + Keep, so only warn inside the last week. */
   banner={(access.level==='full'
    &&(store.planStatus!=='cancelled'||(access.daysLeft??0)<=7))
-   ||access.banner?.startsWith('Payment received')?access.banner:null}
+   ||access.banner?.startsWith('Payment received')
+   /* next149: "Renew to keep your store live" urged an admin who
+      cannot renew (owner-only API). */
+   ?(!canManagePlan&&access.banner?.startsWith('Plan ends soon')
+     ?'Plan ends soon. Ask the store owner to renew to keep the store live.'
+     :access.banner):null}
   paused={access.level==='paused'}
   deletionLabel={deletion?day(deletion):null}
   pending={pending?{planId:pending.planId,manualReference:pending.manualReference,

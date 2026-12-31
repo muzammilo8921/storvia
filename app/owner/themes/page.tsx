@@ -3,6 +3,7 @@ import {parseJSON} from '@/lib/utils';
 import {getOwnerThemes} from '@/lib/owner-themes';
 import {OwnerThemes} from '@/components/owner-themes';
 export const dynamic='force-dynamic';
+export const metadata={title:'Themes catalogue'}; // next101 own tab title (was layout default)
 export default async function Page(){
   const [catalog,stores]=await Promise.all([
     getOwnerThemes(),

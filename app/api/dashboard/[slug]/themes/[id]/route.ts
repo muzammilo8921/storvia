@@ -8,6 +8,7 @@ import {normalizeThemePayload,serializeTheme,ThemeDraftError} from '@/lib/theme-
 import {defaultTheme} from '@/lib/utils';
 import {jsonRoute} from '@/lib/api-error';
 import {themeReauthError} from '@/lib/theme-reauth';
+import {maskedActorIdentity} from '@/lib/whatsapp-otp-shared'; // dec31-next118
 
 const db=()=>(prisma as any);
 async function find(ctx:any,id:string){
@@ -39,7 +40,7 @@ async function PATCHHandler(req:Request,
   if(row.status==='live'&&body.payload)
    throw new ThemeDraftError(
     'The Live theme cannot be edited directly — save a Draft, then Make Live.',409);
-  const data:any={updatedBy:ctx!.user.email};
+  const data:any={updatedBy:maskedActorIdentity(ctx!.user.email)};
   if(body.payload)data.version={increment:1}; // rename-only must not break autosave locking or revoke preview links
   if(typeof body.name==='string'&&body.name.trim())data.name=body.name.trim().slice(0,80);
   if(body.payload){

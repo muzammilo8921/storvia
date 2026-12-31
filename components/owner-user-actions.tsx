@@ -53,7 +53,15 @@ export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=fa
    const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({action,id:userId,password})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok||d?.ok===false){setResult({error:true,text:humanError({status:r.status,server:d.error,action:'That action',dataSafe:'Nothing was changed.'})});return;}
+   // Echo identity (dec30-next81): suspend/activate echo the user row,
+   // delete echoes the deleted email; another account's echo read
+   // "suspended/deleted" here and flipped this row. Make/remove-owner
+   // echo nothing, so only a contradicting echo rejects those.
+   const echoBad=(action==='user.suspend'||action==='user.activate')
+     ?!(d?.user?.id===userId&&d?.user?.email===email&&d?.user?.status===(action==='user.suspend'?'suspended':'active'))
+     :action==='user.delete'?d?.deleted!==email
+     :!!((d?.user&&(d.user.id!==userId||d.user.email!==email))||(d?.deleted&&d.deleted!==email));
+   if(!r.ok||d?.ok!==true||echoBad){setResult({error:true,text:r.ok?'That could not be confirmed — refresh and check this account before trying again.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'That action',dataSafe:'Nothing was changed.'})});return;} // ok:'false' flipped role/status (next69)
    if(action!=='user.delete')setResult({text:`${email} ${DONE[action]}.`});
    if(action==='user.suspend')setCurStatus('suspended');
    if(action==='user.activate')setCurStatus('active');
@@ -78,7 +86,7 @@ export function OwnerUserActions({userId,email,status,role,isSelf,unblockOnly=fa
  );
 
  const resultEl=result&&<p className={result.error?'error':'muted'} role={result.error?'alert':'status'}
-  style={{margin:'8px 0 0',fontSize:12.5,overflowWrap:'anywhere'}}>{result.text}</p>;
+  style={{margin:'8px 0 0',fontSize:13,overflowWrap:'anywhere'}}>{result.text}</p>;
  if(gone)return <span className="muted">Deleted</span>;
  // Primary-owner row: no suspend/delete/demote, but a suspended primary
  // must still be unblockable from here or nobody can restore access.

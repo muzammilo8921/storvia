@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 
@@ -21,15 +21,16 @@ export function OwnerLoginForm({showSetup=false}:{showSetup?:boolean}){
  const [code,setCode]=useState('');
  const [err,setErr]=useState('');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  const [show,setShow]=useState(false);const [cooldown,setCooldown]=useState(0);
+ const busyRef=useRef(false); // Enter resubmit while busy sent a second login/verify
  useEffect(()=>{if(cooldown<=0)return;const t=setTimeout(()=>setCooldown(c=>c-1),1000);return ()=>clearTimeout(t)},[cooldown]);
  const startCd=(d:any)=>setCooldown(Math.max(1,Math.min(3600,Math.ceil(d?.retryAfterSeconds||60))));
 
- function done(d:any){router.push(d.redirect||'/owner');router.refresh();}
- function switchMode(m:'login'|'setup'){setMode(m);setErr('');setMsg(m==='setup'?'First time only: enter your one-time setup code and set your owner password.':'');}
+ function done(d:any){router.push('/owner');router.refresh();} // API only ever sends /owner; a ghost redirect must not leave the panel
+ function switchMode(m:'login'|'setup'){if(busyRef.current)return;setMode(m);setErr('');setMsg(m==='setup'?'First time only: enter your one-time setup code and set your owner password.':'');}
  async function submit(e:any){
-  e.preventDefault();setBusy(true);setErr('');
+  e.preventDefault();if(busyRef.current)return;busyRef.current=true;setBusy(true);setErr('');setMsg('');
   const {r,d}=await post({action:mode,email,password,code,...(mode==='setup'?{bootstrapToken}:{})});
-  setBusy(false);
+  busyRef.current=false;setBusy(false);
   if(r.ok&&(mode==='login'||mode==='verify'))return done(d);
   if(d.needsVerify&&(r.ok||r.status===403)){
    setMode('verify');setCode('');startCd(d);
@@ -39,13 +40,16 @@ export function OwnerLoginForm({showSetup=false}:{showSetup?:boolean}){
   setErr(d.error||'Failed. Try again.');
  }
  async function resend(){
-  if(busy||cooldown>0)return;setBusy(true);setErr('');
+  if(busyRef.current||cooldown>0)return;busyRef.current=true;setBusy(true);setErr('');setMsg('');
   const {r,d}=await post({action:'resend',email,password,bootstrapToken});
-  setBusy(false);startCd(d);
+  busyRef.current=false;setBusy(false);startCd(d);
   if(!r.ok){setErr(d.error||'Could not send the code.');return;}
   setMsg(d.devOtp?`Dev mode OTP: ${d.devOtp}`:(d.cooldown?'Wait a minute before resending.':'New code sent.'));
  }
- return <div className="ol-wrap">
+ // <main>: owner-login was the only public page with no main
+ // landmark (login/signup/support/faq all have one) — screen-reader
+ // landmark navigation found nothing here.
+ return <main className="ol-wrap">
   <div className="ol-orb ol-orb-a" aria-hidden="true"/><div className="ol-orb ol-orb-b" aria-hidden="true"/>
   <form className="ol-card" onSubmit={submit}>
    {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -56,7 +60,11 @@ export function OwnerLoginForm({showSetup=false}:{showSetup?:boolean}){
    {msg&&<div className="ol-msg" role="status">{msg}</div>}
    {mode!=='verify'&&<>
     <label htmlFor="ol-email">Owner email</label>
-    <input id="ol-email" className="ol-input" type="email" required autoComplete="email" autoFocus
+    {/* No autoFocus: it jumped keyboard/screen-reader users past
+        the skip link and heading on load (every other auth page
+        starts at the top). The verify-step code field keeps its
+        focus — that follows the user's own submit. */}
+    <input id="ol-email" className="ol-input" type="email" required autoComplete="email"
      placeholder="Owner email" value={email} onChange={e=>setEmail(e.target.value)}/>
     <label htmlFor="ol-password">{mode==='setup'?'Set password':'Password'}</label>
     <div style={{position:'relative'}}>
@@ -87,9 +95,9 @@ export function OwnerLoginForm({showSetup=false}:{showSetup?:boolean}){
    </button>
    {mode==='verify'&&<button type="button" className="ol-ghost" disabled={busy||cooldown>0} onClick={resend}>{cooldown>0?`Resend code in ${cooldown>60?`${Math.floor(cooldown/60)}:${String(cooldown%60).padStart(2,'0')}`:`${cooldown}s`}`:'Resend code'}</button>}
    {mode==='login'&&<p className="ol-alt"><Link href="/forgot-password?from=owner">Forgot password?</Link></p>}
-   {mode==='login'&&showSetup&&<p className="ol-alt">First time? <button type="button" style={{background:'none',border:'none',cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('setup')}>Set up owner</button></p>}
-   {mode==='setup'&&<p className="ol-alt"><button type="button" style={{background:'none',border:'none',cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} onClick={()=>switchMode('login')}>Back to owner login</button></p>}
+   {mode==='login'&&showSetup&&<p className="ol-alt">First time? <button type="button" style={{background:'none',border:'none',cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} disabled={busy} onClick={()=>switchMode('setup')}>Set up owner</button></p>}
+   {mode==='setup'&&<p className="ol-alt"><button type="button" style={{background:'none',border:'none',cursor:'pointer',font:'inherit',textDecoration:'underline',color:'inherit'}} disabled={busy} onClick={()=>switchMode('login')}>Back to owner login</button></p>}
    <p className="ol-alt">Seller? <Link href="/login">Seller login</Link></p>
   </form>
- </div>;
+ </main>;
 }

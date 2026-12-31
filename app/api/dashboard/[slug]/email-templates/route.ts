@@ -78,6 +78,12 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   // Test mail goes to the signed-in seller only (the button says
   // "Send test to me"): an arbitrary recipient turned this into a
   // store-branded spam/phishing sender with sample order data.
+  // dec31-next117: 'send test to me' must mean a VERIFIED inbox. A
+  // WhatsApp-signup account can carry an unverified given email —
+  // mailing the arbitrary draft (subject/body/CTA) there was a
+  // store-branded spam/phishing sender to a victim address.
+  if (!(ctx.user as any).emailVerifiedAt)
+    return NextResponse.json({ error: 'Test email ke liye pehle apna email verify karein — WhatsApp account par diya gaya email abhi verified nahi hai.' }, { status: 400 });
   const to = ctx.user.email.toLowerCase();
   // Send the current draft if given, without requiring a save first.
   const rendered = renderTemplate({ ...t, enabled: true }, sampleVars(ctx.store),

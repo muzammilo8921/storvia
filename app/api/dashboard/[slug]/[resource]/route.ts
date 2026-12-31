@@ -1,4 +1,5 @@
 
+import {logEvent} from '@/lib/observability'; // dec31-next143
 import {NextResponse} from 'next/server';import {z} from 'zod';
 import {strictNumber,strictDate,parseStrictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
@@ -8,12 +9,14 @@ import {normalizeCode,withDiscountScope,discountFromForm} from '@/lib/discounts'
 import {canManageStaff,inviteExpiry} from '@/lib/staff-roles';
 import {csvDownloadResponse} from '@/lib/csv-export';import {pixelIdError} from '@/lib/pixel-ids';import {parseOrdersListParams,ordersWhere,ordersOrderBy} from '@/lib/orders-list';
 import {normalizeTags as normalizePostTags} from '@/lib/content';import {RESERVED_SLUGS_CONTENT} from '@/lib/redirects';
-import {emitWebhook,productWebhookData} from '@/lib/webhooks-out';
+import {emitWebhook,productWebhookData,customerWebhookData} from '@/lib/webhooks-out';
 import {normalizeTags as normalizeCustomerTags} from '@/lib/customer-segments';
 import {prepareOptionsMedia,variantRows,skuConflict,barcodeConflict,parseOptions} from '@/lib/product-variants-server';import {customersExportCsv} from '@/lib/customer-csv';import {loadCrmCustomers,toExportRow} from '@/lib/customer-crm';
 import {jsonRoute} from '@/lib/api-error';
 import {ensureWebhookCreatedByColumn} from '@/lib/schema-lock';
-import bcrypt from 'bcryptjs';
+import {hashPassword,verifyPassword} from '@/lib/password';
+import {canonicalEmailIdentity,emailCandidateWhere,sameEmailIdentity} from '@/lib/email-identity';
+import {findCandidate} from '@/lib/candidate-scan'; // dec29-next68 paged candidate scan
 const str=z.string().max(5000).optional();
 const img=z.string().max(2000).optional().refine(isValidProductImageUrl,{message:'Image must be an uploaded file, an http(s) image URL, or a path starting with /.'});
 const seoFields={slug:z.string().max(120).optional(),
@@ -100,7 +103,9 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
  if(['settings','theme','campaign','marketing','giftcards','discounts','apps','abandonedSend','customers','subscribers','products-bulk'].includes(resource)&&!isOwnerAdmin(ctx.role))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  if(resource==='staff'&&!canManageStaff(ctx.role,'staff'))return NextResponse.json({error:'Owner/admin only.'},{status:403});
  const writable=assertStoreWritable(ctx.store as any);if(!writable.ok)return NextResponse.json({error:writable.error},{status:writable.status});
- const schema=schemas[resource];if(!schema)return NextResponse.json({error:'Unknown resource'},{status:404});
+ // dec30-next78: schemas['constructor'] is truthy via the prototype
+ // chain and schema.safeParse crashed (500); unknown resource is 404.
+ const schema=Object.prototype.hasOwnProperty.call(schemas,resource)?schemas[resource]:undefined;if(!schema)return NextResponse.json({error:'Unknown resource'},{status:404});
  const p=schema.safeParse(await readJsonCapped(req,2097152));
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Invalid input'},{status:400});
  const d:any=p.data;const sid=ctx.store.id;
@@ -135,11 +140,17 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     if(await sharedRateLimited(null,'campaign-reauth',ctx.user.id,20,3600_000))
       return NextResponse.json({error:'Too many attempts. Try again later.'},{status:429});
     const okPw=!!(ctx.user as any).passwordHash
-      &&await bcrypt.compare(d.password||'',(ctx.user as any).passwordHash);
+      &&await verifyPassword(d.password||'',(ctx.user as any).passwordHash);
     return okPw?null:NextResponse.json(
       {error:'Enter your password to confirm this marketing action.'},{status:401});
   };
   if(resource==='campaign'){
+    // dec31-next117: campaign TEST mail goes to the actor's email with
+    // arbitrary subject/body/HTML — verified inbox only, else a
+    // WhatsApp account's unverified given email is a phishing target.
+    // Real sends to subscribers are unaffected.
+    if(d.mode==='test'&&!(ctx.user as any).emailVerifiedAt)
+      return NextResponse.json({error:'Test email ke liye pehle apna email verify karein — WhatsApp account par diya gaya email abhi verified nahi hai.'},{status:400});
     const denied=await reauth();if(denied)return denied;
     const {sendStoreCampaign}=await import('@/lib/marketing');
     const r=await sendStoreCampaign(ctx.store as any,ctx.user.email,
@@ -201,6 +212,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     return NextResponse.json({ok:true})}
   if(resource==='products-bulk'){
     const ids=[...new Set(d.ids as string[])];const where={storeId:sid,id:{in:ids}};
+    // next143: bulk was the last silent product door (next142 residual) —
+    // snapshot before, emit product.updated/deleted after commit only for
+    // rows that actually changed (no-op status/price/tag runs stay silent).
+    const bulkBefore=await prisma.product.findMany({where,include:{variants:{select:{id:true,price:true,compareAt:true}}}}).catch(()=>[] as any[]);
     let count=0;
     if(['active','draft','archived'].includes(d.action))count=(await prisma.product.updateMany({where,data:{status:d.action}})).count;
     else if(d.action==='feature'||d.action==='unfeature')count=(await prisma.product.updateMany({where,data:{featured:d.action==='feature'}})).count;
@@ -240,6 +255,20 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
           await tx.product.update({where:{id:r.id},data:{tags:normalizeTags([r.tags,add].filter(Boolean).join(','))}});
         return rows.length;});}
     await logActivity(ctx.user.email,'products.bulk',`${slug} ${d.action} count=${count}`);
+    try{
+      const bulkEvent=d.action==='delete'?'product.deleted':'product.updated';
+      const after=await prisma.product.findMany({where:{storeId:sid,id:{in:bulkBefore.map((r:any)=>r.id)}},include:{variants:{select:{id:true,price:true,compareAt:true}}}});
+      const afterById=new Map(after.map((r:any)=>[r.id,r]));
+      for(const b of bulkBefore){
+        const a=afterById.get(b.id);
+        if(d.action==='delete'){if(!a)emitWebhook(sid,bulkEvent,productWebhookData(b)).catch(()=>{});continue}
+        if(!a)continue;
+        const changed=b.status!==a.status||b.featured!==a.featured||b.collectionId!==a.collectionId
+          ||b.tags!==a.tags||b.price!==a.price||b.compareAt!==a.compareAt
+          ||JSON.stringify(b.variants)!==JSON.stringify(a.variants);
+        if(changed)emitWebhook(sid,bulkEvent,productWebhookData(a)).catch(()=>{});
+      }
+    }catch{/* webhook parity must never fail a committed bulk action */}
     return NextResponse.json({ok:true,count});
   }
   if(resource==='products'){
@@ -276,7 +305,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     return NextResponse.json({ok:true,data:prod});
   }
   if(resource==='collections'){const{slug:wantSlug,publishAt:_pa,...rest}=d;let s=slugify(wantSlug||d.title);if(RESERVED_SLUGS_CONTENT.has(s))return NextResponse.json({error:`"${s}" is a reserved address.`},{status:400});let b=s,i=2;while(await prisma.collection.findFirst({where:{storeId:sid,slug:s}}))s=`${b}-${i++}`;const data=await prisma.collection.create({data:{storeId:sid,slug:s,...rest}});return NextResponse.json({ok:true,data})}
-  if(resource==='customers'){if(d.tags!==undefined)d.tags=JSON.stringify(normalizeCustomerTags(d.tags));const existed=await prisma.customer.findFirst({where:{storeId:sid,email:d.email.toLowerCase()}});const data=await prisma.customer.upsert({where:{storeId_email:{storeId:sid,email:d.email.toLowerCase()}},update:{...d,email:d.email.toLowerCase()},create:{storeId:sid,...d,email:d.email.toLowerCase()}});if(!existed)emitWebhook(sid,'customer.created',{id:data.id,name:data.name,email:data.email,phone:data.phone,city:data.city,createdAt:data.createdAt}).catch(()=>{});return NextResponse.json({ok:true,data})}
+  if(resource==='customers'){if(d.tags!==undefined)d.tags=JSON.stringify(normalizeCustomerTags(d.tags));const existed=await prisma.customer.findFirst({where:{storeId:sid,email:d.email.toLowerCase()}});const data=await prisma.customer.upsert({where:{storeId_email:{storeId:sid,email:d.email.toLowerCase()}},update:{...d,email:d.email.toLowerCase()},create:{storeId:sid,...d,email:d.email.toLowerCase()}});if(!existed)emitWebhook(sid,'customer.created',customerWebhookData(data)).catch(()=>{});return NextResponse.json({ok:true,data})}
   if(resource==='discounts'){
     if(d.expiresAt&&d.expiresAt<new Date(new Date().toDateString()))return NextResponse.json({error:'Expiry date is in the past.'},{status:400});
     const built=discountFromForm({...d,excludeSaleItems:d.excludeSaleItems??d.excludeSale});
@@ -293,10 +322,21 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
   if(resource==='posts'){if(!isOwnerAdmin(ctx.role)){d.published=false;d.publishAt=null}const{slug:wantSlug,...rest}=d;rest.tags=normalizePostTags(rest.tags);let s=slugify(wantSlug||d.title);if(RESERVED_SLUGS_CONTENT.has(s))return NextResponse.json({error:`"${s}" is a reserved address.`},{status:400});let b=s,i=2;while(await prisma.blogPost.findFirst({where:{storeId:sid,slug:s}}))s=`${b}-${i++}`;const data=await prisma.blogPost.create({data:{storeId:sid,slug:s,...rest,publishAt:rest.publishAt??null}});return NextResponse.json({ok:true,data})}
   if(resource==='staff'){
     const email=d.email.toLowerCase();
-    if(email===ctx.user.email.toLowerCase())return NextResponse.json({error:'That is your own email.'},{status:400});
+    // dec29-next57: alias spellings are one mailbox — inviting your own
+    // alias, the owner's alias, a suspended staffer's alias, or a second
+    // alias row for an existing staffer split revocation/self guards.
+    if(sameEmailIdentity(email,ctx.user.email))return NextResponse.json({error:'That is your own email.'},{status:400});
     const owner=await prisma.user.findUnique({where:{id:ctx.store.ownerId},select:{email:true}});
-    if(owner&&email===owner.email.toLowerCase())return NextResponse.json({error:'That email already owns this store.'},{status:400});
+    if(owner&&sameEmailIdentity(email,owner.email))return NextResponse.json({error:'That email already owns this store.'},{status:400});
     const existing=await prisma.staff.findUnique({where:{storeId_email:{storeId:sid,email}}});
+    const aliasScan=existing?{row:null,truncated:false}:await findCandidate((skip,take)=>prisma.staff.findMany({
+      where:{storeId:sid,OR:emailCandidateWhere(email)},orderBy:{id:'asc'},skip,take}),
+      (r:any)=>sameEmailIdentity(r.email,email));
+    // Truncated: a suspended/existing alias row may be unseen — refuse.
+    if(aliasScan.truncated)return NextResponse.json({error:'Too many staff records to verify this email. Contact support.'},{status:400});
+    const aliasRow=aliasScan.row;
+    if(aliasRow?.suspendedAt)return NextResponse.json({error:'That staff member is suspended. Unsuspend them first — re-inviting does not clear a suspension.'},{status:400});
+    if(aliasRow)return NextResponse.json({error:'That person is already staff under another spelling of this email. Manage that row instead.'},{status:400});
     if(existing?.suspendedAt)return NextResponse.json({error:'That staff member is suspended. Unsuspend them first — re-inviting does not clear a suspension.'},{status:400});
     // owner > admin > staff: admin invites plain staff only, never touches an admin row.
     if(!canManageStaff(ctx.role,existing?.role||'staff',d.role))
@@ -305,7 +345,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
     // uncapped re-invites were a mail-bomb / sender-reputation lever
     // (campaign/abandoned/subscriber sends already have durable caps).
     const {sharedRateLimited}=await import('@/lib/auth-guard');
-    if(await sharedRateLimited(null,'staff-invite:'+sid,email,3,3600_000)
+    if(await sharedRateLimited(null,'staff-invite:'+sid,canonicalEmailIdentity(email),3,3600_000)
       ||await sharedRateLimited(null,'staff-invite-store',sid,60,3600_000))
      return NextResponse.json({error:'Too many staff invites. Try again later.'},{status:429});
     // Re-invite resets an ACTIVE staffer to invited (access lost, role
@@ -318,13 +358,31 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string,res
         await (prisma as any).apiKey.updateMany({where:{storeId:sid,createdBy:existing.email,revokedAt:null},data:{revokedAt:new Date()}});
         await ensureWebhookCreatedByColumn();
         await (prisma as any).webhookSubscription.deleteMany({where:{storeId:sid,createdBy:existing.email}});
-      }catch(e:any){console.error('[staff] revoke on re-invite failed:',existing.id,e?.code||'',e instanceof Error?e.message:e);
+      }catch(e:any){logEvent('error','staff.revoke_reinvite_failed',{refId:existing.id,err:e?.code||'',message:e instanceof Error?e.message:String(e)});
         return NextResponse.json({error:'Could not revoke this staff member\'s API keys/webhooks, so nothing was changed. Try again.'},{status:502});}
     }
     const u=await prisma.user.findUnique({where:{email}});
     // Invite (and re-invite/resend) resets to pending with a fresh 7-day expiry.
     const invite={role:d.role,userId:u?.id||null,status:'invited',invitedById:ctx.user.id,inviteExpiresAt:inviteExpiry(),suspendedAt:null};
-    const data=await prisma.staff.upsert({where:{storeId_email:{storeId:sid,email}},update:invite,create:{storeId:sid,email,...invite}});
+    // dec29-next72: no unconditional upsert. The role/suspendedAt checks
+    // above authorized against the row as read; an upsert landing after
+    // a concurrent suspension cleared suspendedAt and resurrected the
+    // staffer to invited (and demoted a just-promoted admin). Re-invite
+    // is a CAS on the row as read; a fresh invite is a create, so a row
+    // landing in between (P2002) is refused, never overwritten.
+    let data:any;
+    if(existing){
+      const wr=await prisma.staff.updateMany({where:{id:existing.id,storeId:sid,email,
+        role:existing.role,status:existing.status,suspendedAt:null},data:invite});
+      if(!wr.count)return NextResponse.json({error:'That staff member just changed. Refresh and try again.'},{status:409});
+      data=await prisma.staff.findUnique({where:{id:existing.id}});
+    }else{
+      try{data=await prisma.staff.create({data:{storeId:sid,email,...invite}});}
+      catch(e:any){
+        if(e?.code==='P2002')return NextResponse.json({error:'That person is already staff. Manage that row instead.'},{status:409});
+        throw e;
+      }
+    }
     await logActivity(ctx.user.email,existing?'staff.reinvite':'staff.invite',`${slug} ${email} role=${d.role} expires=${invite.inviteExpiresAt.toISOString().slice(0,10)}`,{storeId:sid,resource:'staff',resourceId:data.id});
     const {sendStoreTemplate}=await import('@/lib/email-templates');
     await sendStoreTemplate(ctx.store as any,'staff_invite',email,{role:d.role}).catch(async()=>{

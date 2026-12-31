@@ -35,7 +35,10 @@ export function normalizeMenuTargets(menus:any[],t:MenuTargetLists):string|null{
  };
  const walk=(items:any[]):string|null=>{
   for(const it of items||[]){
-   const map=byType[it.type];
+   // dec30-next78: type='constructor' resolved to the Object constructor
+   // and map.get crashed menu save; unknown types stay unvalidated here
+   // only when they are not target types at all (own keys only).
+   const map=Object.prototype.hasOwnProperty.call(byType,it.type)?byType[it.type]:undefined;
    if(map){
     const id=map.get(it.target);
     if(!id)return `"${it.label}" links to a ${it.type} that does not exist (or is not published) in this store.`;

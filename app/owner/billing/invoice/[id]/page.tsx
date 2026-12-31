@@ -13,5 +13,7 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
   <p>Invoice could not be loaded — it is not deleted. Retry.</p>
   <p style={{marginBottom:0}}><a className="btn" style={{minHeight:48,display:'inline-flex',alignItems:'center'}} href="">Retry</a></p></div>;
  if(!invoice)notFound();
- return <div><h1>Invoice</h1><PlanInvoice invoice={invoice} store={invoice.store} payment={invoice.payment}/></div>;
+ /* PlanInvoice carries its own h1 — this page added a second
+     "Invoice" heading above it (next101). */
+ return <div><PlanInvoice invoice={invoice} store={invoice.store} payment={invoice.payment}/></div>;
 }

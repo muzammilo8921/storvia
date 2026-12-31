@@ -7,10 +7,15 @@ import { parseJSON } from '@/lib/utils';
 import { buildExportFiles, stripSecrets } from '@/lib/export-all';
 import {jsonRoute} from '@/lib/api-error';
 import {sharedRateLimited} from '@/lib/auth-guard';
+import {passwordReauthError} from '@/lib/password-reauth'; // dec31-next128
+import {readJsonCapped} from '@/lib/capped-body';
 
 export const dynamic = 'force-dynamic';
 
-// Full seller data export (portability). Owner/admin only, audit-logged.
+// Full seller data export (portability). Owner/admin only, audit-logged,
+// password reauth (dec31-next128): this is the whole customer/order/
+// subscriber PII backup in one file — a hijacked/left-open session
+// (7-day JWT) must not walk away with it. POST {password}; GET refuses.
 // Works when the store is paused/trial-expired — data is never held hostage.
 // Secrets (tokens/keys/passwords) and gift-card codes are never exported.
 //   ?format=json (default, back-compatible) — one JSON document
@@ -22,12 +27,21 @@ const CAPS: Record<string, number> = {
   discounts: 1000, pages: 1000, posts: 1000, subscribers: 10000, reviews: 10000,
 };
 
-async function GETHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
+async function GETHandler() {
+  // No data on GET: a plain link (or a hijacked session) cannot export.
+  return NextResponse.json(
+    { error: 'Enter your password to confirm.', code: 'reauth_required' },
+    { status: 401 });
+}
+async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await requireStore(slug);
   if (!ctx) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   if (!isOwnerAdmin(ctx.role))
     return NextResponse.json({ error: 'Owner/admin only.' }, { status: 403 });
+  const body = await readJsonCapped(req, 16384);
+  const denied = await passwordReauthError(req, ctx.user, body?.password, 'export-all-reauth');
+  if (denied) return denied;
   // Heaviest read in the panel (~50k rows + zip in memory): a free
   // trial admin could hammer it in parallel. Durable per-store cap,
   // generous for real portability use.
@@ -114,3 +128,4 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);
+export const POST=jsonRoute(POSTHandler);

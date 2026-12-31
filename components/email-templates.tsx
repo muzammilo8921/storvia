@@ -7,6 +7,27 @@ import {useUnsavedGuard} from './use-unsaved-guard';
 import {SaveStatus} from './save-status';
 
 type T = { key: string; label: string; description: string; subject: string; body: string; enabled: boolean; ctaLabel: string; ctaUrl: string; variables: string[] };
+// Corrupt load (null rows, object subject/label, text variables,
+// "FALSE" enabled, object mail/presets) crashed the tab (next63
+// probe): normalize every server shape before it reaches render.
+const str=(v:any)=>typeof v==='string'?v:'';
+const normTemplates=(v:any):T[]=>{const seen=new Set<string>();
+ return (Array.isArray(v)?v:[]).filter((t:any)=>t&&typeof t==='object'&&typeof t.key==='string'&&t.key&&!seen.has(t.key)&&seen.add(t.key))
+  .map((t:any)=>({key:t.key,label:str(t.label)||t.key,description:str(t.description),subject:str(t.subject),
+   body:str(t.body),enabled:t.enabled===true,ctaLabel:str(t.ctaLabel),ctaUrl:str(t.ctaUrl),
+   variables:Array.isArray(t.variables)?t.variables.filter((x:any)=>typeof x==='string'):[]}));};
+const normPresets=(v:any)=>{const o:any={};
+ if(v&&typeof v==='object')for(const[k,x]of Object.entries<any>(v))
+  if(x&&typeof x==='object')o[k]={label:str(x.label)||k,host:str(x.host),
+   port:Number.isFinite(Number(x.port))&&Number(x.port)>0?Number(x.port):587,help:str(x.help)};
+ return o;};
+const normConn=(v:any)=>{if(!v||typeof v!=='object')return null;
+ const alerts=v.alerts&&typeof v.alerts==='object'?v.alerts:{};
+ return {...v,provider:str(v.provider)||'gmail',host:str(v.host),
+  port:Number.isFinite(Number(v.port))&&Number(v.port)>0?Number(v.port):587,
+  username:str(v.username),fromEmail:str(v.fromEmail),fromName:str(v.fromName),replyTo:str(v.replyTo),
+  alerts:{newSubscriber:alerts.newSubscriber===true,newOrder:alerts.newOrder===true},
+  lastVerifiedAt:str(v.lastVerifiedAt)&&!isNaN(new Date(v.lastVerifiedAt).getTime())?v.lastVerifiedAt:''};};
 
 export function EmailTemplatesEditor({ slug }: { slug: string }) {
   const confirm=useConfirm();
@@ -31,18 +52,30 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
   const mailApi = `/api/dashboard/${slug}/email-connection`;
   const [mail,setMail]=useState<any>(null); const [presets,setPresets]=useState<any>({});
   const [form,setForm]=useState<any>({provider:'gmail',host:'smtp.gmail.com',port:587,username:'',fromEmail:'',fromName:'',replyTo:'',appPassword:'',alerts:{newSubscriber:true,newOrder:true}});
-  useEffect(()=>{(async()=>{try{const r=await fetch(mailApi);const d=await r.json().catch(()=>null);if(r.ok&&d&&d.ok!==false){setPresets(d.presets||{});if(d.connection){setMail(d.connection);setForm((f:any)=>({...f,...d.connection,appPassword:''}));setMailSnap(JSON.stringify({...form,...d.connection,appPassword:''}));}}}catch{/* mail card stays usable; templates load reports its own error */}})()},[mailApi]);
+  useEffect(()=>{(async()=>{try{const r=await fetch(mailApi);const d=await r.json().catch(()=>null);if(r.ok&&d&&(!('ok' in d)||d.ok===true)){setPresets(normPresets(d.presets));const conn=normConn(d.connection);if(conn){setMail(conn);setForm((f:any)=>({...f,...conn,appPassword:''}));setMailSnap(JSON.stringify({...form,...conn,appPassword:''}));}}}catch{/* mail card stays usable; templates load reports its own error */}})()},[mailApi]);
   const fail=(m:string)=>{setMsg(m);setMsgErr(true)};
   const ok=(m:string)=>{setMsg(m);setMsgErr(false)};
   const mailFail=(m:string)=>{setMailMsg(m);setMailMsgErr(true)};
   const mailOk=(m:string)=>{setMailMsg(m);setMailMsgErr(false)};
-  const saveMail=async()=>{if(mailActing.current)return;mailActing.current=true;const sent=form;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(sent)});const d=await r.json().catch(()=>null);if(!r.ok||d?.ok===false||!d?.connection){mailFail(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Connect mail',dataSafe:'Your mail was not connected and nothing was saved.'}));return}setMail(d.connection);
+  const saveMail=async()=>{if(mailActing.current)return;mailActing.current=true;const sent=form;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(sent)});const d=await r.json().catch(()=>null);const rawConn=d?.ok===true?normConn(d.connection):null;
+   // Ghost connection echo showed another mailbox as connected and
+   // cleared the app password (next78): echo must name what was sent
+   // (server lowercases/trims emails, preset host/port as sent).
+   const conn=rawConn&&rawConn.provider===sent.provider
+    &&rawConn.username===String(sent.username||'').trim().toLowerCase()
+    &&rawConn.fromEmail===String(sent.fromEmail||sent.username||'').trim().toLowerCase()
+    &&rawConn.replyTo===String(sent.replyTo||'').trim().toLowerCase()
+    &&rawConn.host.toLowerCase()===String(sent.host||'').trim().toLowerCase()
+    &&rawConn.port===Number(sent.port)
+    &&rawConn.alerts.newSubscriber===(sent.alerts?.newSubscriber===true)
+    &&rawConn.alerts.newOrder===(sent.alerts?.newOrder===true)?rawConn:null;
+   if(!r.ok||!conn){mailFail(r.ok?'That connection could not be confirmed — nothing was saved here. Try again.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Connect mail',dataSafe:'Your mail was not connected and nothing was saved.'}));return}setMail(conn);
    // Newer mail edits / password typed during the save stay unsaved.
    const newer=JSON.stringify(formRef.current)!==JSON.stringify(sent);
    if(!newer)setForm((f:any)=>({...f,appPassword:''}));
-   setMailSnap(JSON.stringify({...sent,...d.connection,appPassword:''}));
+   setMailSnap(JSON.stringify({...sent,...conn,appPassword:''}));
    mailOk('Store mail verified and connected. Password is encrypted and never shown.'+(newer?' Newer edits are not saved yet.':''));}catch{mailFail(NETWORK_ERROR('Connect mail'));}finally{setMailBusy(false);mailActing.current=false;}};
-  const testMail=async()=>{if(mailActing.current)return;mailActing.current=true;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test'})});const d=await r.json().catch(()=>null);if(r.ok&&d?.ok!==false)mailOk('Test email sent to your store mail address.');else mailFail(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Test email',dataSafe:'No test email was sent.'}));}catch{mailFail(NETWORK_ERROR('Test email'));}finally{setMailBusy(false);mailActing.current=false;}};
+  const testMail=async()=>{if(mailActing.current)return;mailActing.current=true;setMailBusy(true);try{const r=await fetch(mailApi,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test'})});const d=await r.json().catch(()=>null);if(r.ok&&d?.ok===true)mailOk('Test email sent to your store mail address.');else mailFail(r.ok?'That test could not be confirmed — check your inbox before sending another.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Test email',dataSafe:'No test email was sent.'}));}catch{mailFail(NETWORK_ERROR('Test email'));}finally{setMailBusy(false);mailActing.current=false;}};
 
   const cur = templates.find(t => t.key === active);
 
@@ -51,11 +84,13 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
     try {
       const r = await fetch(api); const d = await r.json().catch(() => null);
       if (seq !== loadSeq.current) return;
-      if (!r.ok || !d || d.ok === false || !Array.isArray(d.templates)) { setLoadErr(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Load templates',dataSafe:'Your saved templates are unchanged.'})); return; }
+      const tpls=d&&(!('ok' in d)||d.ok===true)?normTemplates(d.templates):[];
+      if (!r.ok || !tpls.length) { setLoadErr(r.ok?'Templates could not be confirmed — your saved templates are unchanged. Try again.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Load templates',dataSafe:'Your saved templates are unchanged.'})); return; }
       setLoadErr('');
-      setTemplates(d.templates); setAccent(d.accent); setFromName(d.fromName || '');
-      setSmtp(!!d.smtpConfigured); setActive(a=>d.templates.some((t:T)=>t.key===a)?a:(d.templates[0]?.key || ''));
-      setSnap(JSON.stringify({accent:d.accent,fromName:d.fromName||'',templates:Object.fromEntries(d.templates.map((t:T)=>[t.key,{subject:t.subject,body:t.body,enabled:t.enabled,ctaLabel:t.ctaLabel,ctaUrl:t.ctaUrl}]))}));
+      const acc=/^#[0-9a-f]{6}$/i.test(str(d.accent))?d.accent:'#4d7c0f';
+      setTemplates(tpls); setAccent(acc); setFromName(str(d.fromName));
+      setSmtp(d.smtpConfigured===true); setActive(a=>tpls.some(t=>t.key===a)?a:(tpls[0]?.key || ''));
+      setSnap(JSON.stringify({accent:acc,fromName:str(d.fromName),templates:Object.fromEntries(tpls.map(t=>[t.key,draft(t)]))}));
     } catch { if (seq === loadSeq.current) setLoadErr(NETWORK_ERROR('Load templates')); }
   })(); }, [api,reload]);
 
@@ -68,7 +103,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
     try {
       const r = await fetch(api, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => null);
-      if (!r.ok || !d || d.ok === false) { fail(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Save templates',dataSafe:'Your saved templates are unchanged.'})); return null; }
+      if (!r.ok || !d || d.ok !== true) { fail(r.ok?'That could not be confirmed — your edits are still here and not saved yet. Try again.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Save templates',dataSafe:'Your saved templates are unchanged.'})); return null; }
       return d;
     } catch { fail(NETWORK_ERROR('Save templates')); return null; }
     finally { setBusy(false); tplActing.current = false; }
@@ -84,7 +119,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       const r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ action: 'preview', key: t.key, draft: draft(t), accent: accentVal, fromName: fromNameVal }) });
       const d = await r.json().catch(() => null);
-      if (seq === previewSeq.current && r.ok && d && d.ok !== false && typeof d.html === 'string') setPreview(d);
+      if (seq === previewSeq.current && r.ok && d && d.ok === true && typeof d.html === 'string') setPreview({subject:str(d.subject),html:d.html});
     } catch { /* keep last good preview */ }
     finally { if (seq === previewSeq.current) setPreviewing(false); }
   };
@@ -149,12 +184,12 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
       {mail&&<p>{mail.lastVerifiedAt?'Connected':'○ Set · Not verified yet — send a test'}: <b>{mail.fromEmail}</b> via {presets[mail.provider]?.label||mail.provider}{mail.lastVerifiedAt?` · last verified ${new Date(mail.lastVerifiedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}, ${new Date(mail.lastVerifiedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`:''}</p>}
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
         <label>Provider<CustomSelect className="input" aria-label="Provider" value={form.provider} onChange={e=>{const v=e.target.value;setForm({...form,provider:v,host:presets[v]?.host||form.host,port:presets[v]?.port||587})}} style={{width:'100%'}}>{Object.entries(presets).map(([k,v]:any)=><option key={k} value={k}>{v.label}</option>)}</CustomSelect></label>
-        <label>Email<input className="input" type="email" autoComplete="email" value={form.username} aria-invalid={!!form.username&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username)} aria-describedby={!!form.username&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username)?'et-mail-err':undefined} onChange={e=>setForm({...form,username:e.target.value,fromEmail:e.target.value})} style={{width:'100%'}} placeholder="you@gmail.com"/>{!!form.username&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username)&&<span id="et-mail-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>That is not a valid email address.</span>}</label>
+        <label>Email<input className="input" type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="email" value={form.username} aria-invalid={!!form.username&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username)} aria-describedby={!!form.username&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username)?'et-mail-err':undefined} onChange={e=>setForm({...form,username:e.target.value,fromEmail:e.target.value})} style={{width:'100%'}} placeholder="you@gmail.com"/>{!!form.username&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username)&&<span id="et-mail-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>That is not a valid email address.</span>}</label>
         <label>App password<input className="input" type="password" autoComplete="new-password" value={form.appPassword} aria-describedby={!form.appPassword&&!mail&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username||'')?'et-pass-err':undefined} onChange={e=>setForm({...form,appPassword:e.target.value})} style={{width:'100%'}} placeholder={mail?'Leave blank to keep it':'16-character app password'}/>{!form.appPassword&&!mail&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.username||'')&&<span id="et-pass-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Enter the app password to connect.</span>}</label>
         <label>From name<input className="input" value={form.fromName||''} onChange={e=>setForm({...form,fromName:e.target.value})} style={{width:'100%'}}/></label>
-        <label>Reply-to<input className="input" type="email" value={form.replyTo||''} aria-invalid={replyBad} aria-describedby={replyBad?'et-reply-err':undefined} onChange={e=>setForm({...form,replyTo:e.target.value})} style={{width:'100%'}}/>{replyBad&&<span id="et-reply-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Reply-to is not a valid email address.</span>}</label>
-        {form.provider==='custom'&&<><label>Mail server host<input className="input" value={form.host} aria-invalid={hostBad} aria-describedby={hostBad?'et-host-err':undefined} onChange={e=>setForm({...form,host:e.target.value})} style={{width:'100%'}}/>{hostBad&&<span id="et-host-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Enter the mail server host.</span>}</label>
-        <label>Port<input className="input" type="number" value={form.port} aria-invalid={portBad} aria-describedby={portBad?'et-port-err':undefined} onChange={e=>setForm({...form,port:Number(e.target.value)})} style={{width:'100%'}}/>{portBad&&<span id="et-port-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Port must be a number from 1 to 65535.</span>}</label></>}
+        <label>Reply-to<input className="input" type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={form.replyTo||''} aria-invalid={replyBad} aria-describedby={replyBad?'et-reply-err':undefined} onChange={e=>setForm({...form,replyTo:e.target.value})} style={{width:'100%'}}/>{replyBad&&<span id="et-reply-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Reply-to is not a valid email address.</span>}</label>
+        {form.provider==='custom'&&<><label>Mail server host<input className="input" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={form.host} aria-invalid={hostBad} aria-describedby={hostBad?'et-host-err':undefined} onChange={e=>setForm({...form,host:e.target.value})} style={{width:'100%'}}/>{hostBad&&<span id="et-host-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Enter the mail server host.</span>}</label>
+        <label>Port<input className="input" type="number" onWheel={e=>e.currentTarget.blur()} value={form.port} aria-invalid={portBad} aria-describedby={portBad?'et-port-err':undefined} onChange={e=>setForm({...form,port:Number(e.target.value)})} style={{width:'100%'}}/>{portBad&&<span id="et-port-err" role="alert" style={{color:'#b91c1c',fontWeight:650,fontSize:13.5}}>Port must be a number from 1 to 65535.</span>}</label></>}
       </div>
       <small className="muted">{presets[form.provider]?.help}</small>
       <label style={{display:'flex',gap:8,alignItems:'center',minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} checked={!!form.alerts?.newSubscriber} onChange={e=>setForm({...form,alerts:{...form.alerts,newSubscriber:e.target.checked}})}/> Newsletter subscriber alerts</label>
@@ -167,7 +202,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
         if(!await confirm({title:'Disconnect your store mail?',danger:true,
           description:smtp?'Order and alert emails will send from Storvia platform mail instead, until you reconnect.':'No mail will be connected, so order and alert emails cannot be delivered until you reconnect.',
           confirmLabel:'Disconnect mail',cancelLabel:'Keep connected'}))return;
-        setMailBusy(true);try{const r=await fetch(mailApi,{method:'DELETE'});const d=await r.json().catch(()=>null);if(!r.ok||d?.ok===false){mailFail(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Disconnect mail',dataSafe:'Your store mail is still connected.'}));return;}setMail(null);
+        setMailBusy(true);try{const r=await fetch(mailApi,{method:'DELETE'});const d=await r.json().catch(()=>null);if(!r.ok||d?.ok!==true){mailFail(r.ok?'That disconnect could not be confirmed — your store mail is still shown connected. Try again.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Disconnect mail',dataSafe:'Your store mail is still connected.'}));return;}setMail(null);
          const newer=JSON.stringify(formRef.current)!==JSON.stringify(sent);
          if(!newer)setForm((f:any)=>({...f,appPassword:''}));
          setMailSnap(JSON.stringify({...sent,appPassword:''}));mailOk('Store mail disconnected.'+(newer?' Newer edits typed are not saved.':''));}catch{mailFail(NETWORK_ERROR('Disconnect mail'));}finally{setMailBusy(false);}
@@ -207,7 +242,7 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
         </div>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(220px,100%),1fr))', gap: 12 }}>
           <label>Button label<br /><input className="input" value={cur.ctaLabel} maxLength={60} onChange={e => patch({ ctaLabel: e.target.value })} style={{ width: '100%' }} /></label>
-          <label>Button link<br /><input className="input" inputMode="url" value={cur.ctaUrl} maxLength={500} onChange={e => patch({ ctaUrl: e.target.value })} style={{ width: '100%' }} /></label>
+          <label>Button link<br /><input className="input" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={cur.ctaUrl} maxLength={500} onChange={e => patch({ ctaUrl: e.target.value })} style={{ width: '100%' }} /></label>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn primary" style={{minHeight:44}} disabled={busy||!dirty} onClick={async () => {
@@ -226,14 +261,20 @@ export function EmailTemplatesEditor({ slug }: { slug: string }) {
               description:'Every unsaved edit on this page goes back to the last saved version.',
               confirmLabel:'Discard changes',cancelLabel:'Keep editing'}))return;
             const atConfirm=JSON.stringify(stateRef.current);
-            setBusy(true);try{const r=await fetch(api);const d=await r.json().catch(()=>null);if(!r.ok||!d||d.ok===false||!Array.isArray(d.templates)){fail(humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Reset templates',dataSafe:'Your edits are unchanged.'}));return;}
+            setBusy(true);try{const r=await fetch(api);const d=await r.json().catch(()=>null);const tpls=d&&(!('ok' in d)||d.ok===true)?normTemplates(d.templates):[];if(!r.ok||!tpls.length){fail(r.ok?'Reset could not be confirmed — your edits are unchanged.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Reset templates',dataSafe:'Your edits are unchanged.'}));return;}
              if(JSON.stringify(stateRef.current)!==atConfirm){fail('Reset stopped — edits typed just now were kept.');return;}
-             setTemplates(d.templates);setAccent(d.accent);setFromName(d.fromName||'');setSmtp(!!d.smtpConfigured);setSnap(JSON.stringify({accent:d.accent,fromName:d.fromName||'',templates:Object.fromEntries(d.templates.map((t:T)=>[t.key,draft(t)]))}));if(!d.templates.some((x:T)=>x.key===active))setActive(d.templates[0]?.key||'');ok('Back to the last version.');}catch{fail(NETWORK_ERROR('Reset templates'));}finally{setBusy(false);}
+             const acc=/^#[0-9a-f]{6}$/i.test(str(d.accent))?d.accent:'#4d7c0f';
+             setTemplates(tpls);setAccent(acc);setFromName(str(d.fromName));setSmtp(d.smtpConfigured===true);setSnap(JSON.stringify({accent:acc,fromName:str(d.fromName),templates:Object.fromEntries(tpls.map(t=>[t.key,draft(t)]))}));if(!tpls.some(x=>x.key===active))setActive(tpls[0]?.key||'');ok('Back to the last version.');}catch{fail(NETWORK_ERROR('Reset templates'));}finally{setBusy(false);}
             }finally{tplActing.current=false;}}}>Reset to last version</button>
           <SaveStatus dirty={dirty} busy={busy}/>
           <button className="btn" style={{minHeight:44}} disabled={busy} onClick={async () => {
             const d = await call({ action: 'test', key: cur.key, draft: draft(cur), accent, fromName });
-            if (d) ok(d.dev ? 'Test rendered, but no mail is connected so it was not delivered.' : `Test email sent to you${d.via === 'store' ? ' from your store mail' : d.via === 'platform-fallback' ? ' via Storvia platform mail — your store mail failed, reconnect it above' : ' via Storvia platform mail'}. See Settings → Notifications for the send log.`);
+            // dev:'false'/via:'ghost' read "sent to you" (next78).
+            if (d && !(typeof d.dev === 'boolean'
+              && ['store','platform','platform-fallback'].includes(d.via)
+              && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.to||''))))
+              fail('That test could not be confirmed — check your inbox and Settings → Notifications before sending another.');
+            else if (d) ok(d.dev===true ? 'Test rendered, but no mail is connected so it was not delivered.' : `Test email sent to you${d.via === 'store' ? ' from your store mail' : d.via === 'platform-fallback' ? ' via Storvia platform mail — your store mail failed, reconnect it above' : ' via Storvia platform mail'}. See Settings → Notifications for the send log.`);
           }}>Send test to me</button>
         </div>
         {msg && <p className={msgErr?'error':'success'} role={msgErr?'alert':'status'}>{msg}</p>}

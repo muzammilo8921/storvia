@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';
+import {logEvent} from '@/lib/observability'; // dec31-next143
 import {assertStoreWritable} from '@/lib/tenant';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {parseJSON,defaultTheme,defaultSections} from '@/lib/utils';import {getOwnerThemeByKey} from '@/lib/owner-themes';
@@ -58,7 +59,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   return NextResponse.json({ok:true,draftId:draft.id,
    message:`Update v${s.defaultVersion} saved as a draft — open Themes in the editor to review and Publish. Your live theme is unchanged.`,
    version:s.defaultVersion});
- }catch(e:any){console.error('[theme-update]',e instanceof Error?e.message:e);return NextResponse.json({error:'Update failed.'},{status:400});}
+ }catch(e:any){logEvent('error','theme.update_failed',{message:e instanceof Error?e.message:String(e)});return NextResponse.json({error:'Update failed.'},{status:400});}
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

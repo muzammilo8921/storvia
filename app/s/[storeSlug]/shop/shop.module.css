@@ -99,3 +99,11 @@
 .filtersSummary::after{content:'▾';margin-inline-start:8px;color:#6b7280}
 .filters[open ] .filtersSummary::after{content:'▴'}
 @media(max-width:640px){.filters :global(.row)>:first-child{flex:1 1 calc(50% - 4px)!important}}
+
+/* dec30-next103: short-height wide screens (landscape phone) — the
+   sticky filter bar glued at top:128px under the header and ate over
+   half the 390px viewport, products barely visible under it. Phones
+   already get a static bar by width; short screens get it by height. */
+@media(min-width:641px) and (max-height:600px){
+  .bar{position:static}
+}

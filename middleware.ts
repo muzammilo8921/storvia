@@ -4,6 +4,7 @@ import {jwtVerify} from 'jose';
 import {sessionSecretOrNull,sessionVerifyOptions,validSessionClaims} from './lib/session-security';
 import {checkRateLimit,classifyApiRateLimit,rateLimitHeaders,trustedHost} from './lib/rate-limit';
 import {readSessionToken,hasSessionCookie,sameOriginHeadersOk,trustedClientIp,CUSTOMER_COOKIE_EFFECTIVE,CUSTOMER_COOKIE_LEGACY,SESSION_COOKIE_LEGACY,SESSION_COOKIE_EFFECTIVE} from './lib/auth-edge';
+import {isMaintenanceExempt,maintenanceMessage,escapeMaintenanceHtml} from './lib/maintenance-gate';
 
 // CSRF: every non-GET/HEAD/OPTIONS request must be same-origin
 // (scheme+host, lib/auth-edge sameOriginHeadersOk) unless it carries no
@@ -159,6 +160,43 @@ function redirectResponse(req:NextRequest,prefix:string,r:{to:string,code:number
 }
 const noStoreRedirect=(url:URL,code=301)=>{const r=NextResponse.redirect(url,code);r.headers.set('cache-control','no-store');return r};
 
+// Maintenance mode (dec31-next119): Owner Settings promised a paused
+// site, but nothing enforced it. State resolves via /api/maintenance
+// (strict settings read), cached 5s per instance with single-flight
+// coalescing — same pattern as domain resolution, so toggling applies
+// within seconds and normal traffic costs no per-request DB read.
+// Failures are never cached and fail OPEN: unreadable settings mean
+// the app is already broken, and a resolve hiccup must not 503 a live
+// site. Owner/webhook/cron/health paths are exempt (lib/maintenance-
+// gate), so the owner can always sign in and turn it back off, and
+// money already in flight still settles.
+let maintenanceCache:{at:number;on:boolean;message:string}|null=null;
+let maintenanceInflight:Promise<{on:boolean;message:string}|null>|null=null;
+async function maintenanceState(req:NextRequest):Promise<{on:boolean;message:string}|null>{
+ if(maintenanceCache&&Date.now()-maintenanceCache.at<5_000)return maintenanceCache;
+ if(maintenanceInflight)return maintenanceInflight;
+ const p=(async()=>{
+  try{
+   const r=await fetchResolve(new URL('/api/maintenance',req.url));
+   if(!r.ok)return null;
+   const d=await r.json().catch(()=>null);
+   if(!d||typeof d.on!=='boolean')return null;
+   const state={at:Date.now(),on:d.on,message:maintenanceMessage(d.message)};
+   maintenanceCache=state;
+   return state;
+  }catch{return null}
+ })().finally(()=>{maintenanceInflight=null});
+ maintenanceInflight=p;
+ return p;
+}
+function maintenanceResponse(req:NextRequest,path:string,message:string):NextResponse{
+ const headers={'cache-control':'no-store','retry-after':'300'};
+ if(path.startsWith('/api/')||!['GET','HEAD'].includes(req.method))
+  return NextResponse.json({error:message,maintenance:true},{status:503,headers});
+ const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maintenance — Storvia</title></head><body style="font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f7f2;color:#1c2420"><main style="max-width:520px;padding:32px 24px;text-align:center"><h1 style="font-size:28px;margin:0 0 12px">Maintenance</h1><p style="line-height:1.6;margin:0">${escapeMaintenanceHtml(message)}</p></main></body></html>`;
+ return new NextResponse(html,{status:503,headers:{...headers,'content-type':'text/html; charset=utf-8'}});
+}
+
 /** Legacy-cookie removal: login/logout clear the host-only legacy
  *  name, but a Domain-scoped legacy cookie planted by a sibling
  *  subdomain (Domain=.platform) is a different cookie jar entry and
@@ -202,6 +240,13 @@ function clearLegacyCookies(res:NextResponse,req:NextRequest):NextResponse{
 }
 async function middlewareInner(req:NextRequest){
  const path=req.nextUrl.pathname;
+ // Maintenance pause first: when on, every non-exempt page/API (both
+ // hosts) answers 503 with the owner's message — visitors, shoppers
+ // and sellers alike, exactly what the Settings toggle promises.
+ if(!isMaintenanceExempt(path)){
+  const m=await maintenanceState(req);
+  if(m?.on)return maintenanceResponse(req,path,m.message);
+ }
  // CSRF on every non-GET/HEAD/OPTIONS path (API + page POSTs), except
  // signed webhooks / secret-gated cron (see crossSiteMutation).
  if(crossSiteMutation(req))

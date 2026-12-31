@@ -1,0 +1,67 @@
+/* next116 — SHOPPER/AUTH: WhatsApp-first login, honest gateway-down
+   fallback, Roman errors (copy in forms.tsx), token residuals.
+   Scope: auth (.auth-glass), shopper mains, .sv-account. Cart-drawer
+   module tokens fixed in cart-drawer.module.css itself (drawer
+   renders outside shopper main — next115 residual). */
+
+/* OTP digits centred in their boxes (next115: sat right of centre).
+   Half the letter-spacing as indent cancels the trailing space. */
+:is(.auth-glass.auth-glass,.ob-page.ob-page) .otp-input,
+.sv-storefront main .otp-input{letter-spacing:1.45em;text-indent:.72em}
+
+/* gateway-down fallback: impossible to miss, honest note as a box */
+.auth-glass.auth-glass .sv-wa-fallback-btn{font-weight:800;
+  white-space:normal;text-align:center;line-height:1.35;
+  padding:var(--sp-2,16px);height:auto;overflow-wrap:anywhere;
+  box-shadow:var(--depth-2,0 24px 48px rgba(101,163,13,.14)),
+    inset 0 0 0 2px rgba(255,255,255,.65)}
+.auth-glass.auth-glass .sv-wa-fallback-note{font-size:var(--fs-3,16px)!important;
+  line-height:1.55;font-weight:650;color:#365314;
+  background:rgba(247,254,231,.92);border:1px solid rgba(101,163,13,.45);
+  border-radius:var(--r-2,16px);padding:var(--sp-2,16px);
+  margin:var(--sp-1,8px) 0 0;overflow-wrap:anywhere}
+
+/* auth primary/secondary actions: 48px inline -> 56 thumb target */
+.auth-glass.auth-glass :is(button.btn,a.btn)[style*="min-height:48px"],
+.auth-glass.auth-glass :is(button.btn,a.btn)[style*="min-height: 48px"]{
+  min-height:56px!important;font-size:var(--fs-3,16px)}
+/* error/success read at body size, never clipped sideways */
+.auth-glass.auth-glass :is(.error,.success){font-size:var(--fs-3,16px);
+  line-height:1.55;overflow-wrap:anywhere}
+
+/* shopper mains: every 52/44px inline target -> 56, 12px -> 13 */
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input),:has(.sv-account)){
+  overflow-x:clip}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input),:has(.sv-account))
+  :is(button,a,input,select,textarea)[style*="min-height:52px"],
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input),:has(.sv-account))
+  :is(button,a,input,select,textarea)[style*="min-height: 52px"],
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input),:has(.sv-account))
+  :is(button,a)[style*="min-height:44px"],
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input),:has(.sv-account))
+  :is(button,a)[style*="min-height: 44px"]{min-height:56px!important}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input),:has(.sv-account))
+  :is(p,span,div,button,a)[style*="font-size:12px"],
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input),:has(.sv-account))
+  :is(p,span,div,button,a)[style*="font-size: 12px"]{
+  font-size:var(--fs-4,13px)!important;line-height:1.5}
+/* account inline links/buttons the .btn rule missed */
+.sv-account :is(a,button)[style*="min-height:52px"],
+.sv-account :is(a,button)[style*="min-height: 52px"]{min-height:56px!important}
+
+@media(max-width:640px){
+  :is(.auth-glass.auth-glass) .otp-input,
+  .sv-storefront main .otp-input{letter-spacing:1.18em;text-indent:.59em}
+}
+
+@media(max-width:380px){
+  :is(.auth-glass.auth-glass) .otp-input,
+  .sv-storefront main .otp-input{letter-spacing:1.02em;text-indent:.51em}
+}

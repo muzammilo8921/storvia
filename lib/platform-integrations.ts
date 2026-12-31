@@ -8,6 +8,7 @@ import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
 import {isPrivateIp} from './private-ip';
 import {mutatePlatformSetting} from './platform-setting-cas';
+import {withCircuitBreaker} from './observability'; // next142: dead provider fails fast
 
 const KEY='integrations:platform';
 export interface PlatformIntegrations{
@@ -29,7 +30,16 @@ function publicSiteUrl(raw:string):string{
  if(!DOMAIN.test(host)||host.endsWith('.local')||host.endsWith('.internal'))return '';
  return u.origin;
 }
-const bounded=(v:unknown,max:number)=>String(v||'').trim().slice(0,max);
+// Present-but-wrong-type is rejected, never coerced (dec29-next76):
+// String({})='[object Object]' was saved as a Vercel token (status then
+// claimed configured and the saved copy blocked env fallback),
+// projectId/platformDomain arrays coerced through their allowlists, and
+// subdomainsLive:'false' (truthy) saved as live. Absent/null = blank,
+// exactly as before; legit strings unchanged.
+const bounded=(v:unknown,max:number)=>{
+ if(v===undefined||v===null)return '';
+ if(typeof v!=='string')throw new Error('Integration values must be text. Reload and try again.');
+ return v.trim().slice(0,max);}
 /** Same shape lib/uploads blobStoreIdOf requires (duplicated: uploads
  *  imports this module). Prefix-only accepted 'vercel_blob_rw_' with
  *  an empty store id — uploads then had no trackable object URL. */
@@ -42,7 +52,14 @@ function parseSaved(raw:string|null|undefined):PlatformIntegrations{
  // away credentials) and save/clear then wiped the saved groups.
  const c=decryptCredentials(raw);
  if(!c)throw new Error('Saved integration config could not be decrypted. Re-save it in Owner Settings.');
- return{...EMPTY,...Object.fromEntries(Object.keys(EMPTY).map(k=>[k,String((c as any)[k]||'')]))} as PlatformIntegrations;
+ // Wrong-type stored field is the same unreadable doc (dec29-next76):
+ // String({}) read back as a '[object Object]' credential that blocked
+ // env fallback and claimed configured. Absent/null stays blank.
+ return{...EMPTY,...Object.fromEntries(Object.keys(EMPTY).map(k=>{
+  const v=(c as any)[k];
+  if(v!==undefined&&v!==null&&typeof v!=='string')
+   throw new Error('Saved integration config could not be decrypted. Re-save it in Owner Settings.');
+  return[k,v||''];}))} as PlatformIntegrations;
 }
 async function saved(strict=false):Promise<PlatformIntegrations>{
  try{
@@ -100,6 +117,8 @@ export async function platformIntegrationsStatus(){
  *  Strict prev parse inside the CAS: catch-to-EMPTY made saving one
  *  group wipe the other groups' saved secrets. */
 export async function savePlatformIntegration(group:string,input:any){
+ if(!input||typeof input!=='object'||Array.isArray(input))
+  throw new Error('Integration values must be text. Reload and try again.');
  await mutatePlatformSetting(KEY,raw=>{
  const prev=parseSaved(raw);const next={...prev};
  if(group==='vercel'){
@@ -119,12 +138,16 @@ export async function savePlatformIntegration(group:string,input:any){
   const siteUrl=rawSiteUrl?publicSiteUrl(rawSiteUrl):'';
   if(rawSiteUrl&&!siteUrl)
    throw new Error('Site URL plain public https:// address ho, maslan https://storvia.example.com (no port/path/IP).');
-  const platformDomain=String(input?.platformDomain||'').trim().toLowerCase();
+  const platformDomain=bounded(input?.platformDomain,253).toLowerCase();
   if(platformDomain&&!DOMAIN.test(platformDomain))throw new Error('Platform domain sahi likhein, maslan storvia.app');
-  const cnameTarget=String(input?.cnameTarget||'').trim().toLowerCase();
+  const cnameTarget=bounded(input?.cnameTarget,253).toLowerCase();
   if(cnameTarget&&!DOMAIN.test(cnameTarget))throw new Error('CNAME target sahi likhein.');
   next.siteUrl=siteUrl;next.platformDomain=platformDomain;next.cnameTarget=cnameTarget;
-  next.subdomainsLive=input?.subdomainsLive?'1':'';
+  // Exact boolean only (panel sends true/false): 'false'/{} truthiness
+  // manufactured live subdomains (dec29-next76).
+  if(input?.subdomainsLive!==undefined&&typeof input.subdomainsLive!=='boolean')
+   throw new Error('Subdomains live must be on or off. Reload and try again.');
+  next.subdomainsLive=input?.subdomainsLive===true?'1':'';
  }else throw new Error('Unknown integration.');
  return encryptCredentials({...next});
  });
@@ -148,8 +171,8 @@ export async function testPlatformIntegration(group:string){
  if(group==='vercel'){
   if(!e.vercelToken||!e.vercelProjectId)return{ok:false,message:'Pehle Vercel token aur project ID save karein.'};
   const team=e.vercelTeamId?`?teamId=${encodeURIComponent(e.vercelTeamId)}`:'';
-  const r=await fetch(`https://api.vercel.com/v9/projects/${encodeURIComponent(e.vercelProjectId)}${team}`,
-   {headers:{authorization:`Bearer ${e.vercelToken}`},signal:AbortSignal.timeout(10_000)}).catch(()=>null);
+  const r=await withCircuitBreaker('vercel-api',async()=>{const x=await fetch(`https://api.vercel.com/v9/projects/${encodeURIComponent(e.vercelProjectId)}${team}`,
+   {headers:{authorization:`Bearer ${e.vercelToken}`},signal:AbortSignal.timeout(10_000)});if(x.status>=500)throw new Error('vercel 5xx');return x}).catch(()=>null);
   if(!r)return{ok:false,message:'Vercel tak nahi pahuncha. Dobara try karein.'};
   if(r.ok){const d:any=await r.json().catch(()=>({}));
    return{ok:true,message:`Vercel connected — project "${d.name||e.vercelProjectId}" mil gaya. Domains/SSL ab panel se hoga.`};}
@@ -157,8 +180,8 @@ export async function testPlatformIntegration(group:string){
  }
  if(group==='blob'){
   if(!e.blobToken)return{ok:false,message:'Pehle Blob token save karein. Baghair token images database mein save hoti hain.'};
-  const r=await fetch('https://blob.vercel-storage.com/?limit=1',
-   {headers:{authorization:`Bearer ${e.blobToken}`,'x-api-version':'10'},signal:AbortSignal.timeout(10_000)}).catch(()=>null);
+  const r=await withCircuitBreaker('blob-api',async()=>{const x=await fetch('https://blob.vercel-storage.com/?limit=1',
+   {headers:{authorization:`Bearer ${e.blobToken}`,'x-api-version':'10'},signal:AbortSignal.timeout(10_000)});if(x.status>=500)throw new Error('blob 5xx');return x}).catch(()=>null);
   if(!r)return{ok:false,message:'Blob storage tak nahi pahuncha. Dobara try karein.'};
   return r.ok?{ok:true,message:'Blob storage connected — nayi images wahan save hongi.'}
    :{ok:false,message:`Blob storage ne mana kiya (${r.status}). Token check karein.`};

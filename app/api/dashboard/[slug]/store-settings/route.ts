@@ -13,6 +13,8 @@ import {jsonRoute} from '@/lib/api-error';
 import {updateStoreSettingsCas} from '@/lib/store-settings-cas';
 import {mergeSettingsBlob} from '@/lib/tenant';
 import {whatsappNumberWarning} from '@/lib/whatsapp';
+import {passwordReauthError} from '@/lib/password-reauth'; // dec31-next121
+import {isImpersonatingStoreName} from '@/lib/slug-guard'; // dec31-next144
 
 const Body=z.object({
  // No defaults: omitted = keep stored. A partial save must never wipe
@@ -40,6 +42,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
  const p=Body.safeParse(await readJsonCapped(req,2097152));
  if(!p.success)return NextResponse.json({error:p.error.issues[0]?.message||'Invalid input'},{status:400});
+ // dec31-next144: renaming INTO a platform claim is refused (create
+ // parity). An unchanged legacy name round-tripping through the form
+ // must not trap every settings save — render guards neutralise it
+ // until the seller renames to a safe name.
+ if(p.data.name!==undefined&&p.data.name!==c!.store.name&&isImpersonatingStoreName(p.data.name))
+  return NextResponse.json({error:'Store name cannot claim to be Storvia or an official/security/billing team. Use your own store name.'},{status:400});
  // Presence + nested deep-merge + CAS: only keys actually sent merge
  // over the FRESH stored blob (nested objects like returns/checkout
  // merge field-by-field instead of replacing with a default-filled
@@ -132,15 +140,21 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    settings.whatsapp?String(settings.phone||''):''):null});
 }
 // Danger zone: only the store owner (not admin/staff, not platform owner via
-// another store) may delete, and only by typing the exact slug. Cascades in schema.
+// another store) may delete, by typing the exact slug AND re-entering their
+// password. Cascades in schema. dec31-next121: the slug is public (it is the
+// storefront URL), so slug-only confirmation let a hijacked 7-day session
+// permanently destroy the store; owner-side store.delete and theme
+// publish/delete already required password reauth, this did not.
 async function DELETEHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const c=await requireStore(slug);
  if(!c||c.role!=='owner')return NextResponse.json({error:'Only the store owner can delete this store.'},{status:403});
  // Suspended store cannot be deleted by the seller (support/owner path
  // only); plan-paused owners keep the delete escape hatch.
  const w=requireWritableStore(c.store as any,{suspendedOnly:true});if(!w.ok)return NextResponse.json({error:w.error,code:w.code},{status:w.status});
- const body=(await readJsonCapped(req,2097152))??{};
+ const body=(await readJsonCapped(req,16384))??{};
  if(body?.confirmSlug!==slug)return NextResponse.json({error:'Type the store slug exactly to confirm deletion.'},{status:400});
+ const denied=await passwordReauthError(req,c.user,body?.password,'store-delete-reauth');
+ if(denied)return denied;
  const {deleteStoreCleanly}=await import('@/lib/store-delete');
  try{await deleteStoreCleanly(c.store.id,c.user.email,{expectedSlug:slug});}
  catch(e:any){if(e?.code==='STORE_CHANGED')return NextResponse.json({error:e.message},{status:409});throw e}

@@ -1,0 +1,16 @@
+/* next129 jan — theme editor preview parity polish (coordinator wires
+   this import; the parity fix itself is in shopify-theme-editor.tsx).
+   Reel UI rules: 8-point grid, layered glass, ambient glow, small
+   fixed type. No display/visibility rule touches Customize/Make Live. */
+
+/* Preview storefront never scrolls sideways, like live
+   (.sv-storefront{overflow-x:clip} in the storefront layout). */
+.sv-te-store{overflow-x:clip;max-width:100%;min-width:0}
+.sv-te-store img,.sv-te-store video,.sv-te-store iframe{max-width:100%}
+
+/* Card-style changes animate instead of snapping, so a seller tapping
+   Soft/Sharp/Round/Flat sees the shape change land. */
+.sv-te-store .product-card,.sv-te-store .btn{
+  transition:border-radius .24s ease,transform .2s ease,box-shadow .2s ease}
+@media (prefers-reduced-motion:reduce){
+  .sv-te-store .product-card,.sv-te-store .btn{transition:none}}

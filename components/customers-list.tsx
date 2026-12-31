@@ -33,7 +33,42 @@ const B44={minHeight:44} as const;
 const plainStatus=(s:string)=>String(s||'').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : '—');
 
-export default function CustomersList({ slug, rows, currency, canExport = false, segments = [] }: { slug: string; rows: CustomerRow[]; currency: string; canExport?: boolean; segments?: SavedSegment[] }) {
+export default function CustomersList({ slug, rows: rowsRaw, currency, canExport = false, segments: segmentsRaw = [] }: { slug: string; rows: CustomerRow[]; currency: string; canExport?: boolean; segments?: SavedSegment[] }) {
+  // dec31-next121: canExport == owner/admin. Customer create/edit/delete
+  // and CRM bulk tag/block are owner/admin-only in the API, so plain
+  // staff get a view-only list (search/segments/history still work).
+  const canManage = canExport;
+  // Duplicate/corrupt rows (same id twice, object name, text tags,
+  // NaN spend, null history) doubled every count/revenue or crashed
+  // the whole Customers page (next86 probe: 3 customers/Rs 15,000
+  // for 2 people, ERROR 500 on corrupt). First row per id wins.
+  const rows: CustomerRow[] = (() => { const seen = new Set<string>(); const out: CustomerRow[] = [];
+    const str = (v: any) => typeof v === 'string' ? v : '';
+    const num = (v: any, max = 1e12) => typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : 0;
+    const cnt = (v: any) => Math.trunc(num(v, 1e9));
+    const date = (v: any) => typeof v === 'string' && !isNaN(+new Date(v)) ? v : '';
+    for (const r of (Array.isArray(rowsRaw) ? rowsRaw : []) as any[]) {
+      if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !r.id || seen.has(r.id)) continue;
+      seen.add(r.id);
+      const seenOrders = new Set<string>();
+      out.push({ ...r, name: str(r.name) || 'Customer', email: str(r.email), phone: str(r.phone),
+        address: str(r.address), city: str(r.city), note: str(r.note),
+        points: cnt(r.points), createdAt: date(r.createdAt),
+        tags: [...new Set((Array.isArray(r.tags) ? r.tags : []).filter((t: any) => typeof t === 'string' && t))],
+        ordersCount: cnt(r.ordersCount), cancelledCount: cnt(r.cancelledCount),
+        totalSpent: num(r.totalSpent), avgOrder: num(r.avgOrder),
+        firstOrderAt: date(r.firstOrderAt) || null, lastOrderAt: date(r.lastOrderAt) || null,
+        products: (Array.isArray(r.products) ? r.products : []).filter((t: any) => typeof t === 'string'),
+        recentOrders: (Array.isArray(r.recentOrders) ? r.recentOrders : [])
+          .filter((o: any) => o && typeof o === 'object' && typeof o.id === 'string' && o.id
+            && !seenOrders.has(o.id) && !!seenOrders.add(o.id))
+          .map((o: any) => ({ id: o.id, number: str(o.number), status: str(o.status),
+            total: num(o.total), createdAt: date(o.createdAt) })) });
+    } return out; })();
+  const segments: SavedSegment[] = (() => { const seen = new Set<string>();
+    return (Array.isArray(segmentsRaw) ? segmentsRaw : [])
+      .filter((s: any) => s && typeof s === 'object' && typeof s.id === 'string' && s.id
+        && !seen.has(s.id) && !!seen.add(s.id)); })();
   const router = useRouter();
   const confirmDialog = useConfirm();
   const [perPage, setPerPage] = useState(CUSTOMERS_PAGE_SIZE);
@@ -112,14 +147,17 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     try {
       const r = await fetch(url, { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: sentForm });
       const d = await r.json().catch(() => ({}));
-      if (r.ok && d?.ok !== false) { setFormSnap(sentForm);
+      // ok:'false' / empty 200 toasted added/updated and closed the
+      // form, eating the typing (next71).
+      if (r.ok && d?.ok === true) { setFormSnap(sentForm);
         // Typing during the save was eaten by closing the form.
         if (formCurRef.current === sentForm) { setShowForm(false); setEditing(null);
           toast.success(wasEditing ? 'Customer updated.' : 'Customer added.');
           requestAnimationFrame(() => triggerRef.current?.focus?.()); }
         else toast.success('Customer saved — your newer edits are not saved yet.');
         router.refresh(); }
-      else setErr(humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Customer update',dataSafe:'Nothing was saved — your edits are still here.'}),'form');
+      else setErr(r.ok ? 'Save could not be confirmed — nothing was saved and your edits are still here. Check the list before saving again.'
+        : humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Customer update',dataSafe:'Nothing was saved — your edits are still here.'}),'form');
     } catch {
       // Network failure: keep the form (and typed values) open so the seller can retry.
       setErr('Could not reach the server. Check your connection and try again.','form');
@@ -139,7 +177,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     try {
       const r = await fetch(`/api/dashboard/${slug}/customers/${c.id}`, { method: 'DELETE' });
       const dd = await r.json().catch(() => ({}));
-      if (r.ok && dd?.ok !== false) {
+      if (r.ok && dd?.ok === true) { // ok:'false'/empty toasted deleted (next71)
         if (openId === c.id) setOpenId(null);
         if (editing?.id === c.id) { setEditing(null); setShowForm(false); }
         // A deleted id left in the selection kept a ghost bulk bar
@@ -147,7 +185,8 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         setSelected((s) => { const n = new Set(s); n.delete(c.id); return n; });
         toast.success('Customer deleted.'); router.refresh();
       } else {
-        setErr(humanError({status:r.status,server:typeof dd?.error==='string'?dd.error:typeof dd?.message==='string'?dd.message:undefined,action:'Customer update',dataSafe:'The customer was not deleted.'}));
+        setErr(r.ok ? 'Delete could not be confirmed — the customer may still be here; refresh before deleting again.'
+          : humanError({status:r.status,server:typeof dd?.error==='string'?dd.error:typeof dd?.message==='string'?dd.message:undefined,action:'Customer update',dataSafe:'The customer was not deleted.'}));
       }
     } catch {
       setErr('Could not reach the server. Check your connection and try again.');
@@ -163,13 +202,13 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'bulk-tag', ids: sentIds, tags: sentTag, mode }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok || d?.ok === false) throw new Error(humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Customer update',dataSafe:'Nothing was tagged.'}));
-      toast.success(`${mode === 'add' ? 'Tagged' : 'Untagged'} ${Number.isFinite(d.updated) ? d.updated : sentIds.length} customer(s).`);
+      if (!r.ok || d?.ok !== true) throw new Error(r.ok?'That could not be confirmed — your selection and tag are kept. Check before trying again.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Customer update',dataSafe:'Nothing was tagged.'})); // ok:'false' toasted Tagged + cleared selection (next69)
+      toast.success(`${mode === 'add' ? 'Tagged' : 'Untagged'} ${typeof d.updated==='number'&&Number.isFinite(d.updated)?Math.min(sentIds.length,Math.max(0,Math.trunc(d.updated))):sentIds.length} customer(s).`);
       // Clear only what was sent: selections/tag typed during the save
       // were wiped by a blanket clear.
       setSelected((s) => new Set([...s].filter((id) => !sentIds.includes(id))));
       setBulkTag((t) => t === sentTag ? '' : t); router.refresh();
-    } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Tagging'),'bulk'); }
+    } catch (e: any) { setErr(e?.message?.includes("didn't go through")||e?.message?.includes('could not be confirmed') ? e.message : NETWORK_ERROR('Tagging'),'bulk'); }
     finally { setBusy(false); actingRef.current = false; }
   }
   async function bulkStatusApply(status: 'blocked' | 'active') {
@@ -186,10 +225,10 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'bulk-status', ids: sentIds, status }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok || d?.ok === false) throw new Error(humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Customer update',dataSafe:'Nobody was blocked or unblocked.'}));
-      toast.success(`${status === 'blocked' ? 'Blocked' : 'Unblocked'} ${Number.isFinite(d.updated) ? d.updated : sentIds.length} customer(s).`);
+      if (!r.ok || d?.ok !== true) throw new Error(r.ok?'That could not be confirmed — your selection is kept. Check before trying again.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'Customer update',dataSafe:'Nobody was blocked or unblocked.'}));
+      toast.success(`${status === 'blocked' ? 'Blocked' : 'Unblocked'} ${typeof d.updated==='number'&&Number.isFinite(d.updated)?Math.min(sentIds.length,Math.max(0,Math.trunc(d.updated))):sentIds.length} customer(s).`);
       setSelected((s) => new Set([...s].filter((id) => !sentIds.includes(id)))); router.refresh();
-    } catch (e: any) { setErr(e?.message?.includes("didn't go through") ? e.message : NETWORK_ERROR('Customer update'),'bulk'); } finally { setBusy(false); }
+    } catch (e: any) { setErr(e?.message?.includes("didn't go through")||e?.message?.includes('could not be confirmed') ? e.message : NETWORK_ERROR('Customer update'),'bulk'); } finally { setBusy(false); }
     } finally { actingRef.current = false; }
   }
   function exportCsv() {
@@ -208,6 +247,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
     setSelected((s) => { const n = new Set([...s].filter((id) => ids.has(id))); return n.size === s.size ? s : n; });
     if (openId && !ids.has(openId)) setOpenId(null);
     if (savedId && !segments.some((x) => x.id === savedId)) setSavedId(null);
+    if (tagFilter && !rows.some((r) => (r.tags || []).some((t) => t.toLowerCase() === tagFilter.toLowerCase()))) setTagFilter('');
   }, [rows, segments]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -224,6 +264,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         ))}
       </div>
 
+      {!canManage&&<p className="muted" role="status" style={{margin:'0 0 12px'}}>Customers are view-only for staff — adding, editing and deleting customers is owner/admin only.</p>}
       <div className="row" style={{ gap: 8, flexWrap:'wrap', overflowX:'visible', width: '100%', marginBottom: 12, paddingBottom: 2 }}>
         {SEGMENTS.map((s) => (
           <button key={s} onClick={reset(() => setSegment(s))} aria-pressed={segment === s}
@@ -241,7 +282,7 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
           style={{minHeight:44,padding:'8px 14px',cursor:'pointer',...(tagFilter === t ? { background: 'var(--accent,#7c3aed)', color: '#fff' } : {})}}
           onClick={() => { setTagFilter(tagFilter === t ? '' : t); setPage(1); if (err.zone === 'list') setErr(''); }}>{t}</button>)}
       </div>}
-      {selected.size > 0 && <div className="card row" style={{ gap: 8, flexWrap:'wrap', overflowX:'visible', width: '100%', marginBottom: 12, alignItems: 'center' }}>
+      {canManage&&selected.size > 0 && <div className="card row" style={{ gap: 8, flexWrap:'wrap', overflowX:'visible', width: '100%', marginBottom: 12, alignItems: 'center' }}>
         <b>{selected.size} selected</b>
         {[...selected].some((id) => !visible.some((c) => c.id === id)) &&
           <span className="muted" style={{ fontSize: 13 }}>includes customers hidden by the current search/filters</span>}
@@ -257,22 +298,22 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
       </div>}
       <div className="row between" style={{ gap: 10, flexWrap:'wrap', width: '100%', marginBottom: 14 }}>
         <div className={styles.searchWrap}>
-          <input className="input" type="search" aria-label="Search customers" placeholder="Search name, email, phone, city…"
+          <input dir="auto" className="input" type="search" aria-label="Search customers" placeholder="Search name, email, phone, city…"
             value={q} onChange={(e) => { setQ(e.target.value); setPage(1); if (err.zone === 'list') setErr(''); }} />
           {q && <button type="button" className={styles.clearBtn} aria-label="Clear search"
-            onClick={() => { setQ(''); setPage(1); }}>×</button>}
+            onClick={() => { setQ(''); setPage(1); requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('input[aria-label="Search customers"]')?.focus()); }}>×</button>}
         </div>
         <div className="row" style={{ gap: 8, flexWrap:'wrap', width: 'auto' }}>
           <CustomSelect className="input" aria-label="Sort customers" style={{ width: 180 }} value={sort} onChange={(e) => { setSort(e.target.value as CustomerSort); setPage(1); if (err.zone === 'list') setErr(''); }}>
             {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </CustomSelect>
           {canExport&&<button className="btn secondary" style={B44} onClick={exportCsv} disabled={!visible.length}>Export shown CSV ({visible.length})</button>}
-          <button className="btn" style={B44} disabled={busy} onClick={(e) => openForm(undefined, e)}>Add customer</button>
+          {canManage&&<button className="btn" style={B44} disabled={busy} onClick={(e) => openForm(undefined, e)}>Add customer</button>}
         </div>
       </div>
       {err.zone==='list'&&err.msg && <div className="error" role="alert">{err.msg}</div>}
 
-      {showForm && (
+      {canManage&&showForm && (
         <form className={`card ${styles.formCard}`} id="cust-form" onSubmit={save} noValidate style={{ marginBottom: 20, scrollMarginTop: 16 }}>
           <h3 style={{ marginTop: 0 }}>{editing ? `Edit ${editing.name}` : 'New customer'}</h3>
           <div className="form-grid">
@@ -285,8 +326,8 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
               <div key={f.key}><label htmlFor={`cust-${f.key}`}>{f.label}</label>
                 <input id={`cust-${f.key}`} className="input" type={'type' in f ? f.type : 'text'} required={f.key === 'name' || f.key === 'email'}
                   aria-invalid={!!fieldErr} aria-describedby={fieldErr?`cust-${f.key}-err`:undefined}
-                  autoComplete={f.key==='email'?'email':f.key==='phone'?'tel':f.key==='name'?'name':f.key==='city'?'address-level2':'street-address'}
-                  value={form[f.key] || ''} onChange={(e) => { setForm({ ...form, [f.key]: e.target.value }); if (err.zone === 'form') setErr(''); }} />
+                  autoComplete="off" /* dec30-next101: customer record, not the seller — no own-profile autofill */
+                  value={form[f.key] || ''} onChange={(e) => { const v=e.target.value; setForm((f0) => ({ ...f0, [f.key]: v })); if (err.zone === 'form') setErr(''); }} />
                 {fieldErr&&<p id={`cust-${f.key}-err`} role="alert" style={{color:'#b91c1c',fontSize:13,margin:'6px 0 0'}}>{fieldErr}</p>}
               </div>);})}
           </div>
@@ -309,8 +350,8 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
         ) : (
           <table>
             <thead><tr>
-              <th><input type="checkbox" style={{width:22,height:22,margin:11}} aria-label="Select all shown" checked={pageRows.length > 0 && pageRows.every((c) => selected.has(c.id))}
-                onChange={(e) => setSelected(e.target.checked ? new Set([...selected, ...pageRows.map((c) => c.id)]) : new Set([...selected].filter((id) => !pageRows.some((c) => c.id === id))))} /></th>
+              {canManage&&<th data-select-scope="page"><input type="checkbox" style={{width:22,height:22,margin:11}} aria-label="Select all customers on this page" ref={el=>{if(el)el.indeterminate=pageRows.some(c=>selected.has(c.id))&&!pageRows.every(c=>selected.has(c.id))}} checked={pageRows.length > 0 && pageRows.every((c) => selected.has(c.id))}
+                onChange={(e) => setSelected(e.target.checked ? new Set([...selected, ...pageRows.map((c) => c.id)]) : new Set([...selected].filter((id) => !pageRows.some((c) => c.id === id))))} /></th>}
               <th>Customer</th><th>Contact</th><th>City</th><th>Segment</th><th>Tags</th><th>Orders</th>
               <th>Total spent</th><th>Avg order</th><th>Points</th><th>Last order</th><th>Actions</th>
             </tr></thead>
@@ -318,11 +359,11 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
               {pageRows.map((c, i) => (
                 <Fragment key={c.id}>
                   <tr className={styles.row} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}>
-                    <td><input type="checkbox" style={{width:22,height:22,margin:11}} aria-label={`Select ${c.name}`} checked={selected.has(c.id)}
-                      onChange={(e) => { const n = new Set(selected); if (e.target.checked) n.add(c.id); else n.delete(c.id); setSelected(n); }} /></td>
+                    {canManage&&<td><input type="checkbox" style={{width:22,height:22,margin:11}} aria-label={`Select ${c.name}`} checked={selected.has(c.id)}
+                      onChange={(e) => { const on=e.target.checked; setSelected((s0) => { const n = new Set(s0); if (on) n.add(c.id); else n.delete(c.id); return n; }); }} /></td>}
                     <td><div className="row" style={{ gap: 10 }}>
                       <span aria-hidden className={styles.avatar}>{initials(c.name)}</span>
-                      <span><Link href={`/dashboard/${slug}/customers/${c.id}`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}><b>{c.name}</b></Link><br /><span className="muted" style={{ fontSize: 12 }}>since {fmtDate(c.createdAt)}</span></span>
+                      <span><Link href={`/dashboard/${slug}/customers/${c.id}`} style={{display:'inline-flex',alignItems:'center',minHeight:44}}><b><bdi>{c.name}</bdi></b></Link><br /><span className="muted" style={{ fontSize: 13 }}>since {fmtDate(c.createdAt)}</span></span>
                     </div></td>
                     <td data-label="Contact">{c.email}{c.phone && <><br /><span className="muted">{c.phone}</span></>}</td>
                     <td data-label="City">{c.city || '—'}</td>
@@ -337,12 +378,12 @@ export default function CustomersList({ slug, rows, currency, canExport = false,
                       <button className="btn secondary small" style={B44} aria-expanded={openId === c.id} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
                         {openId === c.id ? 'Hide' : 'History'}
                       </button>
-                      <button className="btn secondary small" style={B44} disabled={busy} onClick={(e) => openForm(c, e)}>Edit</button>
-                      <button className="btn danger small" style={B44} disabled={busy} onClick={() => del(c)}>Delete</button>
+                      {canManage&&<button className="btn secondary small" style={B44} disabled={busy} onClick={(e) => openForm(c, e)}>Edit</button>}
+                      {canManage&&<button className="btn danger small" style={B44} disabled={busy} onClick={() => del(c)}>Delete</button>}
                     </div></td>
                   </tr>
                   {openId === c.id && (
-                    <tr key={c.id + '-history'}><td colSpan={12} className={styles.historyCell}>
+                    <tr key={c.id + '-history'}><td colSpan={canManage?12:11} className={styles.historyCell}>
                       <div style={{ padding: '6px 10px' }}>
                         <b>Recent orders</b>
                         {c.address && <span className="muted"> · {c.address}{c.city ? `, ${c.city}` : ''}</span>}

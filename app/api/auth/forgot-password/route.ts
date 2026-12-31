@@ -5,6 +5,7 @@ import {sameOriginOk} from '@/lib/auth-guard';
 import {isSuspended} from '@/lib/suspension';
 import {genericCodeResponse,mailUnavailableResponse,codeSendCapped,logMailFailure} from '@/lib/auth-enumeration';
 import {jsonRoute} from '@/lib/api-error';
+import {isUndeliverableEmail} from '@/lib/whatsapp-otp-shared';
 const S=z.object({email:z.string().trim().toLowerCase().email().max(254)});
 // Password reset step 1: email a 6-digit code (OtpCode purpose 'reset',
 // 10-min expiry, same code on resend, 30s anti-bomb gap — see lib/auth).
@@ -20,6 +21,7 @@ async function POSTHandler(req:Request){
  if(!p.success)return NextResponse.json({error:'Invalid email.'},{status:400});
  const email=p.data.email;
  if(process.env.NODE_ENV==='production'&&!(await mailReady()))return mailUnavailableResponse();
+ if(isUndeliverableEmail(email))return genericCodeResponse(startedAt); // next114: phone-only/reserved, reset stays email-only
  if(await codeSendCapped(req,email))return genericCodeResponse(startedAt);
  const user=await prisma.user.findUnique({where:{email}});
  if(!user||!user.emailVerifiedAt||isSuspended(user as any))return genericCodeResponse(startedAt);

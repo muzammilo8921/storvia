@@ -1,5 +1,7 @@
 import nodemailer from 'nodemailer';
-import {sanitizeHeaderValue} from './sanitize';
+import {sanitizeHeaderValue,sanitizeDisplayName} from './sanitize';
+import {singleMailAddress,cleanMailHeaders} from './mail-boundary'; // dec30-next95
+import {isUndeliverableEmail} from './whatsapp-otp-shared'; // dec31-next117
 
 /**
  * Platform SMTP config, normalized the way people actually paste values
@@ -37,7 +39,7 @@ export function normalizeSmtpEnv(env:Record<string,string|undefined>=process.env
  const rawFrom=cleanEnv(env.SMTP_FROM);
  const fromMatch=rawFrom.match(/^(.*?)\s*<\s*([^<>\s]+@[^<>\s]+)\s*>$/);
  const fromAddr=(fromMatch?fromMatch[2]:rawFrom).toLowerCase();
- const fromName=sanitizeHeaderValue((fromMatch?fromMatch[1]:'').replace(/^"|"$/g,''),80)||'Storvia';
+ const fromName=sanitizeDisplayName((fromMatch?fromMatch[1]:'').replace(/^"|"$/g,''),80)||'Storvia';
  const userIsEmail=/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(user);
  let from:string;
  if(userIsEmail&&(!fromAddr||fromAddr!==user.toLowerCase()||/@example\.(com|org|net)$/.test(fromAddr)))
@@ -123,7 +125,7 @@ async function sendViaHttpProvider(to:string,subject:string,html:string,text:str
  saved?:{provider:'brevo'|'resend';apiKey:string;fromEmail:string;fromName:string}){
  const provider=saved?.provider||httpProvider();if(!provider)return null;
  const fromEmail=saved?.fromEmail||mailFromEmail();
- const fromName=sanitizeHeaderValue(saved?.fromName||cleanEnv(process.env.MAIL_FROM_NAME),80)||'Storvia';
+ const fromName=sanitizeDisplayName(saved?.fromName||cleanEnv(process.env.MAIL_FROM_NAME),80)||'Storvia';
  if(!fromEmail)throw Object.assign(new Error(`${provider}: set MAIL_FROM_EMAIL to the verified sender address.`),{code:'MAIL_FROM_MISSING'});
  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),15000);
  try{
@@ -191,7 +193,19 @@ export interface SendMailOptions{
  * errors are not retried, they would fail identically.
  */
 export async function sendMailImmediate(to:string,rawSubject:string,html:string,text?:string,opts:{storeId?:string;headers?:Record<string,string>}={}){
- const headers=opts.headers?Object.fromEntries(Object.entries(opts.headers).map(([k,v])=>[k,sanitizeHeaderValue(String(v),500)])):undefined;
+ // dec30-next95: recipient is ONE bare mailbox or nothing sends — a
+ // stored list/group/CRLF spelling ("victim,attacker@y") was parsed by
+ // nodemailer as an address list and rerouted/copied the mail. Header
+ // names are gated too (Bcc/Reply-To via the headers bag). EENVELOPE =
+ // permanent recipient rejection: outbox dead-letters, no retry loop.
+ const addr=singleMailAddress(to);
+ // dec31-next117: central last line — reserved phone-only (.invalid
+ // embeds the full phone) and RFC special-use addresses never get
+ // mail from ANY caller (trial reminders, test sends, alerts seeded
+ // before next116). EENVELOPE: outbox dead-letters, no retry loop.
+ if(!addr||isUndeliverableEmail(addr))throw Object.assign(new Error('Invalid email address.'),{code:'EENVELOPE'});
+ to=addr;
+ const headers=opts.headers?cleanMailHeaders(opts.headers):undefined;
  let storeMailError='';
  if(opts.storeId){
   const {sendViaStoreMail}=await import('./store-mail');
@@ -221,7 +235,7 @@ export async function sendMailImmediate(to:string,rawSubject:string,html:string,
     {provider:saved.provider,apiKey:saved.apiKey,fromEmail:saved.fromEmail,fromName:saved.fromName});
    if(r)return storeMailError?{...r,via:'platform-fallback',storeMailError}:r;throw new Error('Email provider is not configured.');
   }
-  const from=`"${sanitizeHeaderValue(saved.fromName,80)||'Storvia'}" <${saved.user}>`;
+  const from=`"${sanitizeDisplayName(saved.fromName,80)||'Storvia'}" <${saved.user}>`;
   const ports=[saved.port,...((saved.port===587||saved.port===465)?[saved.port===587?465:587]:[])];
   let lastError:any=null;
   for(const port of ports){

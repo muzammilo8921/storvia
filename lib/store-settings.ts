@@ -44,7 +44,7 @@ export const defaultStoreSettings:StoreSettings={
 };
 // Strict (next51): Number([])=0 made shippingFee:[] free shipping and
 // minOrderAmount:[] lifted the minimum past its corrupt guard.
-const num=(v:any,fallback:number,min:number,max:number,corrupt=fallback)=>{if(v===''||v===null||v===undefined)return fallback;const n=parseStrictNumber(v);return n!==null?Math.min(max,Math.max(min,n)):corrupt};
+const num=(v:any,fallback:number,min:number,max:number,corrupt=fallback)=>{if(v===''||v===null||v===undefined)return fallback;const n=parseStrictNumber(v);return n!==null&&n>=0?Math.min(max,Math.max(min,n)):corrupt}; // dec29-next59: negative = corrupt side, not clamp-to-free/lifted
 const str=(v:any,max:number)=>typeof v==='string'?v.slice(0,max):'';
 // Wrong-type booleans: "false"/0 is OFF, "true"/1 is ON, absent uses the
 // fallback, any other present value fails closed (false) — codEnabled /
@@ -105,7 +105,7 @@ export const isSecretSettingsKey=(k:string)=>
  ||k==='key'||k==='slugHistory'
  ||/(^|[^a-z])(pin|cvv|cvc)([^a-z]|$)|Pin(?![a-z])|pinCode|cardNumber|cardNo$/i.test(k) // ownerPin/pinCode/cvv/cardNumber rode past; boundary keeps shipping/panel
  ||(/^bank/i.test(k)&&k!=='bankDetails'&&k!=='bankTransferEnabled')
- ||/(token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i.test(k)
+ ||/(token|secret|password|passwd|passphrase|pass|session|jwt|iban|api[-_]?key|private|credential|authorization|bearer|otp|giftcardcode|storecreditcode|checkoutkey|paymentref|securedkey|hashkey|keyhash|codehash|codeenc|salt|signing|accesskey|encryptionkey|connectionstring|databaseurl|dsn)/i.test(k)
  // batch64: pwd/cookie/auth shapes (pwdHash, sessionCookie value key
  // 'cookie', authKey/authHash) rode past; cookieConsent + author*
  // deliberately survive (auth needs a boundary/capital/digit after).

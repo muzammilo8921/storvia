@@ -1,4 +1,6 @@
 import {prisma} from './prisma';
+import {canonicalEmailIdentity,emailCandidateWhere,sameEmailIdentity} from './email-identity';
+import {findCandidate} from './candidate-scan'; // dec29-next70 paged candidate scan
 export type ReviewLike={rating:number};
 export function reviewSummary(reviews:ReviewLike[]){
  const count=reviews.length;
@@ -8,16 +10,34 @@ export function reviewSummary(reviews:ReviewLike[]){
  return {count,average:Math.round(average*10)/10,distribution,
   recommendPercent:count?Math.round(reviews.filter(r=>r.rating>=4).length/count*100):0};
 }
-/** Emails (lowercased) that actually ordered this product in this store and
- *  whose order was not cancelled/refunded — used for "Verified buyer". */
-export async function verifiedBuyerEmails(storeId:string,productId:string):Promise<Set<string>>{
- const items=await prisma.orderItem.findMany({where:{productId,order:{storeId,status:{notIn:['cancelled','refunded']}}},
-  select:{order:{select:{email:true}}}});
- return new Set(items.map(i=>i.order.email.trim().toLowerCase().replace(/\.+$/,'')).filter(Boolean)); // dotted legacy order email = same mailbox
+/** Qualifying order id for "Verified buyer", or null. dec29-next70:
+ *  the old rule counted any order not cancelled/refunded — draft,
+ *  awaiting_payment, failed, returned and plain pending/confirmed/
+ *  shipped COD all qualified, so a signed-in shopper could place a COD
+ *  order, instantly publish an auto-approved "verified" review and
+ *  collect review loyalty points, then cancel/refuse delivery and keep
+ *  both (repeat per product on one order). Verified now means the
+ *  purchase actually landed: paid OR delivered (loyalty-earn parity),
+ *  terminal states excluded either way, qty>=1. Candidate-scoped paged
+ *  scan: the old code loaded EVERY order item for the product on each
+ *  review POST; a truncated scan fails closed (not verified). The
+ *  order id rides along so review points can be ledger-tied to it and
+ *  clawed back if that order is later cancelled/refunded. */
+export async function verifiedBuyerOrderId(storeId:string,productId:string,email:string):Promise<string|null>{
+ if(!email.trim()||!canonicalEmailIdentity(email))return null;
+ const scan=await findCandidate((skip,take)=>prisma.orderItem.findMany({
+  where:{productId,quantity:{gte:1},order:{storeId,
+   status:{notIn:['cancelled','refunded','returned','draft','failed']},
+   paymentStatus:{notIn:['cancelled','refunded','failed','expired']},
+   OR:[{paymentStatus:'paid'},{status:'delivered'}],
+   AND:[{OR:emailCandidateWhere(email)}]}} as any,
+  select:{id:true,orderId:true,order:{select:{email:true}}},
+  orderBy:{id:'asc'},skip,take}),
+  (r:any)=>sameEmailIdentity(r.order?.email,email));
+ return scan.row?.orderId||null;
 }
 export async function isVerifiedBuyer(storeId:string,productId:string,email:string){
- if(!email.trim())return false;
- return (await verifiedBuyerEmails(storeId,productId)).has(email.trim().toLowerCase().replace(/\.+$/,''));
+ return !!(await verifiedBuyerOrderId(storeId,productId,email));
 }
 /** Public shape: never leak authorEmail to the storefront. */
 export function publicReview(r:any){

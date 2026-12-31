@@ -1,0 +1,48 @@
+/* next135 zohaib — public pages + mobile visual QA.
+   Fresh angle: printing public pages. FAQ/privacy/terms already
+   print clean (header/nav hidden, answers expanded), but home,
+   support and docs print their interactive controls: home prints
+   7 theme-filter pills, 9 "Preview" overlay buttons, the apps
+   search + category select and the full footer nav; support
+   prints the search field and the whole "Open a ticket" form
+   (7 fields + Send button); docs prints its Copy button and
+   footer. None of that does anything on paper — it just takes
+   pages. Hide the controls, keep the content (theme miniatures
+   sit under the Preview overlay and stay), drop card shadows,
+   and keep pricing/feature cards from splitting across pages.
+   Screen rendering untouched. Pricing copy untouched: Growth
+   Rs 1,499 / Pro Rs 3,499 identical features, free first month
+   no card, Pakistan plan payment not confirmed. */
+
+@media print {
+  /* Home / FAQ shell: filters, app search, preview overlays, footer */
+  .sv-home .sv-tstore-filters,
+  .sv-home .sv-apps-tools,
+  .sv-home .sv-tcard-open,
+  .sv-home footer {
+    display: none !important;
+  }
+
+  /* Support: search field + ticket form panel */
+  .auth-glass .help-search,
+  .auth-glass .inner-panel:has(.guest-form) {
+    display: none !important;
+  }
+
+  /* Docs / blog: copy button + footer */
+  .sv-docs-copy,
+  .sv-docs-footer {
+    display: none !important;
+  }
+
+  /* Paper: no drop shadows, cards don't split across pages */
+  .sv-home .sv-card,
+  .sv-home .sv-plan,
+  .sv-home .sv-tcard,
+  .sv-home .sv-dash,
+  .sv-home .sv-final,
+  .auth-glass .inner-panel {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}

@@ -2,10 +2,13 @@ import {NextResponse} from 'next/server';import {z} from 'zod';import {prisma} f
 import {readJsonCapped} from '@/lib/capped-body';
 import {clientIp} from '@/lib/rate-limit';import {sharedRateLimited} from '@/lib/auth-guard';
 import {loyaltyEnabled,loyaltyConfig,awardReviewPoints} from '@/lib/loyalty';import {hasApp} from '@/lib/apps';
-import {isVerifiedBuyer,publicReview,looksLikeSpam} from '@/lib/reviews';
-import {jsonRoute} from '@/lib/api-error';import {getCustomerSession} from '@/lib/customer-account';
+import {verifiedBuyerOrderId,publicReview,looksLikeSpam} from '@/lib/reviews'; // dec29-next70
+import {jsonRoute} from '@/lib/api-error';import {isStorefrontClosed} from '@/lib/tenant'; // dec31-next112
+import {getCustomerSession} from '@/lib/customer-account';
 import {sessionIsMember} from '@/lib/member-access';
 import {isProductLive} from '@/lib/products';
+import {canonicalEmailIdentity,emailCandidateWhere,sameEmailIdentity} from '@/lib/email-identity';
+import {findCandidate} from '@/lib/candidate-scan'; // dec29-next68
 const S=z.object({productId:z.string().min(1),authorName:z.string().trim().min(2).max(80),
  authorEmail:z.string().trim().max(254).refine(v=>!v||z.string().email().safeParse(v).success).optional().default(''), // dec29-next51: UI email optional hai (sirf Verified badge) — khaali email par review 400 ho jata tha
  rating:z.number().int().min(1).max(5),title:z.string().trim().max(120).optional().default(''),
@@ -13,7 +16,8 @@ const S=z.object({productId:z.string().min(1),authorName:z.string().trim().min(2
 async function gatedStore(slug:string){
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store)return {error:NextResponse.json({error:'Store not found'},{status:404})};
- if((store as any).status!=='active')return {error:NextResponse.json({error:'Store not found'},{status:404})};
+ // dec31-next112: closed/paused store takes no review reads/writes (points incl.).
+ if(isStorefrontClosed(store as any))return {error:NextResponse.json({error:'Store not found'},{status:404})};
  if(!hasApp(store as any,'reviews'))
   return {error:NextResponse.json({error:'Reviews are off for this store.'},{status:403})};
  return {store};
@@ -37,9 +41,9 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  const prod=await productGate(store!.id,productId);
  if(!prod)return NextResponse.json({error:'Product not found'},{status:404});
  if((prod as any).reviewsEnabled===false)return NextResponse.json({error:'Reviews are off for this product.'},{status:403});
- const rating=Math.min(5,Math.max(0,Number(q.get('rating'))||0));
+ const rating=Math.min(5,Math.max(0,Math.floor(Number(q.get('rating'))||0))); // dec30-next94: fractional rating reached Prisma where
  const page=Math.min(500,Math.max(1,Math.floor(Number(q.get('page'))||1))); // bounded skip: page=1e9 was an unbounded-offset DB probe
- const perPage=Math.min(50,Math.max(1,Number(q.get('perPage'))||10));
+ const perPage=Math.min(50,Math.max(1,Math.floor(Number(q.get('perPage'))||10))); // dec30-next94: fractional take threw -> 500
  const sort=q.get('sort')||'newest';
  const orderBy:any=sort==='oldest'?{createdAt:'asc'}:sort==='highest'?[{rating:'desc'},{createdAt:'desc'}]
   :sort==='lowest'?[{rating:'asc'},{createdAt:'desc'}]
@@ -96,7 +100,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // per-IP 20/hour/store bounds rotation while leaving shared-NAT
  // shoppers room. Charged before product lookup: burns only own IP.
  if(await sharedRateLimited(null,'review-ip:'+slug,clientIp(req.headers),20,3600_000)
-  ||await sharedRateLimited(null,'review:'+slug,p.data.productId+':'+p.data.authorEmail.toLowerCase(),3,3600_000))
+  ||await sharedRateLimited(null,'review:'+slug,p.data.productId+':'+canonicalEmailIdentity(p.data.authorEmail),3,3600_000)) // dec29-next57: alias rotations share the mailbox cap
   return NextResponse.json({error:'Too many reviews. Please try again later.'},{status:429});
  const prod=await productGate(store!.id,p.data.productId);
  if(!prod)return NextResponse.json({error:'Product not found'},{status:404});
@@ -105,13 +109,22 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const session=await getCustomerSession(store!.id).catch(()=>null);
  const authenticated=!!session&&String((session as any).email||'').toLowerCase()===email;
  // One review per buyer email per product: resubmitting updates it instead of duplicating.
- const existing=email?await prisma.review.findFirst({where:{storeId:store!.id,productId:p.data.productId,
-  authorEmail:{equals:email}}}) : null;
+ // dec29-next57: one review per mailbox per product — alias resubmit
+ // duplicated the review (and, verified, its points/badge).
+ const existingScan=email?await findCandidate((skip,take)=>prisma.review.findMany({where:{storeId:store!.id,productId:p.data.productId,
+  OR:emailCandidateWhere(email).map((c:any)=>({authorEmail:c.authorEmail||c.email}))},orderBy:{id:'asc'},skip,take}),
+  (r:any)=>sameEmailIdentity(r.authorEmail,email)) : {row:null,truncated:false};
+ // Truncated: an existing (possibly seller-hidden) review may be
+ // unseen — creating would duplicate it / resurrect hidden + points.
+ if(existingScan.truncated&&!existingScan.row)
+  return NextResponse.json({ok:true,updated:false,verified:false,status:'pending',pointsAwarded:0});
+ const existing=existingScan.row;
  const data:any={authorName:p.data.authorName,authorEmail:email,rating:p.data.rating,title:p.data.title,body:p.data.body};
  // Anti-spam/impersonation: only a verified buyer publishes instantly.
  // Everyone else (incl. edits claiming someone else's email) goes to the
  // seller's moderation queue as 'pending' — never auto-approved.
- const verified=authenticated&&await isVerifiedBuyer(store!.id,p.data.productId,email);
+ const verifiedOrderId=authenticated?await verifiedBuyerOrderId(store!.id,p.data.productId,email):null; // dec29-next70: paid/delivered only
+ const verified=!!verifiedOrderId;
  data.verifiedBuyer=verified; // badge/points/auto-approve all key off the session, never the typed email
  // Seller-hidden is a moderation decision: a verified buyer editing the
  // review must not resurrect it to approved (points included) — only the
@@ -125,7 +138,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  let pointsAwarded=0;
  if(status==='approved'&&verified&&loyaltyEnabled(store as any)){
   const rp=loyaltyConfig(store as any).reviewPoints;
-  if(rp>0)pointsAwarded=await awardReviewPoints(store!.id,email,review.id,rp).catch(()=>0);
+  if(rp>0)pointsAwarded=await awardReviewPoints(store!.id,email,review.id,rp,verifiedOrderId||undefined).catch(()=>0); // dec29-next70: order-tied, clawed on reversal
  }
  return NextResponse.json({ok:true,updated:!!existing,verified,status,pointsAwarded,
   review:publicReview(review)});

@@ -18,5 +18,8 @@ export const THEME_IMAGES:Record<string,{src:string;alt:string;width:number;heig
   market:{src:'/home-46.webp',alt:'Market theme preview — dark header, orange deals, dense grid',width:1200,height:800},
   studio:{src:'/home-28.webp',alt:'Studio theme — white home-showroom storefront with blue and yellow accents',width:1200,height:800},
 };
-export const themeImage=(key?:string|null)=>THEME_IMAGES[key||'']||THEME_IMAGES.minimal;
+// dec30-next78: THEME_IMAGES['constructor'] is a function, rendered as
+// the preview image; unknown presets keep the minimal fallback.
+export const themeImage=(key?:string|null)=>
+  (key&&Object.prototype.hasOwnProperty.call(THEME_IMAGES,key)?THEME_IMAGES[key]:THEME_IMAGES.minimal);
 export const isThemeImage=(url?:string|null)=>!!url&&(url.startsWith('/themes/')||Object.values(THEME_IMAGES).some(t=>t.src===url));

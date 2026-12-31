@@ -16,12 +16,13 @@ export async function generateMetadata({params}:{params:Promise<{storeSlug:strin
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const store=await getStore(storeSlug);if(!store)notFound();
  const pages=await prisma.page.findMany({where:{storeId:store.id}});
+ const enc=encodeURIComponent(storeSlug);const storeName=typeof store.name==='string'?store.name.slice(0,80):'Store'; // dec30-next86 slug raw/be-had naam
  const visible=POLICY_DEFS.filter(def=>{const p=findPolicyPage(pages,def);return !p||isLive(p)});
  return <div className={styles.wrap}>
   <h1>Store ki policies</h1>
-  <p className={`muted ${styles.lede}`}>{store.name} se order ki sab baatein — wapsi, delivery, privacy aur rabta.</p>
+  <p className={`muted ${styles.lede}`}>{storeName} se order ki sab baatein — wapsi, delivery, privacy aur rabta.</p>
   {visible.length?<div className={styles.grid}>
-   {visible.map(def=><Link key={def.key} href={`/s/${storeSlug}/policies/${def.slug}`} className={styles.card}>
+   {visible.map(def=><Link key={def.key} href={`/s/${enc}/policies/${def.slug}`} className={styles.card}>
     <span className={styles.icon}><PolicyIcon policyKey={def.key}/></span>
     <span className={styles.cardText}>
      <strong className={styles.cardTitle}>{POLICY_ROMAN[def.key].title}</strong>
@@ -31,8 +32,8 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
    </Link>)}
   </div>:<div className={styles.empty}><p style={{margin:'0 0 14px'}}>Is store ne abhi koi policy nahi lagayi. Order ke baray mein sawal ho to pehle store se confirm kar lein — wapsi aur delivery ki sharaait order se pehle poochna sab se behtar hai.</p>
    <p style={{display:'flex',gap:10,flexWrap:'wrap',justifyContent:'center',margin:0}}>
-    <Link className="btn" href={`/s/${storeSlug}/shop`} style={{minHeight:52,alignItems:'center'}}>Dukan dekhein</Link>
-    <Link className="btn secondary" href={`/s/${storeSlug}/track`} style={{minHeight:52,alignItems:'center'}}>Order track karein</Link>
+    <Link className="btn" href={`/s/${enc}/shop`} style={{minHeight:52,alignItems:'center'}}>Dukan dekhein</Link>
+    <Link className="btn secondary" href={`/s/${enc}/track`} style={{minHeight:52,alignItems:'center'}}>Order track karein</Link>
    </p></div>}
  </div>;
 }

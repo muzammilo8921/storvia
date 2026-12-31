@@ -10,7 +10,9 @@ import {matchesSettingsQuery} from '@/lib/settings-search';
 type Item={href:string;label:string;icon:string;badge?:number;badgeLabel?:string;alert?:boolean;exact?:boolean};
 type Group={title:string;items:Item[]};
 
-export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;stores:number;subscribers:number;pendingOrders?:number;openTickets?:number;pendingPayments?:number}}){
+export function OwnerSidebar({email:rawEmail,counts:rawCounts}:{email:string;counts:{users:number;stores:number;subscribers:number;pendingOrders?:number;openTickets?:number;pendingPayments?:number}}){
+ const email=typeof rawEmail==='string'?rawEmail:'';
+ const counts=(rawCounts&&typeof rawCounts==='object'?rawCounts:{}) as typeof rawCounts; // counts:null crashed the rail (next85)
  const pathname=usePathname()||'/owner';
  const router=useRouter();
  const [collapsed,setCollapsed]=useState(false);
@@ -42,7 +44,8 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
   '/owner/settings':'settings otp code password email stripe',
  };
  const cleanCount=(n?:number)=>typeof n==='number'&&Number.isFinite(n)&&n>0?Math.floor(n):0;
- const fmt=(n:number)=>n>=1000?`${(n/1000).toFixed(n>=10000?0:1).replace(/\.0$/,'')}k`:String(n);
+ const fmt=(n:number)=>n>=999500?`${Math.min(999,Math.max(1,Math.round(n/1000000)))}M`
+  :n>=1000?`${(n/1000).toFixed(n>=10000?0:1).replace(/\.0$/,'')}k`:String(n); // 1e21 badge wall (next85)
  useEffect(()=>{try{setCollapsed(localStorage.getItem('storvia-owner-sidebar')==='collapsed')}catch{}},[]);
  const toggle=()=>{setQuery('');setCollapsed(c=>{try{localStorage.setItem('storvia-owner-sidebar',c?'open':'collapsed')}catch{};return !c})};
  useEffect(()=>{setQuery('')},[pathname]); // a stale filter would hide the new page's own pill
@@ -51,7 +54,9 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
   const onKey=(e:KeyboardEvent)=>{
    const t=e.target as HTMLElement|null;
    const typing=!!t&&(/INPUT|TEXTAREA|SELECT/.test(t.tagName)||t.isContentEditable);
-   if(e.key==='/'&&!typing&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+   if(e.key==='/'&&!typing&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.isComposing
+    &&!window.matchMedia('(max-width:820px)').matches // hidden sidebar: '/' only ate the key
+    &&!document.querySelector('[aria-modal="true"],.sv-select-menu')){ // dialog/menu owns keyboard
     e.preventDefault();
     if(collapsed){wantFocus.current=true;setCollapsed(false);
      try{localStorage.setItem('storvia-owner-sidebar','open')}catch{}}
@@ -63,7 +68,9 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
  },[collapsed]);
  useEffect(()=>{if(!collapsed&&wantFocus.current){wantFocus.current=false;searchRef.current?.focus()}},[collapsed]);
  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{const t=e.target as HTMLElement|null;
-   if(e.key==='['&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&t&&!/INPUT|TEXTAREA|SELECT/.test(t.tagName)&&!t.isContentEditable)toggle()};
+   if(e.key==='['&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.isComposing&&t&&!/INPUT|TEXTAREA|SELECT/.test(t.tagName)&&!t.isContentEditable
+    &&!window.matchMedia('(max-width:820px)').matches
+    &&!document.querySelector('[aria-modal="true"],.sv-select-menu'))toggle()};
   window.addEventListener('keydown',onKey);return ()=>window.removeEventListener('keydown',onKey)},[]);
  useEffect(()=>{if(window.innerWidth<=820)asideRef.current?.querySelector('.osb-active')
    ?.scrollIntoView({behavior:'smooth',inline:'center',block:'nearest'})},[pathname]);
@@ -223,10 +230,12 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
   `}</style>
   <Link href="/" className="osb-logo"><img src="/logo-96.webp" alt="Storvia" width={34} height={34} decoding="async"/><span>Storvia</span></Link>
   <div className="osb-badge-owner"><b>OWNER PANEL · WHOLE PLATFORM</b><span>{email}</span></div>
-  {!collapsed&&<input ref={searchRef} className="osb-search" type="search" value={query} placeholder="Find a page…  ( / )"
+  {!collapsed&&<input dir="auto" ref={searchRef} className="osb-search" type="search" value={query} placeholder="Find a page…  ( / )"
     aria-label="Filter owner pages" aria-describedby={q?'osb-search-hint':undefined}
     onChange={e=>setQuery(e.target.value)}
-    onKeyDown={e=>{if(e.key==='Enter'&&firstMatch){e.preventDefault();
+    onKeyDown={e=>{if(e.nativeEvent.isComposing||e.keyCode===229)return;
+     if(e.key==='Enter'&&firstMatch){e.preventDefault();
+     if(isActive(firstMatch))return; // already here: no guard prompt
      // Click the real nav link so the unsaved-changes guard runs;
      // router.push jumped straight past it and discarded edits.
      const link=asideRef.current?.querySelector<HTMLAnchorElement>(`a[href="${firstMatch.href}"]`);
@@ -234,7 +243,7 @@ export function OwnerSidebar({email,counts}:{email:string;counts:{users:number;s
   {!collapsed&&q&&<p className="osb-search-hint" id="osb-search-hint" role="status">
    {firstMatch?<><kbd>Enter</kbd> opens <b>{firstMatch.label}</b> · {matchCount} match{matchCount===1?'':'es'}</>
     :<>No matches — <kbd>Esc</kbd> clears</>}</p>}
-  {groups.length===0&&<p className="osb-empty" role="status">No page matches “{query}”.</p>}
+  {groups.length===0&&<p className="osb-empty" role="status" style={{overflowWrap:'anywhere'}}>No page matches “{query.trim().slice(0,60)}{query.trim().length>60?'…':''}”.</p>}
   {groups.map((g,gi)=><div key={g.title}>
    <h4>{g.title}</h4>
    <nav aria-label={g.title}>{g.items.map((i,ii)=>{

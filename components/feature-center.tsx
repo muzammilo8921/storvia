@@ -6,11 +6,14 @@
 // 1000 = 800 seller + 200 owner; seller panel indexes its 800.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import Link from 'next/link';
-import {FEATURE_CATEGORIES, FEATURES, featureHref, type FeatureAudience} from '@/lib/features-catalog';
+import {FEATURE_CATEGORIES, FEATURES, featureHref, staffCanOpenFeature, type FeatureAudience} from '@/lib/features-catalog';
 
-export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat: initialCatRaw = 'all', initialQ: initialQRaw = '', initialFeature: initialFeatureRaw = ''}:
+export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat: initialCatRaw = 'all', initialQ: initialQRaw = '', initialFeature: initialFeatureRaw = '', initialPinned: initialPinnedRaw = '', canManage = true}:
   {audience: FeatureAudience | 'all'; slug?: string; initialCat?: string;
-   initialQ?: string; initialFeature?: string}) {
+   initialQ?: string; initialFeature?: string; initialPinned?: string;
+   /* dec31-next123: plain staff get only rows whose Open page they may
+      actually open (454/800 bounced to owner/admin-only before). */
+   canManage?: boolean}) {
   /* ?q=a&q=b arrives as string[] despite the type (shared/crafted
      link): q.trim crashed Features ERROR 500 (next45 probe).
      Non-text props fall back, never crash the index. */
@@ -22,15 +25,21 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
   const initialCat = typeof initialCatRaw === 'string' ? initialCatRaw.trim().toLowerCase() : 'all';
   const initialQ = typeof initialQRaw === 'string' ? initialQRaw : '';
   const initialFeature = typeof initialFeatureRaw === 'string' ? initialFeatureRaw.trim().toLowerCase() : '';
-  const cats = FEATURE_CATEGORIES.filter(c => audience === 'all' || c.audience === audience);
-  const all = FEATURES.filter(f => audience === 'all' || f.audience === audience);
+  const catalogAll = FEATURES.filter(f => audience === 'all' || f.audience === audience);
+  const all = canManage ? catalogAll : catalogAll.filter(staffCanOpenFeature);
+  const cats = FEATURE_CATEGORIES.filter(c =>
+    (audience === 'all' || c.audience === audience) &&
+    (canManage || all.some(f => f.category === c.id)));
   const deepCat = FEATURES.find(f => f.id === initialFeature)?.category;
   const [cat, setCat] = useState(deepCat && cats.some(c => c.id === deepCat) ? deepCat
     : cats.some(c => c.id === initialCat) ? initialCat : 'all');
   const deep = all.find(f => f.id === initialFeature);
   const [q, setQ] = useState(deep ? '' : initialQ.slice(0, 80));
   const [highlight, setHighlight] = useState(deep?.id || '');
-  const [pinnedOnly, setPinnedOnly] = useState(false);
+  /* Pinned was the one filter not in the URL: reload/share dropped
+     it while cat/q/f survived (next87 probe). */
+  const [pinnedOnly, setPinnedOnly] = useState(
+    typeof initialPinnedRaw === 'string' && initialPinnedRaw.trim() === '1');
   /* Just-unpinned rows kept in the Pinned view: unpinning there made
      the row vanish under the finger with no way to undo a mis-tap. */
   const [kept, setKept] = useState<string[]>([]);
@@ -46,7 +55,7 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
      store A's pins in store B (same browser). Key by store too;
      the old shared key is read once as a fallback so existing
      pins are not lost. */
-  const pinKey = `storvia-feature-pins-${audience}${slug ? `-${slug}` : ''}`;
+  const pinKey = `storvia-feature-pins-${audience}${slug ? `-${slug}` : ''}${canManage ? '' : '-staff'}`;
   const legacyPinKey = `storvia-feature-pins-${audience}`;
 
   useEffect(() => {
@@ -59,15 +68,43 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
          "★ Pinned (3)" for one pinned feature. */
       const loaded = Array.isArray(saved) ? [...new Set(saved.filter((id): id is string =>
         typeof id === 'string' && valid.has(id)))] : [];
+      pinsRef.current = loaded;
       setPins(loaded); setSortPins(loaded);
     } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pinKey]);
+  const pinsRef = useRef<string[]>([]);
+  /* Multi-tab: a pin made in another tab never arrived here, and
+     pinning here then overwrote that tab's pin from the stale list
+     (next88 probe: Pinned stayed (0) after the other tab pinned).
+     The storage event is the other tab telling us — adopt its list. */
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== pinKey) return;
+      try {
+        const saved: unknown = JSON.parse(e.newValue ?? '[]');
+        const valid = new Set(all.map(f => f.id));
+        const loaded = Array.isArray(saved) ? [...new Set(saved.filter((id): id is string =>
+          typeof id === 'string' && valid.has(id)))] : [];
+        pinsRef.current = loaded; setPins(loaded);
+      } catch { /* corrupt other-tab value: keep ours */ }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinKey]);
   const [pinNote, setPinNote] = useState('');
+  /* pins is state: two pin taps in the same tick (two rows, one
+     double-tap sweep) both read the same stale list, so the second
+     overwrote the first in state AND storage — Pinned (1) for two
+     pins (next85 probe). A ref mirror is the synchronous truth. */
+
   const togglePin = (id: string) => {
-    if (pinnedOnly && pins.includes(id)) setKept(k => k.includes(id) ? k : [...k, id]);
+    const cur = pinsRef.current;
+    if (pinnedOnly && cur.includes(id)) setKept(k => k.includes(id) ? k : [...k, id]);
     else setKept(k => k.filter(x => x !== id));
-    const next = pins.includes(id) ? pins.filter(x => x !== id) : [...pins, id];
+    const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+    pinsRef.current = next;
     setPins(next);
     /* Storage full/blocked silently ate the pin: it showed ★ now and
        was gone next visit. Say it only lasts this visit. */
@@ -82,10 +119,16 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
      features. Expand each word to its catalogue synonyms (any match). */
   const SYNONYMS: Record<string, string[]> = {
     coupon: ['discount'], promo: ['discount'], voucher: ['discount', 'gift'],
+    shehar: ['shipping zone', 'city'], khabar: ['order notifications', 'notification'],
+    charges: ['shipping rate', 'fee', 'charge', 'shipping', 'rate'], option: ['option'],
+    number: ['phone', 'whatsapp', 'tracking'], account: ['account'], stock: ['stock'],
     jazzcash: ['payment'], easypaisa: ['payment'], bank: ['payment'],
     /* 'cod' as a substring matched every discount CODE row (13 rows,
        led by Create discount code) — match COD phrases, not letters. */
     cod: ['cash on delivery', 'cod fee', 'cod vs', 'for cod'], customize: ['theme'], customise: ['theme'],
+    /* next99: "template" (the Shopify word) found only Edit email
+       templates — theme rows never showed. */
+    template: ['theme', 'template'], templates: ['theme', 'template'],
     activate: ['theme', 'live'], delivery: ['shipping', 'delivery', 'cod'],
     courier: ['shipping'], sms: ['notification', 'whatsapp'],
     bill: ['billing', 'invoice'], plan: ['billing', 'plan'],
@@ -98,7 +141,10 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
        Variants & Media category label. Name words only. */
     tasveer: ['product image', 'gallery', 'image'], rang: ['color', 'colour'],
     pata: ['address'], fees: ['billing plan', 'compare growth and pro', 'fee'],
-    qeemat: ['price'], dukaan: ['store'], grahak: ['customer'],
+    qeemat: ['price'], dukaan: ['store'],
+    /* next94 numeric probe: "20 percent"/"tax percent" empty —
+       percent names percentage-discount / tax rows. */
+    percent: ['percentage discount', 'tax rate'], grahak: ['customer'],
     paisa: ['payment'], paisay: ['payment'], order: ['order'],
     slider: ['hero', 'slideshow'], instagram: ['social'], facebook: ['social', 'pixel'],
     tiktok: ['social', 'pixel'], barcode: ['sku', 'label'], print: ['print'], favicon: ['logo'],
@@ -133,7 +179,7 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     name: ['name', 'domain', 'store'],
     track: ['tracking', 'track', 'order'], menu: ['menu', 'header', 'footer'],
     header: ['header', 'menu'], excel: ['csv', 'export', 'download'],
-    team: ['staff', 'team'], charges: ['charge', 'shipping', 'fee', 'rate'],
+    team: ['staff', 'team'],
     khatam: ['stock', 'out-of-stock'],
     /* jan14: everyday searches that returned nothing — "hero image",
        "footer menu", "add staff", "size chart", "bulk edit",
@@ -193,14 +239,14 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
        "migrate", "ebook" (matched Rebook/Facebook by substring!),
        "pos" (47 blog-post rows by substring — POS rows only now). */
     close: ['pause', 'delete the store'],
-    options: ['option'], option: ['option'],
+    options: ['option'],
     backup: ['snapshot', 'export store'], restore: ['restore', 'snapshot'],
     user: ['staff', 'role'], users: ['staff', 'role'],
     guide: ['size', 'option'],
     /* 'rate' alone matched "Generate a random code" for "cod fee". */
     fee: ['fee', 'shipping rate'],
     star: ['rating', 'review'], reward: ['loyalty', 'points'],
-    mode: ['mode', 'pause', 'store'], number: ['phone', 'whatsapp', 'tracking'],
+    mode: ['mode', 'pause', 'store'],
     hide: ['visibility', 'hide', 'status'], sold: ['out-of-stock'],
     group: ['segment', 'group'], vip: ['segment', 'loyalty'],
     rider: ['courier'], shipment: ['shipping', 'courier', 'fulfil'],
@@ -227,7 +273,11 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     stripe: ['card payments', 'payment provider', 'stripe'],
     banner: ['banner', 'hero'],
     slideshow: ['banner section', 'homepage section'],
-    page: ['page', 'section'],
+    /* next62: "refund policy page" / "about page likho" empty —
+       the row is Edit refund policy / Edit about page, no "page"
+       in the name. Page-type rows count. */
+    page: ['page', 'section', 'policy', 'about', 'faq', 'privacy', 'terms'],
+    about: ['about page', 'about'],
     program: ['loyalty', 'membership', 'subscription'],
     box: ['bundle', 'subscription'],
     custom: ['custom'],
@@ -323,7 +373,7 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     city: ['shipping zone', 'city', 'location'],
     karachi: ['shipping zone', 'delivery'], lahore: ['shipping zone', 'delivery'],
     islamabad: ['shipping zone', 'delivery'],
-    country: ['country', 'market'], account: ['account'],
+    country: ['country', 'market'],
     generate: ['generate', 'sku', 'code'],
     /* next19 probe (~33 fresh Roman/Urdu queries; token/advance/
        baki/udhaar/tankhwah/mehngai/khata stay honest no-match):
@@ -365,6 +415,14 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     /* Harness probe: "saste kapray" still empty — kapray was only
        mapped in the editor picker, not here. */
     kapray: ['product', 'collection'],
+    /* next62: halat (order status), card, policy, kapron (kapray
+       variant), draft theme, delivery charge — rows exist. */
+    halat: ['order status', 'track a parcel', 'tracking'],
+    card: ['card payments', 'payment'],
+    policy: ['policy', 'return policy', 'refund policy'],
+    kapron: ['product', 'collection'],
+    draft: ['theme draft', 'make a theme live', 'draft'],
+    charge: ['shipping rate', 'fee', 'charge', 'free-shipping'],
     /* next29 probe (~110 fresh queries; warranty/appointment/table
        booking/restaurant/grocery/shoes/watch store stay honest
        no-match): "upgrade/downgrade plan", "publish theme",
@@ -486,18 +544,68 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
        found nothing, rate-kam/naya-order led wrong. */
     naraz: ['support ticket', 'return'],
     likhni: ['edit return policy', 'policy pages', 'page'],
-    policy: ['policy pages', 'edit return policy', 'edit refund policy'],
     chota: ['size', 'option'], choti: ['size', 'option'],
     footer: ['footer', 'set store phone', 'set support phone'],
     /* next52 Roman probe (30 fresh queries, 13 empty): halat/waqt/
        saaf/offer/rokna/kaam found nothing though rows exist;
        dukaan ki timing stays honest no-match (no opening-hours row). */
-    halat: ['change order status', 'see all orders'],
     waqt: ['delivery estimate', 'delivery'],
     saaf: ['product image', 'gallery', 'image'],
     offer: ['discount', 'announce a sale', 'offer'],
     rokna: ['deactivate staff', 'remove a staff'],
     kaam: ['invite a staff', 'staff'],
+    /* next60 Roman probe (30 fresh; 21 empty/wrong-lead): design/
+       scheme/slide/patti/screen/kapron/ramzan/pohchana/tareeqa/
+       khabar/likhai/site words found nothing though rows exist. */
+    design: ['theme', 'pick a theme', 'make a theme live'],
+    scheme: ['store colours', 'colour', 'color'],
+    slide: ['banner section', 'hero section'],
+    patti: ['announcement bar', 'header'],
+    screen: ['preview storefront on mobile', 'mobile'],
+    chhoti: ['preview storefront on mobile', 'mobile'],
+    ramzan: ['discount', 'countdown', 'sale'],
+    pohchana: ['shipping', 'delivery', 'free-shipping'],
+    tareeqa: ['payment method', 'cash on delivery'],
+    likhai: ['store fonts', 'font'],
+    style: ['store fonts', 'theme'],
+    site: ['preview storefront', 'storefront'],
+    gayab: ['remove a homepage section', 'hide'],
+    /* next63 Roman probe (30 fresh, 16 empty): paise (not just
+       paisa/paisay), talash, dhoondo, mobile, naraz/jawab. */
+    paise: ['payment', 'refund'], talash: ['search', 'seo'],
+    dhoondo: ['search'], dhoondho: ['search'],
+    dukandaar: ['store'],
+    /* next93 Roman probe (36 fresh queries; zamanat/garanti warranty,
+       qist/advance/udhaar, sahulat/asaani/rasai stay honest
+       no-match): sajawat/sajana/shakal/look (theme rows exist),
+       pasandeeda/pasand (wishlist), bharosa/sitara/tareef/raye
+       (review/rating rows), toota/kharab/phata (damage/return),
+       dhoka/nakli (block-a-customer row), karobar/tijarat (store),
+       muddat/mohlat (trial/grace days-left), tareekh (days left),
+       nuqsan/ghaata (sales report, like munafa), mehfooz
+       (snapshot/backup), chunna (pick a theme), darwaze (COD at
+       the door), pohanch (tracking), cheezein/cheezon (cheez
+       plural — singular() only strips a trailing s). */
+    sajawat: ['theme', 'pick a theme'], sajana: ['theme', 'pick a theme'],
+    shakal: ['theme', 'pick a theme'], look: ['theme', 'pick a theme'],
+    pasandeeda: ['wishlist'], pasand: ['wishlist'],
+    bharosa: ['review', 'rating', 'testimonial'],
+    sitara: ['rating', 'review'], tareef: ['review', 'testimonial'],
+    raye: ['review'],
+    toota: ['damage', 'return'], kharab: ['damage', 'return'],
+    phata: ['damage', 'return'],
+    dhoka: ['block a customer'], nakli: ['block a customer'],
+    karobar: ['store'], tijarat: ['store'],
+    muddat: ['trial', 'days left'], mohlat: ['grace', 'trial', 'days left'],
+    tareekh: ['days left', 'trial', 'invoice'],
+    nuqsan: ['sales report', 'revenue'], ghaata: ['sales report', 'revenue'],
+    mehfooz: ['snapshot', 'export store'],
+    chunna: ['pick a theme', 'theme'],
+    darwaza: ['cash on delivery', 'shipping'],
+    darwaze: ['cash on delivery', 'shipping'],
+    pohanch: ['tracking', 'track a parcel', 'delivery'],
+    pohnch: ['tracking', 'track a parcel', 'delivery'],
+    cheezein: ['product', 'collection'], cheezon: ['product', 'collection'],
   };
   /* Plurals are how people type: "coupons", "themes", "invoices",
      "categories" matched nothing (catalogue words are singular). */
@@ -517,7 +625,7 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     'order tracking': ['tracking', 'track a parcel'],
     'track my order': ['tracking', 'track a parcel'],
     'whatsapp order': ['whatsapp'], 'order on whatsapp': ['whatsapp'],
-    'delivery time': ['shipping rate', 'shipping zone', 'delivery'],
+    'delivery time': ['see delivery estimate', 'add a shipping rate', 'add a shipping zone'],
     /* "free month" is how the plan is sold everywhere on the site, but
        no catalogue row contains both words — it found nothing. The
        rows are "See trial status / See trial days left" in Billing. */
@@ -587,7 +695,6 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     'offer expiry': ['discount expiry', 'expiry'],
     'sale end date': ['countdown', 'discount expiry'],
     'top strip': ['announcement'],
-    'header logo': ['logo', 'header'],
     'mobile menu': ['menu', 'navigation'],
     'search icon': ['edit header'],
     'cart icon': ['edit header', 'cart'],
@@ -631,6 +738,10 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     'mobile number': ['phone', 'whatsapp'],
     'expiry date': ['expiry'],
     'trial khatam': ['trial'], 'free month khatam': ['trial'],
+    /* next93: word-wise AND killed these — no row says wishlist +
+       product, or trial + out-of-stock (khatam). Name-only phrases. */
+    'pasandeeda cheezein': ['wishlist'], 'pasandeeda cheez': ['wishlist'],
+    'muddat khatam': ['trial'], 'mohlat khatam': ['trial', 'grace'],
     'percentage off': ['discount'],
     'gift card sell': ['gift card'], 'sell gift card': ['gift card'],
     'international order': ['shipping zone', 'market'],
@@ -681,6 +792,28 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     'frequently bought': ['cross-sell', 'upsell'],
     'recommended products': ['cross-sell', 'upsell'],
     'similar products': ['cross-sell', 'upsell'],
+    /* next61 Roman 30 fresh: 21 empty before (3 honest empty —
+       hide-price, photo-resize, opening-hours have no seller rows).
+       Raw phrase keys, like the next49 entries above. */
+    'grahak ko message bhejo order ka': ['resend order email', 'order confirmation'],
+    'menu mein naya page jodo': ['add page to menu'],
+    'delivery ke paise alag rakho shehar ke hisab se': ['shipping zone', 'shipping rate'],
+    'coupon sirf pehle order par': ['first-order'],
+    'stock khatam ho to saman chhupao': ['out-of-stock', 'product status'],
+    'grahak apna order khud dekhe': ['track a parcel', 'tracking'],
+    'rang kala karna hai upar wala': ['set store colours', 'edit header'],
+    'saman wapas karne ki policy likho': ['return policy'],
+    'order cancel karna hai grahak ka': ['cancel an order'],
+    'paise wapas bhejne hain grahak ko': ['refund'],
+    'naya grahak aya to pata chale': ['new customers'],
+    'purane grahak ko offer bhejo': ['email a customer segment', 'discount code'],
+    'qeemat ke sath purani qeemat kato': ['compare-at price'],
+    'free delivery kitne par rakhoon': ['free-shipping', 'free shipping'],
+    'cod par extra paise lo': ['cash on delivery'],
+    'mahine ki kamai dekho': ['sales report', 'revenue'],
+    'sab se zyada bikne wala saman': ['best-selling', 'top products'],
+    'kam bikne wali cheez hatao': ['top products', 'product status'],
+    'grahak ka pata galat hai theek karo': ['customer address', 'edit customer'],
     'you may also like': ['cross-sell', 'upsell'],
     /* No product-compare row exists; word-wise it returned the
        compare-AT price row, which is a different thing entirely.
@@ -867,10 +1000,30 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     'free trial khatam': ['see trial days left', 'see trial status'],
     'mobile theme': ['preview storefront on mobile', 'customize the live theme'],
     'customer sms': ['whatsapp', 'notification'],
-    'delivery late': ['track a parcel', 'tracking'],
     'email badalna': ['set store email', 'set support email', 'set notification email'],
     'email badalna hai': ['set store email', 'set support email', 'set notification email'],
     'bill batao': ['see billing plan', 'see billing invoices'],
+    /* next100 probe: filler words (kahan/se/karna/kat/gaya) are
+       stripped before the kept-phrase lookup, so these everyday
+       sentences fell back to word-wise AND — "bill kahan hai" led
+       with order invoices, "card se payment karna" and "paisa kat
+       gaya" with checkout payment methods, "draft save karo" and
+       "monthly charges" found nothing. Raw phrases are checked
+       before stripping, so they carry the meaning. */
+    'bill kahan hai': ['see billing invoices', 'download billing invoice', 'see billing plan'],
+    'bill kahan': ['see billing invoices', 'download billing invoice', 'see billing plan'],
+    'mera bill': ['see billing invoices', 'see billing plan'],
+    'paisa kat gaya': ['see payment history', 'see billing plan'],
+    'paise kat gaye': ['see payment history', 'see billing plan'],
+    'card se payment': ['pay subscription', 'see billing plan', 'ask support about paying'],
+    'card se payment karna': ['pay subscription', 'see billing plan', 'ask support about paying'],
+    'draft save': ['customize the live theme', 'rename a theme draft'],
+    'draft save karo': ['customize the live theme', 'rename a theme draft'],
+    'save draft': ['customize the live theme', 'rename a theme draft'],
+    'monthly charges': ['compare growth and pro', 'see billing plan'],
+    'monthly charge': ['compare growth and pro', 'see billing plan'],
+    'mahinay ke charges': ['compare growth and pro', 'see billing plan'],
+    'har mahina charges': ['compare growth and pro', 'see billing plan'],
     'card chalega': ['card payments', 'payment provider'],
     'dukaan delete': ['delete the store'],
     'payment ho gayi': ['see payment history', 'see billing plan'],
@@ -899,12 +1052,10 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     /* next47: phrase-level Roman/English intents word-wise AND
        missed or led wrong. Advance-payment/udhaar stay honest
        no-match (no such row). */
-    'dukaan band': ['pause the store'], 'store band': ['pause the store'],
+    'dukaan band': ['pause the store', 'reopen the store'], 'store band': ['pause the store'],
     'facebook page': ['facebook', 'social links'],
     'search mein ana': ['set store seo'],
     'search mein aana': ['set store seo'],
-    'google par dukaan': ['set store seo'],
-    'mobile par dukaan': ['preview storefront on mobile'],
     'color badalna': ['set store colours', 'colour'],
     'colour badalna': ['set store colours', 'colour'],
     'sab se zyada bikne wala': ['best-selling', 'fast-moving'],
@@ -947,7 +1098,6 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     'chutti par jana': ['pause the store'],
     'dukaan kholni': ['reopen the store', 'pause the store'],
     'dukaan kholni hai': ['reopen the store', 'pause the store'],
-    'saman wapas': ['return', 'refund'],
     'paisay nikalna': ['payout'],
     'bank khata': ['payment', 'billing plan'],
     'qr code': ['whatsapp', 'payment'],
@@ -958,10 +1108,8 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     'rate list': ['price list'],
     'mahina khatam': ['trial', 'billing plan'],
     'muft plan': ['trial', 'compare plans'],
-    'saman list': ['search products'],
     'mobile order': ['add whatsapp button', 'set whatsapp number', 'see all orders'],
     'delivery banda': ['courier', 'shipping'],
-    'cheez wapas': ['open a return', 'approve a return', 'return'],
     /* next53 Roman probe (30 fresh queries; 6 empty, 5 wrong-lead):
        bill timing, add/sell a product, raise price, delivery cost,
        free-month end found nothing; plan band led by Pause, backup
@@ -1003,7 +1151,7 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     'udhaar khata': ['refund as store credit', 'see gift card ledger'],
     'gift pack': ['enable gift wrap', 'create a gift card'],
     'gift pack karna': ['enable gift wrap', 'create a gift card'],
-    'rang option': ['set image for each colour', 'add product option'],
+    'rang option': ['add product option', 'set image for each colour'],
     'photo zoom': ['build product gallery', 'upload product image'],
     'photo zoom karna': ['build product gallery', 'upload product image'],
     'video lagana': ['edit video section', 'edit video embed'],
@@ -1038,18 +1186,868 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     logo: ['upload store logo', 'replace store logo'],
     photo: ['replace main product image', 'upload product image', 'build product gallery'],
     'call customer': ['edit customer phone', 'message a customer'],
+    /* next56 Roman probe (30 fresh queries; 18 empty, 5 wrong-lead):
+       wapas-aayi/daam/photo-dhundli/mobile-dukaan/khabar/delivery-
+       banda/sheher/wazan/doosra-free/purana-customer/galla/bill-
+       banana/google/instagram/rang/stock-khabar/nayi-cheez/ramzan/
+       band-dukaan found nothing; ghar-baithe led by sort order,
+       discount-dena by per-customer limit, dukaan-link by theme
+       preview, eid-sale by final-sale. Udhaar/advance stays honest
+       no-match (no credit/advance row exists). */
+    'ghar baithe': ['see all orders', 'choose order notifications'],
+    'cheez wapas': ['approve a return', 'issue a refund'],
+    'wapas aayi': ['approve a return', 'issue a refund'],
+    'daam zyada': ['set product price', 'create discount code'],
+    'photo dhundli': ['replace main product image', 'upload product image'],
+    dhundli: ['replace main product image', 'upload product image'],
+    'mobile par dukaan': ['preview storefront on mobile', 'customize the live theme'],
+    'order ki khabar': ['choose order notifications', 'track a parcel'],
+    'khabar dena': ['choose order notifications', 'announce a new product'],
+    'delivery wala banda': ['book a courier', 'add a shipping zone'],
+    'sheher ke hisab': ['add a shipping zone', 'add a shipping rate'],
+    'wazan ke hisab': ['add a shipping rate', 'add a shipping zone'],
+    'doosra free': ['create automatic discount', 'create discount code'],
+    'purana customer': ['see new vs returning customers', 'search customers'],
+    galla: ['analytics', 'see all orders'],
+    'bill banana': ['download order invoice pdf', 'download an invoice'],
+    'dukaan ka link': ['copy store link', 'share store link'],
+    'google par dukaan': ['edit product seo', 'check seo preview'],
+    'instagram se order': ['whatsapp', 'share store link'],
+    'size chart': ['add product option', 'add option value'],
+    'rang chunna': ['add product option', 'add option value'],
+    'stock khatam hone ki khabar': ['choose low-stock notifications', 'low-stock'],
+    'nayi cheez aayi': ['announce a new product', 'create newsletter campaign'],
+    'eid ki sale': ['announce a sale', 'create automatic discount'],
+    'ramzan timings': ['edit announcement bar', 'add an announcement'],
+    'band dukaan kholna': ['reopen the store', 'pause the store'],
+    'discount dena hai': ['create discount code', 'create automatic discount'],
+    /* Same probe, stopword-stripped keys (phrase lookup is exact):
+       the long forms above never matched "cheez wapas aayi hai"
+       etc. because filler words differ. */
+    'cheez wapas aayi': ['approve a return', 'issue a refund'],
+    'daam zyada customer bol': ['set product price', 'create discount code'],
+    'photo dhundli aa rahi': ['replace main product image', 'upload product image'],
+    'mobile dukaan khul rahi': ['preview storefront on mobile', 'customize the live theme'],
+    'order khabar customer': ['choose order notifications', 'track a parcel'],
+    'delivery banda add': ['book a courier', 'add a shipping zone'],
+    'sheher hisab charges': ['add a shipping zone', 'add a shipping rate'],
+    'wazan hisab delivery': ['add a shipping rate', 'add a shipping zone'],
+    'ek product doosra free': ['create automatic discount', 'create discount code'],
+    'purana customer pehchanna': ['see new vs returning customers', 'search customers'],
+    'galla bhara': ['analytics', 'see all orders'],
+    'bill customer': ['download order invoice pdf', 'download an invoice'],
+    'google dukaan dikhana': ['edit product seo', 'check seo preview'],
+    'instagram order': ['add social links', 'share store link'],
+    'rang chunna customer': ['add product option', 'add option value'],
+    'cheez aayi batana': ['announce a new product', 'create newsletter campaign'],
+    'band dukaan wapas': ['reopen the store', 'pause the store'],
+    'customer discount': ['create discount code', 'create automatic discount'],
+    'dukaan link': ['copy store link', 'share store link'],
+    'eid sale': ['announce a sale', 'create automatic discount'],
+    /* next57 Roman probe (30 fresh queries; 17 empty, 1 wrong-lead):
+       raseed/number-save/sale-banner/product-video/wazan-parcel/
+       ghalat-size/rang-add/mobile-menu-khul/stock-cheezein/khaas-
+       discount/sheher-bahar/blog-dukaan/pata-save found nothing;
+       plan-bill led by Set store name. Doosri dukaan stays honest
+       no-match (no second-store row in the seller catalogue). */
+    'gahak raseed': ['download order invoice pdf', 'download an invoice'],
+    'customer number save': ['edit customer phone', 'see all customers'],
+    'sale banner': ['announce a sale', 'edit banner section'],
+    'product video': ['edit video section', 'edit video embed'],
+    'wazan zyada parcel': ['set shipping by weight', 'set parcel weight'],
+    'wazan parcel': ['set shipping by weight', 'set parcel weight'],
+    'gahak ghalat size manga': ['handle exchange request', 'approve a return'],
+    'gahak ne ghalat size manga': ['handle exchange request', 'approve a return'],
+    'stock kitni cheezein': ['see stock levels', 'stock'],
+    'ghalat size': ['handle exchange request', 'approve a return'],
+    'rang add product': ['add product option', 'add option value'],
+    'mobile menu khul': ['edit navigation menu', 'edit header'],
+    'stock cheezein': ['see stock', 'stock'],
+    'gahak khaas discount': ['create discount code', 'create automatic discount'],
+    'khaas discount': ['create discount code', 'create automatic discount'],
+    'sheher bahar delivery': ['add a shipping zone', 'add a shipping rate'],
+    'blog dukaan': ['publish a blog post', 'blog post'],
+    'gahak pata save': ['add customer address', 'see customer addresses'],
+    'plan bill': ['see billing invoices', 'see billing plan'],
+    /* next58 Roman probe (30 fresh queries; 22 empty): order pohncha/
+       aane walon ki ginti/daam barhana/email mil sakta/delivery
+       aayega/shukriya/purana dobara/lambai chorai/naraz jawab/rang
+       khatam/pasand/parchi chhapni/mehngi/safai/hifazat/sawal jawab
+       found nothing. Guarantee, aadha paisa (partial payment),
+       dukaan waqt (opening hours) and safai page stay honest
+       no-match \u2014 no such seller rows exist. */
+    'gahak order pohncha': ['track a parcel', 'share tracking link', 'see fulfilment status'],
+    'cheez wapas gahak': ['approve a return', 'handle exchange request', 'see return cases'],
+    'dukaan aane walon ginti': ['see sessions', 'see traffic sources'],
+    'mahine kamai': ['see sales report', 'see total revenue'],
+    'daam barhana cheezon': ['set product price', 'set variant price'],
+    'gahak email': ['edit customer email', 'see all customers'],
+    'delivery aayega': ['see delivery estimate', 'track a parcel'],
+    'product aayega': ['announce a new product', 'manage preorders'],
+    'gahak shukriya kehna': ['edit order confirmation email', 'email a customer segment'],
+    'purana order dobara': ['see all orders', 'see customer order history'],
+    'cheez lambai chorai': ['set dimension unit', 'write product description'],
+    'gahak naraz jawab': ['reply to a support ticket', 'reply to a customer'],
+    'product rang khatam': ['see out-of-stock items', 'set variant stock'],
+    'gahak pasand rakhna': ['see customer wishlist', 'add customer note'],
+    'cheez mehngi lagti gahak': ['create discount code', 'set compare-at price'],
+    'product hifazat tareeqa': ['write product description'],
+    'gahak sawal jawab': ['reply to a customer', 'edit faq answers'],
+    /* next59 Roman probe (30 fresh; 11 empty + 5 wrong-lead):
+       rang neela/banner tasveer/home products/free delivery kitne/
+       cod band/order halat/whatsapp number/email khabar/plan
+       qeemat/purana theme/button rang/mobile dikhegi found
+       nothing; naya product/section hatana/grahak coupon/header
+       logo/menu page led wrong. Name-only phrases. */
+    'dukaan rang neela': ['set store colours'],
+    'banner tasveer': ['edit banner section'],
+    'page products dikhane': ['edit featured collection section', 'add a homepage section'],
+    'header logo': ['upload store logo', 'replace store logo', 'edit header'],
+    'menu page': ['add page to menu', 'edit navigation menu'],
+    'free delivery kitne': ['set free-shipping threshold', 'create free-shipping discount'],
+    'cod band': ['enable cash on delivery'],
+    'order halat dekhni': ['change order status', 'see all orders'],
+    'product dukaan': ['add a product'],
+    'whatsapp number dukaan': ['set whatsapp number'],
+    'email order khabar': ['choose order notifications', 'order confirmation email'],
+    'plan qeemat mahine': ['see growth plan price', 'see pro plan price', 'see billing plan'],
+    'purana theme wapas': ['restore a theme snapshot', 'undo a theme edit'],
+    'section page': ['remove a homepage section'],
+    'button rang gehra': ['set store colours'],
+    'mobile dukaan dikhegi': ['preview storefront on mobile'],
+    'grahak coupon': ['create discount code', 'email a customer segment'],
+    /* next60 Roman probe phrases (kept-word forms): */
+    'dukaan design': ['pick a theme preset', 'make a theme live'],
+    'rang scheme change': ['set store colours'],
+    'tasveer slide': ['edit banner section', 'edit hero section'],
+    'upar patti rang': ['edit announcement bar', 'set store colours'],
+    'chhoti screen menu': ['edit navigation menu', 'preview storefront on mobile'],
+    'sardiyon kapron collection': ['add a collection', 'edit collection title'],
+    'daam cheez': ['set product price'],
+    'ramzan offer code': ['create discount code'],
+    'muft pohchana': ['set free-shipping threshold', 'create free-shipping discount'],
+    'cash tareeqa band': ['enable cash on delivery'],
+    'parcel grahak': ['track a parcel', 'tracking'],
+    'cheez bechna': ['add a product'],
+    'order khabar': ['choose order notifications', 'order confirmation email'],
+    'mahina plan': ['see growth plan price', 'see pro plan price', 'see billing plan'],
+    'mahina muft': ['see trial status', 'see trial days left'],
+    /* next98 Roman: 'mahina free' (English free, not muft) found 0. */
+    'mahina free': ['see trial status', 'see trial days left'],
+    /* next75b Roman 30 fresh: these 4 found nothing though rows
+       exist (shipping rate / social links / tracking / pause). */
+    'delivery charges lagane hain': ['add a shipping rate', 'set flat shipping rate'],
+    'delivery charges lagane': ['add a shipping rate', 'set flat shipping rate'],
+    'instagram se bechna hai': ['add social links', 'share store link'],
+    'instagram se bechna': ['add social links', 'share store link'],
+    'customer ko order track karwana hai': ['share tracking link with customer', 'see tracking status'],
+    'order track karwana': ['share tracking link with customer', 'see tracking status'],
+    'chuttiyon me shop band karni hai': ['pause the store'],
+    'chuttiyon me shop band': ['pause the store'],
+    'free mahina': ['see trial status', 'see trial days left'],
+    'design': ['pick a theme preset', 'make a theme live', 'preview a theme'],
+    'design wapas': ['restore a theme snapshot', 'undo a theme edit'],
+    'hissa gayab': ['remove a homepage section'],
+    'likhai style': ['set store fonts'],
+    'button rang': ['set store colours'],
+    'phone site': ['preview storefront on mobile'],
+    'grahak riayat': ['create discount code'],
+    'plan raseed': ['see billing invoices', 'download billing invoice'],
+    /* next63 Roman probe phrases (kept-word forms + raw where
+       filler carries the meaning). */
+    'grahak naraz jawab': ['reply to a support ticket', 'see support tickets'],
+    'dukandaar hisaab': ['sales report', 'see billing plan'],
+    'rang gehra': ['set store colours'],
+    'neechay number': ['edit footer', 'set whatsapp number'],
+    'menu cheez': ['add page to menu', 'edit navigation menu'],
+    'talash dukaan': ['seo', 'search products'],
+    'phone dukaan': ['preview storefront on mobile'],
+    'theme purana': ['pick a theme preset', 'make a theme live'],
+    'nayi dukaan kholni hai': ['set store name', 'pick a theme preset'],
+    'order ruk gaya hai': ['change order status', 'see all orders', 'track a parcel'],
+    /* next64 Roman probe (30 fresh; 14 empty + wrong leads saman-
+       list/purana-grahak-discount/email-khabar/google-dukaan/
+       saman-wapas). Mahine ka kharcha stays honest no-match —
+       no expense row exists. Kept-word forms. */
+    'saman list': ['export products to csv', 'search products'],
+    'grahak shukriya kehna': ['order confirmation email', 'email a customer segment'],
+    'saman mehnga': ['set product price', 'create discount code'],
+    'order galat chala': ['handle exchange request', 'open a return case', 'change order status'],
+    'paise aaye': ['see total revenue', 'see sales report'],
+    'likhai choti': ['set store fonts'],
+    'upar tasveer': ['edit hero section', 'edit banner section'],
+    'neechay pata': ['edit footer', 'set store address'],
+    'sale board': ['announce a sale', 'edit announcement bar'],
+    'grahak discount': ['create discount code', 'see new vs returning customers'],
+    'saman wapas aaya': ['open a return case', 'approve a return'],
+    'bill galat bana': ['download order invoice pdf', 'see billing invoices'],
+    'dukaan google': ['set store seo title', 'set store seo description'],
+    'email khabar': ['choose order notifications', 'create newsletter campaign'],
+    'grahakon list': ['export customers to csv', 'see all customers'],
+    'saman qeemat chupao': ['set product status', 'hide a variant'],
+    'delivery charges khatam': ['set free-shipping threshold', 'create free-shipping discount', 'add a shipping rate'],
+    'order jaldi': ['see unfulfilled orders', 'mark order fulfilled'],
+    'rang kala': ['set store colours'],
+    'tasveerain zyada': ['build product gallery', 'upload product image'],
+    /* next65 Roman probe (30 fresh; 11 empty + mobile-dukaan wrong
+       lead). Kept-word forms; chalao/aaye/jani/ne filler below. */
+    'grahak paisay wapas': ['issue a refund', 'refund a payment'],
+    'dukaan pehchan': ['replace store logo', 'set store name'],
+    'facebook dukaan': ['add social links', 'add facebook domain verification'],
+    'google naam': ['set store seo title', 'check seo preview'],
+    'saman list whatsapp': ['export products to csv'],
+    'tax bill': ['add a tax rate', 'include tax in prices'],
+    'grahak pehchan': ['see customer total spent', 'see all customers'],
+    'saman ghum': ['adjust stock quantity'],
+    'dukaan doosri jagah': ['set store address', 'edit location address'],
+    'order cancel grahak': ['cancel an order'],
+    'coupon band': ['deactivate a discount', 'delete a discount'],
+    'mobile dukaan': ['preview storefront on mobile'],
+    /* next66 Roman probe (30 fresh; 21 empty + photo-naam/ginti/
+       naraz wrong leads). Timing/tankhwah stay honest no-match —
+       no opening-hours/salary row exists. Kept-word forms;
+       bolo/rakho/maro/alag/sirf/pehlay/bhi/add filler below. */
+    'grahak whatsapp bill': ['download order invoice pdf', 'set whatsapp number'],
+    'saman qeemat chupani': ['set product status', 'hide a variant'],
+    'delivery ladka': ['invite a staff', 'see staff list'],
+    'cash hisaab': ['enable cash on delivery', 'see total collected'],
+    'saman upar': ['mark product featured', 'edit featured collection section'],
+    'grahak shukriya order': ['order confirmation email', 'email a customer segment'],
+    'saman video': ['edit video section', 'edit video embed'],
+    'qeemat line sale': ['set compare-at price'],
+    'order pohnch': ['mark parcel delivered', 'track a parcel'],
+    'dukaan logo gol': ['replace store logo', 'set store colours'],
+    'menu khana': ['add a product', 'add page to menu'],
+    'bill delivery': ['add a shipping rate', 'download order invoice pdf'],
+    'dukaan doosray shehar': ['add inventory location', 'edit location address'],
+    'coupon pehlay order': ['set first-order discount', 'offer first-order incentive'],
+    'saman ginti': ['see low-stock items', 'adjust stock quantity'],
+    'photo dhundli saaf': ['upload product image', 'build product gallery'],
+    'dukaan rang gehra': ['set store colours'],
+    'neechay whatsapp number': ['edit footer', 'set whatsapp number'],
+    'sale board upar': ['announce a sale', 'edit announcement bar'],
+    'mahine bikri': ['see sales report', 'see total revenue'],
+    'photo naam': ['upload product image', 'set homepage meta image'],
+    /* next67 Roman probe (30 fresh; 16 empty + qeemat-sale/label
+       wrong leads). Mahine-kharcha, photo-logo (watermark) and
+       doosri-dukaan (supplier) stay honest no-match — no such
+       rows. Kept-word forms; hi/mangwana/dhundna/nikalni/dafa/
+       dikhani/jagah filler below. */
+    'qeemat sale': ['set compare-at price', 'create discount code', 'set product price'],
+    'rang kapray': ['add product option', 'add option value', 'set image for each colour'],
+    'delivery kharcha free': ['set free-shipping threshold', 'create free-shipping discount'],
+    'order raseed': ['download order invoice pdf', 'print order invoice'],
+    'dukaan notice': ['edit announcement bar', 'add an announcement'],
+    'saman wapas': ['open a return case', 'approve a return'],
+    'saman wapas grahak': ['open a return case', 'approve a return'],
+    'grahak number': ['edit customer phone', 'see all customers'],
+    'saman list excel': ['export products to csv', 'search products'],
+    'grahak discount pehli': ['set first-order discount', 'offer first-order incentive'],
+    'saman label': ['add product tags', 'set product sku'],
+    'dukaan band order': ['pause the store'],
+    'qeemat dollar': ['change store currency', 'price in local currency', 'auto-convert currency'],
+    'saman video photo': ['upload product image', 'build product gallery'],
+    'order gift note': ['enable gift wrap', 'add order note', 'set checkout note'],
+    'grahak order khabar': ['choose order notifications', 'order confirmation email'],
+    /* next68 Roman probe (30 fresh; 18 empty + staff/tax/coupon/
+       delivery-late wrong leads). Expiry-date, dukaan timing,
+       warranty, order do-hisso (split shipment), logo/tasveer
+       size stay honest no-match — no such rows. Kept-word forms. */
+    'saman qeemat chhupani grahak': ['set product status', 'hide a variant'],
+    'grahak wapsi paisa': ['issue a refund', 'refund to original payment'],
+    'staff dukaan': ['invite a staff member', 'see staff list', 'deactivate staff access'],
+    'order tax': ['add a tax rate', 'include tax in prices'],
+    'grahak shikayat dekhni': ['see support tickets', 'reply to a support ticket'],
+    'grahak coupon eid': ['create discount code', 'create automatic discount'],
+    'saman bundle bechna': ['manage product bundles', 'add bundle item'],
+    'saman bundle bana bechna': ['manage product bundles', 'add bundle item'],
+    'order delivery late': ['see unfulfilled orders', 'track a parcel'],
+    'website urdu likhni': ['add a store language', 'set default language'],
+    'grahak account band': ['block a customer', 'deactivate staff access'],
+    'delivery late': ['see unfulfilled orders', 'track a parcel'],
+    'saman ginti ginni godam': ['see stock levels', 'search inventory'],
+    'grahak points dene khareed': ['add loyalty points', 'see loyalty points balance'],
+    'qeemat har mulk rakhni': ['price in local currency', 'change store currency'],
+    'saman video page': ['edit video section', 'edit video embed'],
+    'dukaan sale report dekhni': ['see sales report', 'see total revenue'],
+    'order grahak dobara pehchanna': ['see new vs returning customers', 'search customers'],
+    'website naam rakhna': ['connect a custom domain', 'set store name'],
+    'grahak sms order': ['choose order notifications', 'set whatsapp number'],
+    /* next69 Roman probe (30 fresh; 20 empty). Supplier (doosri
+       dukaan), dukaan timing, warranty, 360 view stay honest
+       no-match — no such seller rows. Kept-word forms. */
+    'saman qeemat sale': ['set compare-at price', 'create discount code', 'set product price'],
+    'order saman wapas': ['open a return case', 'approve a return'],
+    'dukaan naam board': ['set store name'],
+    'order cancel grahak kaha': ['cancel an order'],
+    'qeemat delivery shamil': ['set free-shipping threshold', 'add a shipping rate'],
+    'grahak tohfa khareed': ['send gift card to customer', 'enable gift wrap', 'create a gift card'],
+    'website kahani likhni': ['edit about page'],
+    'grahak pasand rakhni': ['see customer wishlist', 'add customer note'],
+    'grahak doosri cheez tajweez': ['set cross-sell products'],
+    'qeemat dollar bahir': ['price in local currency', 'change store currency'],
+    'dukaan mahana kamai dekhni': ['see sales report', 'see total revenue'],
+    'grahak dobara order karay pehchan': ['see new vs returning customers', 'search customers'],
+    'saman sale sticker': ['set compare-at price', 'announce a sale'],
+    'website google upar ani': ['set store seo title', 'check seo preview'],
+    'grahak email sale': ['create newsletter campaign', 'email a customer segment'],
+    'saman lambai chorai likhni': ['set dimension unit', 'write product description'],
+    'dukaan band rakhni eid': ['pause the store'],
+    /* next70 Roman probe (30 fresh; 25 empty). Safed background,
+       warranty, website speed, aadhi adaigi (partial payment)
+       and munafa (margin) stay honest no-match — no such seller
+       rows. Kept-word forms; likhni/rakhna/doosri/jaisa/para/
+       apne/dekhne filler below. */
+    'order grahak pata galat': ['see customer addresses', 'add customer address'],
+    'grahak order khabar whatsapp': ['set whatsapp number', 'choose order notifications'],
+    'website dukaan tasveerain': ['build product gallery', 'edit gallery section'],
+    'saman khatam website': ['set product status'],
+    'coupon grahakon': ['set first-order discount', 'offer first-order incentive'],
+    'delivery kharcha wazan': ['add a shipping rate', 'set flat shipping rate'],
+    'order bill email grahak': ['download order invoice pdf', 'edit order confirmation email'],
+    'saman qism rang': ['add product option', 'add option value'],
+    'grahak shikayat jawab': ['reply to a support ticket', 'see support tickets'],
+    'website rang logo': ['set store colours', 'replace store logo'],
+    'order wapas shart': ['edit return policy'],
+    'grahak dobara khareed discount': ['add loyalty points', 'turn on loyalty'],
+    'dukaan bandish notice': ['pause the store', 'edit announcement bar'],
+    'saman godam': ['see stock levels', 'search inventory'],
+    'website blog': ['write a blog post', 'publish a blog post'],
+    'grahak account lazmi': ['make account optional at checkout'],
+    'delivery shehar': ['add a shipping zone', 'edit shipping zone countries'],
+    'dukaan staff order': ['change staff permissions', 'assign role to staff'],
+    'grahak eid mubarak': ['create newsletter campaign', 'email a customer segment'],
+    /* next71 Roman probe (30 fresh; 17 empty + wrong leads).
+       Dukaan waqt (opening hours), warranty, aadhi adaigi
+       (partial payment) and website speed stay honest
+       no-match — no such seller rows. Kept-word forms;
+       doosra/theek/bana/reh/aaya/dene filler below. */
+    'saman rang': ['add option value', 'add product option'],
+    'delivery ladka order': ['track a parcel', 'see shipped orders'],
+    'grahak phone number order galat': ['edit customer phone'],
+    'coupon qeemat': ['create discount code', 'search discount codes'],
+    'saman wapas paisay': ['issue a refund', 'notify customer of refund'],
+    'order parchi grahak': ['download order invoice pdf'],
+    'dukaan naam website': ['set store name'],
+    'grahak khaas offer': ['add loyalty points', 'email a customer segment'],
+    'sale khatam board': ['edit countdown section', 'announce a sale'],
+    'website mobile': ['preview storefront on mobile'],
+    'saman stock': ['see low-stock items', 'see stock levels'],
+    'grahak shukriya message': ['email a customer segment', 'create newsletter campaign'],
+    'parcel late grahak naraz': ['reply to a support ticket', 'track a parcel'],
+    'website blog page': ['write a blog post', 'publish a blog post'],
+    'grahak account order': ['make account optional at checkout'],
+    'delivery karachi': ['add a shipping zone', 'edit shipping zone countries'],
+    'staff order page': ['change staff permissions', 'assign role to staff'],
+    'eid grahakon mubarak': ['create newsletter campaign', 'email a customer segment'],
+    'dukaan shehar': ['add inventory location', 'edit location address'],
+    /* next72 Roman probe (30 fresh; 25 empty + 1 wrong lead).
+       Staff tankhwah (payroll), aadha paisa (partial payment)
+       and guarantee/warranty stay honest no-match — no such
+       seller rows. Kept-word forms; chalani/kaat/chala/milana
+       filler below. */
+    'saman tasveer ulta seedha': ['replace main product image', 'upload product image'],
+    'grahak eid mubarak card': ['create newsletter campaign', 'email a customer segment', 'create a gift card'],
+    'dukaan pata google': ['set store address', 'check seo preview', 'edit product seo'],
+    'order paisa wapas bank': ['issue a refund', 'notify customer of refund'],
+    'saman size chart page': ['add product option', 'add option value'],
+    'website rang gulabi': ['set store colours'],
+    'saman khatam page': ['set product status', 'see out-of-stock items'],
+    'delivery kharcha muft baray order': ['create free-shipping discount', 'free-shipping progress bar'],
+    'grahak dobara khareedne discount': ['add loyalty points', 'create discount code'],
+    'dukaan band notice': ['pause the store', 'edit announcement bar'],
+    'order packing parchi print': ['print packing slip'],
+    'website whatsapp number': ['set whatsapp number', 'add whatsapp button'],
+    'saman qeemat': ['set compare-at price', 'set product price'],
+    'mahine hisaab kitab': ['see sales report', 'see total revenue'],
+    'dukaan logo header': ['upload store logo', 'replace store logo', 'edit header'],
+    'saman dukaan': ['transfer stock between locations', 'add inventory location'],
+    'website urdu grahakon': ['add a store language', 'set default language', 'translate storefront text'],
+    'order ghalat saman': ['handle exchange request', 'approve a return'],
+    'saman list dost': ['export products to csv', 'search products'],
+    'dukaan sale poster': ['announce a sale', 'edit banner section', 'edit countdown section'],
+    'grahak shukriya card parcel': ['enable gift wrap', 'edit order confirmation email'],
+    'stock gin godam': ['see stock levels', 'search inventory', 'set warehouse stock'],
+    /* next73 Roman probe (30 fresh; 28 empty + banner wrong lead).
+       Expiry date, dukaan timing, barcode, customer password
+       reset and order-dobara stay honest no-match — no such
+       seller rows. Kept-word forms. */
+    'saman qeemat tax': ['include tax in prices', 'see prices with tax'],
+    'dukaan naam raseed': ['set invoice details', 'download order invoice pdf'],
+    'saman muft delivery tag': ['free-shipping progress bar', 'create free-shipping discount'],
+    'grahak salgrah discount': ['create discount code', 'create automatic discount'],
+    'website chat button grahak': ['add whatsapp button', 'set whatsapp number'],
+    'order wazan delivery charges': ['set parcel weight', 'add a shipping rate'],
+    'grahak mobile number order': ['edit customer phone', 'see all customers'],
+    'grahak parcel late khabar': ['choose order notifications', 'track a parcel'],
+    'website footer address': ['edit footer', 'set store address'],
+    'order cancel paisay wapas': ['cancel an order', 'issue a refund'],
+    'saman stock khatam email': ['see low-stock items', 'choose order notifications'],
+    'grahak pasand list': ['see customer wishlist', 'add customer note'],
+    'dukaan card payment': ['enable card payments', 'add a payment method'],
+    'saman video thumbnail': ['edit video section', 'upload product image'],
+    'grahak shukriya email order': ['edit order confirmation email', 'email a customer segment'],
+    'website search saman': ['search products'],
+    'order list tareekh hisaab': ['see all orders', 'search orders'],
+    'dukaan banner eid': ['edit banner section', 'edit announcement bar'],
+    'saman sale qeemat': ['set compare-at price', 'set product price'],
+    'grahak points discount': ['redeem loyalty points', 'add loyalty points'],
+    'website urdu english': ['add a store language', 'set default language'],
+    'order packing label print': ['print packing slip'],
+    'saman godam dukaan stock': ['transfer stock between locations', 'see stock levels'],
+    'grahak shikayat ticket band': ['close a support ticket', 'see support tickets'],
+    /* next74 Roman probe (30 fresh; 26 empty). Website raftaar
+       (speed) and tasveer zoom stay honest no-match — no such
+       seller rows. Kept-word forms. */
+    'grahak order raseed whatsapp': ['download order invoice pdf', 'print order invoice'],
+    'saman qeemat delivery shamil': ['set free-shipping threshold', 'create free-shipping discount'],
+    'grahak gift wrap option': ['enable gift wrap'],
+    'order muft saman offer': ['create buy-x-get-y offer', 'create free-shipping discount'],
+    'grahak dobara khareedne points': ['add loyalty points', 'redeem loyalty points'],
+    'dukaan mulazim order ijazat': ['change staff permissions', 'set staff role'],
+    'saman khatam khabar milni': ['set low-stock alert', 'see low-stock items'],
+    'grahak pata order': ['see shipping address on order', 'see customer addresses'],
+    'website angrezi saath urdu': ['add a store language', 'set default language'],
+    'order wapsi form': ['open a return case', 'set return shipping'],
+    'grahak eid mubarak message': ['send a campaign', 'create a newsletter campaign'],
+    'dukaan band chhuttiyon order rokna': ['pause the store'],
+    'saman list excel saath dalni': ['import products from csv', 'import products'],
+    'grahak shikayat email jawab': ['reply to a support ticket', 'see support tickets'],
+    'website rang pasand': ['set store colours'],
+    'order label printer': ['print shipping label', 'print packing slip'],
+    'saman godam stock': ['transfer stock between locations', 'see stock levels'],
+    'grahak parcel pohanchne khabar': ['mark parcel delivered', 'share tracking link with customer'],
+    'dukaan mahinay sale report': ['see month-to-date sales', 'see sales by day'],
+    'grahak naam order ghalat': ['edit customer name'],
+    'order cancel stock wapas': ['record returned stock', 'restock returned item', 'cancel an order'],
+    'saman delivery karachi': ['edit shipping zone countries', 'add a shipping rate'],
+    'grahak khud discount code': ['create discount code', 'set discount code name'],
+    'dukaan hamari kahani page': ['edit about page'],
+    /* next75 Roman probe (30 fresh; 29 empty). Website talaash
+       dabba (storefront search box), tasveer par naam (alt text)
+       and naya nishan (badge) stay honest no-match — no such
+       seller rows. Kept-word forms. */
+    'grahak order tasdeeq message': ['edit order confirmation email', 'set order confirmation message'],
+    'dukaan naam saath sheher naam': ['set store name', 'set store address'],
+    'grahak muft wapsi sahulat': ['set return shipping', 'edit return policy'],
+    'order saman muft': ['create buy-x-get-y offer'],
+    'grahak saal girrah discount': ['create discount code', 'send a campaign'],
+    'mulazim qeematein badalne ijazat': ['change staff permissions', 'set staff role'],
+    'saman khatam grahak email': ['set low-stock alert', 'see low-stock items'],
+    'grahak mobile number order lazmi': ['require phone at checkout'],
+    'website urdu zuban': ['set default language', 'add a store language'],
+    'order wapsi paisay wapas': ['issue a refund', 'refund a payment'],
+    'grahak ramzan mubarak': ['send a campaign', 'create a newsletter campaign'],
+    'dukaan chhuttiyon banner': ['edit announcement bar', 'pause the store'],
+    'saman qeematein excel': ['import products from csv', 'import products'],
+    'grahak shikayat jawab whatsapp': ['add whatsapp button', 'set whatsapp number', 'reply to a support ticket'],
+    'website peeche rang kala': ['set store colours'],
+    'order parcel label': ['print shipping label', 'print labels in bulk'],
+    'saman aik godam': ['transfer stock between locations'],
+    'grahak parcel milne tasdeeq': ['mark parcel delivered', 'share tracking link with customer'],
+    'dukaan haftay sale': ['see sales by day', 'see sales report'],
+    'jooton saman size chart': ['add product option'],
+    'grahak pata ghalat': ['see customer addresses', 'add customer address'],
+    'website page tasveerein': ['edit gallery section', 'build product gallery'],
+    'order radd paisay wapas': ['cancel an order', 'issue a refund'],
+    'saman delivery lahore': ['add a shipping zone', 'edit shipping zone countries'],
+    'grahak khaas discount code': ['create discount code', 'set discount code name'],
+    'dukaan baaray safha': ['edit about page'],
+    /* next76 Roman probe (30 fresh; 24 empty). Dukaan munafa
+       (margin) stays honest no-match — no such seller row.
+       Kept-word forms. */
+    'grahak order bhejne khabar': ['choose order notifications', 'see shipped orders'],
+    'dukaan pata website neeche': ['edit footer', 'set store address'],
+    'grahak order discount': ['set first-order discount', 'offer first-order incentive'],
+    'saman tasveer karke': ['build product gallery', 'upload product image'],
+    'order bill grahak': ['download order invoice pdf'],
+    'saman khatam grahak': ['set low-stock alert', 'see low-stock items'],
+    'grahak pasand cheezein': ['see customer wishlist', 'add customer note'],
+    'dukaan mulazim order': ['change staff permissions', 'set staff role'],
+    'grahak parcel harkat': ['track a parcel', 'share tracking link'],
+    'order tohfa note': ['enable gift wrap', 'add order note'],
+    'saman wapsi ginne': ['set return window days', 'edit return policy'],
+    'dukaan sale waqt khatam': ['edit countdown section', 'set countdown end date'],
+    'saman qeematein phone': ['set product price', 'bulk'],
+    'grahak order radd': ['cancel an order'],
+    'website angrezi urdu': ['add a store language', 'set default language'],
+    'saman saath muft cheez': ['create buy-x-get-y offer'],
+    'grahak dobara khareedne dilani': ['win back inactive customers', 'add loyalty points'],
+    'jooton rang chunne option': ['add product option', 'add option value'],
+    'grahak pata mehfooz': ['see customer addresses', 'add customer address'],
+    'website safhay sale': ['announce a sale', 'edit banner section'],
+    'order adaigi cash': ['enable cash on delivery'],
+    'saman karachi': ['add a shipping zone', 'edit shipping zone countries'],
+    'grahak khaas qeemat code': ['create discount code', 'set discount code name'],
+    'dukaan baaray tasveerein': ['edit about page', 'edit gallery section'],
+    /* next77 Roman 30 fresh: 26 empty before — band elan, raseed
+       email, shikayat, late maafi, khep, janam discount, kahani,
+       hidayat, points, pata ghalat, video safhay, ladkiyon, cash
+       wapas, waqt, dollar, order tayyar, khatam lekin order,
+       doosri dukaan, delivery muft, parcel poochna, sale eid.
+       Honest empty stays: talaash dabba (search box), expiry
+       tareekh, tasveer safed background, tankhwah, udhaar. */
+    'dukaan band elan': ['edit announcement bar', 'pause the store'],
+    'grahak order raseed email': ['download order invoice', 'email a customer'],
+    'grahak shikayat sunni': ['reply to a support ticket', 'reply to support ticket'],
+    'order late maafi': ['email a customer', 'choose order notifications'],
+    'saman khep aayi': ['announce a new product', 'add a product'],
+    'grahak janam discount': ['create discount code', 'set first-order discount'],
+    'dukaan kahani': ['edit about page', 'edit store description'],
+    'saman saath hidayat': ['write product description', 'add order note'],
+    'grahak points khareedari': ['add loyalty points', 'turn on loyalty'],
+    'order pata ghalat': ['see shipping address', 'add customer address'],
+    'website video safhay': ['edit video section', 'edit video embed'],
+    'saman ladkiyon': ['add a collection', 'assign product to a collection'],
+    'grahak cash wapas': ['issue a refund', 'refund a payment'],
+    'dukaan waqt subah nau raat das': ['edit footer', 'set store address'],
+    'saman qeemat dollar': ['change store currency', 'price in local currency'],
+    'grahak order tayyar': ['mark order fulfilled', 'choose order notifications'],
+    'saman khatam lekin order': ['manage preorders', 'set product status'],
+    'grahak dukaan saman': ['set cross-sell products', 'set upsell products'],
+    'order delivery fees muft khareed': ['set free-shipping threshold', 'create free-shipping discount'],
+    'grahak parcel poochna': ['share tracking link', 'track a parcel'],
+    'dukaan sale eid': ['announce a sale', 'edit countdown section'],
+    /* next78 Roman 30 fresh: 20 empty before — number band, qeemat
+       saath, parcel gum, ghalat size, tohfa, purani khareed,
+       message whatsapp, adhoora order, mulazim access, review
+       jawab, sheher bechna, pata save, rating, sale tareekh,
+       discount email, rang dikhane, cart chor. Honest empty
+       stays: munafa (margin), warranty, website tez/slow — no
+       such seller row. Kept-word forms. */
+    'grahak number band order kya karoon': ['edit customer phone', 'message a customer'],
+    'saman qeemat zyada saath': ['set product price', 'bulk'],
+    'order parcel gum': ['track a parcel', 'share tracking link'],
+    'grahak ghalat size manga liya': ['handle exchange request', 'approve a return'],
+    'grahak tohfa order saath': ['enable gift wrap', 'create a gift card'],
+    'grahak khareed': ['see customer order history', 'search customers'],
+    'grahak message whatsapp': ['add whatsapp button', 'set whatsapp number'],
+    'order adhoora payment': ['recover abandoned checkout', 'see abandoned carts'],
+    'dukaan mulazim access': ['invite a staff member', 'change staff permissions'],
+    'grahak review diya jawab': ['reply to a review', 'reply to a product review'],
+    'saman sheher bechna': ['add a shipping zone', 'restrict shipping countries'],
+    'grahak pata save agli baar': ['add customer address', 'see customer addresses'],
+    'dukaan rating': ['approve a review', 'feature a review'],
+    'saman sale tareekh khatam': ['see expired discounts', 'edit countdown section'],
+    'grahak discount code email': ['create discount code', 'email a customer segment'],
+    'saman rang dikhane': ['add product option', 'set image for each colour'],
+    'grahak cart saman chor diya': ['see abandoned carts', 'recover an abandoned cart'],
+    /* next79 Roman 30 fresh: 21 empty + 1 wrong lead before —
+       dhundli tasveer, band waqt, jaldi delivery, purana order
+       dobara, phone har jagah, packing tasveer, zyada paisay,
+       muft delivery, bill print, neeche pata, raat band, naye
+       saman khabar, sirf cash, mahina hisaab, saman kam nikla,
+       rang neela, account banaya, doosre sheher din, offer
+       banner, confirm sms, wapas stock, aglay chhoot. Opening
+       hours has no row — announcement/pause are the honest
+       doors. Kept-word forms. */
+    'saman tasveer dhundli saaf': ['replace main product image', 'upload product image'],
+    'dukaan band waqt': ['edit announcement bar', 'pause the store'],
+    'order jaldi delivery paisay lagane': ['add a shipping rate', 'set flat shipping rate'],
+    'grahak order dobara': ['see customer order history', 'see all orders'],
+    'dukaan phone number har': ['edit footer', 'set whatsapp number'],
+    'order packing tasveer': ['print packing slip'],
+    'grahak zyada paisay bhej diye wapas': ['issue a refund', 'notify customer of refund'],
+    'saman muft delivery': ['set free-shipping threshold', 'create free-shipping discount'],
+    'dukaan dukaan saman bechna': ['add a product'],
+    'order bill print dukaan': ['download order invoice pdf', 'print packing slip'],
+    'website neeche pata': ['edit footer', 'set store address'],
+    'order raat band subah': ['pause the store', 'edit announcement bar'],
+    'grahak naye saman khabar': ['announce a new product', 'create newsletter campaign'],
+    'saman cash bechna card': ['enable cash on delivery'],
+    'dukaan kamai hisaab mahina wise': ['see sales report', 'see total revenue'],
+    'order saman nikla poora': ['see unfulfilled orders', 'mark order fulfilled'],
+    'website rang neela': ['set store colours'],
+    'grahak account banaya': ['search customers', 'see all customers'],
+    'saman delivery doosre sheher': ['add a shipping zone', 'see delivery estimate'],
+    'dukaan offer banner upar': ['announce a sale', 'edit banner section', 'edit announcement bar'],
+    'order confirm grahak sms': ['choose order notifications', 'edit order confirmation email'],
+    'saman wapas stock': ['see stock levels', 'approve a return'],
+    'grahak aglay order chhoot': ['create discount code', 'add loyalty points'],
+    /* next80 Roman 30 fresh: 16 empty before — qeemat zyada,
+       grahak block, discount bhejna, delivery sheher, sale tag,
+       sawal jawab, dukaan band chuttiyon, receipt, categories,
+       cod band, kamai download, order tayyar batana, banner
+       tasveer, weight delivery, whatsapp number. Warranty,
+       expiry, website slow stay honest no-match — no such
+       seller rows. Kept-word forms. */
+    'saman qeemat zyada': ['set product price'],
+    'order grahak block': ['block a customer', 'search customers'],
+    'grahak discount code': ['create discount code', 'email a customer segment'],
+    'delivery charges sheher hisab': ['add a shipping zone', 'add a shipping rate'],
+    'saman sale tag': ['mark final sale', 'set compare-at price', 'announce a sale'],
+    'grahak sawal jawab website': ['add faq question', 'edit faq answers', 'edit faq section'],
+    'dukaan band chuttiyon': ['pause the store', 'edit announcement bar'],
+    'order receipt grahak': ['download order invoice pdf', 'print order invoice'],
+    'saman categories bantna': ['add a collection', 'assign product to a collection'],
+    'cash delivery band': ['enable cash on delivery'],
+    'dukaan kamai report download': ['export a report', 'download sales csv', 'see sales report'],
+    'order tayyar grahak': ['mark order fulfilled', 'choose order notifications'],
+    'website banner tasveer': ['edit banner section', 'edit banner text'],
+    'product weight delivery': ['set product weight', 'set parcel weight'],
+    'dukaan whatsapp number': ['set whatsapp number', 'add whatsapp button'],
+    'grahak purana address': ['see customer addresses', 'see customer order history'],
+    /* next81 Roman 30 fresh: 25 empty before — shukriya khat,
+       muft delivery kab, tasveer gol, khulne waqt, packing naam,
+       inaam number, pehla page khali, aadhi raqam, ilaqa,
+       ghalat pata, munafa, video awaz, urdu likhai, tohfa card,
+       wazan gram, jaldi fees, shakha, pasand nizam, dhoondhne
+       dabba, bahir paisay, wapas nuqsan, qistoon, bill printer,
+       rang option, mobile dheere, number chhupana. Kept-word
+       forms; munafa/qistoon/shakha point at the honest closest
+       rows (report / payment methods / locations). */
+    'grahak shukriya khat': ['email a customer', 'edit order confirmation email'],
+    'order muft delivery': ['set free-shipping threshold', 'create free-shipping discount'],
+    'saman tasveer gol': ['set image aspect ratio', 'replace main product image'],
+    'dukaan khulne band waqt': ['edit announcement bar', 'pause the store'],
+    'saman packing naam': ['print packing slip', 'edit store name'],
+    'khareed inaam number': ['add loyalty points', 'turn on loyalty'],
+    'website page khali lag': ['edit hero section', 'add a section'],
+    'order raqam aadhi mili': ['see payment status', 'record a payment'],
+    'saman ilaqay bechna': ['add a shipping zone', 'restrict shipping countries'],
+    'grahak ghalat pata likh diya': ['see shipping address', 'add customer address'],
+    'dukaan munafa mahine hisaab': ['see sales report', 'see total revenue'],
+    'product video awaz band': ['edit video section', 'edit video embed'],
+    'website urdu likhai': ['add a store language', 'set default language'],
+    'grahak tohfa card': ['create a gift card', 'enable gift wrap'],
+    'saman wazan gram': ['set product weight', 'set parcel weight'],
+    'order jaldi bhejne fees': ['add a shipping rate', 'set flat shipping rate'],
+    'dukaan shakha': ['add pickup location', 'add inventory location'],
+    'grahak pasand rakhne nizam': ['see customer wishlist', 'add customer note'],
+    'website cheez dhoondhne dabba': ['edit header', 'see search terms'],
+    'saman qeemat bahir paiso': ['change store currency', 'auto-convert currency'],
+    'order wapas nuqsan kis': ['approve a return', 'issue a refund'],
+    'grahak qistoon saman': ['add a payment method', 'see payment method on order'],
+    'dukaan bill printer': ['download order invoice pdf', 'print packing slip'],
+    'product rang chunne option': ['add product option', 'add option value'],
+    'website dheere khulti mobile': ['replace main product image', 'edit hero section'],
+    'grahak mobile number chhupana': ['edit customer phone', 'search customers'],
+    /* next82 Roman 30 fresh: 27 empty before — kapray hisa, size
+       chart, rang/shade/khushbu chunna, wazan/kilo/darjan, rozana
+       doodh, auqat, tohfa packing, cake naam, lekhak, umar,
+       mithaas, sardi/garmi sale, chadar/parde size. Guarantee,
+       try-on, table/kamra booking, gaari kiraya, marammat stay
+       honest no-match (no such seller rows). */
+    'bachon ke kapray alag hisay mein dikhana': ['add a collection', 'assign product to a collection'],
+    'joton ka size chart lagana': ['add product option', 'add option value'],
+    'mobile cover ke rang chunna': ['add product option', 'set image for each colour'],
+    'makeup ka shade chunna hai': ['add product option', 'add a variant'],
+    'perfume ki khushbu chunna': ['add product option', 'add a variant'],
+    'masalay ki packing par wazan': ['set product weight', 'set variant weight'],
+    'sabzi taza hai ye batana': ['write product description', 'edit announcement bar'],
+    'gosht kilo ke hisab se bechna': ['set product weight', 'price variants differently'],
+    'doodh rozana bhejna hai': ['manage product subscriptions', 'set subscription interval'],
+    'mirchi ki miqdar chunna': ['add product option', 'add a variant'],
+    'eid ki offer ka banner': ['show discount on storefront banner', 'announce a sale'],
+    'ramzan mein dukaan ke auqat': ['edit announcement bar', 'pause the store'],
+    'shaadi ke tohfay ki packing': ['enable gift wrap', 'create a gift card'],
+    'salgirah ke cake par naam likhna': ['set checkout note', 'add order note'],
+    'kitabon par lekhak ka naam': ['set product vendor', 'write product description'],
+    'khilonay umar ke hisab se': ['add a collection', 'add product tags'],
+    'chai patti aadha kilo': ['add a variant', 'set variant weight'],
+    'anda darjan ke hisab se': ['manage product bundles', 'add a variant'],
+    'mithaas kam ya zyada': ['add product option', 'add a variant'],
+    'sardi ke kapray pehle dikhana': ['add a collection', 'mark product featured'],
+    'garmi ki sale kab shuru hogi': ['announce a sale', 'mark final sale'],
+    'dawai ki dukaan raat ko khuli hai': ['edit announcement bar', 'pause the store'],
+    'bistar ki chadar ka size': ['add product option', 'add option value'],
+    'parde ki lambai napna': ['add product option', 'write product description'],
+    /* next83 Roman 30 fresh: 9 empty before — order-cancel paisay,
+       delivery banda, shehar/wazan charges, wafadar/points,
+       naqshay pata, logo upar, size chunna, hisab kitab. */
+    'order cancel paisay': ['cancel an order', 'issue a refund'],
+    'delivery banda assign': ['invite a staff', 'assign role to staff'],
+    'shehar hisab delivery charges': ['add a shipping zone', 'add a shipping rate'],
+    'wazan hisab charges': ['set shipping by weight', 'set product weight'],
+    'wafadar grahak inaam': ['turn on loyalty', 'add loyalty points'],
+    'points jama': ['add loyalty points', 'see loyalty points balance'],
+    'naqshay dukaan pata': ['set store address', 'edit location address'],
+    'logo upar': ['replace store logo', 'edit header'],
+    'size chunna customer': ['add product option', 'add option value'],
+    'hisab kitab mahinay': ['see sales report', 'see total revenue'],
+    /* next84 Roman 30 fresh: 17 empty before — returned parcel,
+       size exchange, buy-2-get-1, abandoned cart/checkout, new/
+       repeat customer, birthday offer, phone in header, review
+       stars, care text, bank/advance payment, order limits,
+       guest/account checkout. */
+    'wapas parcel': ['see returned parcels', 'mark return received'],
+    'galat size': ['handle exchange request', 'see exchange items'],
+    'do cheezein lo teesri muft': ['create buy-x-get-y offer'],
+    'cart chor customer': ['recover an abandoned cart', 'see abandoned carts'],
+    'adhura order pura karwana': ['recover abandoned checkout', 'edit abandoned-cart email'],
+    'grahak pehchanna': ['offer first-order incentive', 'see new vs returning customers'],
+    'purana grahak dobara bulana': ['see repeat customers', 'email a customer segment'],
+    'janam din offer': ['email a customer segment', 'create discount code'],
+    'phone number upar': ['edit header', 'add whatsapp button'],
+    'reviews stars': ['see review rating average', 'moderate product reviews'],
+    'kapray dekh bhaal': ['write product description', 'edit faq section'],
+    'bank transfer details': ['set bank account details', 'enable bank transfer'],
+    'advance payment': ['enable bank transfer', 'add a payment method'],
+    'order had': ['set minimum order value', 'limit discount per customer'],
+    'aik customer le sakta': ['limit discount per customer', 'set minimum order value'],
+    'mehman checkout band': ['make account optional at checkout'],
+    'account lazmi': ['make account optional at checkout', 'see customer account status'],
+    'janam din par offer bhejna': ['email a customer segment', 'create discount code'],
+    'reviews stars dikhane hain': ['see review rating average', 'moderate product reviews'],
+    'kapray ki dekh bhaal likhni': ['write product description', 'edit faq section'],
+    'aik customer kitna le sakta': ['limit discount per customer', 'set minimum order value'],
+    /* next85 Roman probe: 12 of 30 fresh queries empty though the
+       rows exist — killer words button/galat/hatao/timing/chota/
+       chhupani/had/bechna/kharid/purane/dalne/likhwana/sheher. */
+    'order cancel button': ['cancel an order', 'see cancelled orders'],
+    'galat number order': ['edit customer phone', 'require phone at checkout'],
+    'bikne hatao': ['see slow-moving products'],
+    'timing page': ['edit about page'],
+    'logo chota': ['upload store logo', 'replace store logo', 'set checkout logo'],
+    'star rating chhupani': ['hide a review', 'see review rating average'],
+    'coupon had': ['limit discount per customer', 'see discount usage count'],
+    'gift card bechna': ['create a gift card', 'send gift card to customer'],
+    'points kharid': ['add loyalty points', 'see loyalty points balance'],
+    'purane customer offer': ['see repeat customers', 'email a customer segment'],
+    'cart cheez dalne popup': ['add popup offer'],
+    'checkout note likhwana': ['add order note', 'add delivery note', 'add checkout field'],
+    'delivery charges sheher': ['add a shipping zone', 'add a shipping rate'],
+    /* next86 Roman probe (30 fresh; 19 empty + preorder wrong-lead
+       before). Kept-word forms; naye/poochna/batani/aik/dalni/
+       hisab/badle/har/doosre added to STOP below. */
+    'grahak paisay wapis bhejne': ['issue a refund', 'notify customer of refund'],
+    'maal godam': ['transfer stock between locations', 'see stock transfers'],
+    'samaan ginna godam': ['count stock', 'see stock levels'],
+    'kharidari inaam': ['add loyalty points', 'turn on loyalty'],
+    'link page': ['add url redirect', 'redirect a renamed page'],
+    'email grahakon': ['send a campaign', 'create a newsletter campaign'],
+    'company udhaar bechna': ['add a b2b company', 'assign price list to company'],
+    'staff kaam ijazat': ['change staff permissions', 'set staff role'],
+    'order adhoora chor grahak': ['recover abandoned checkout', 'see abandoned carts'],
+    'checkout extra sawal': ['add checkout field'],
+    'pickup': ['add pickup location', 'offer local pickup'],
+    'courier book parcel': ['book a courier', 'book courier for dispatch'],
+    'wazan zyada delivery mehngi': ['set shipping by weight', 'add a shipping rate'],
+    'mulk bechna': ['add a market', 'edit shipping zone countries'],
+    'zuban dukaan': ['set default language', 'add a store language'],
+    'sikka dollar': ['change store currency', 'price in local currency'],
+    'tasveerein': ['build product gallery', 'add media to gallery'],
+    'size qeemat': ['set variant price'],
+    'rang tasveer': ['set image for each colour', 'set variant image'],
+    'khatam maal order': ['manage preorders'],
+    'mahine order': ['manage product subscriptions', 'set subscription interval'],
+    /* next87 Roman probe (30 fresh; 13 empty + instagram/second-
+       store wrong-lead before). Staff salary has no row — honest
+       no-match stays; a second store has no seller row either, so
+       support is the honest pointer, not storefront rows. */
+    'maal wapis': ['open a return case', 'mark return received'],
+    'qeemat discount coupon': ['create discount code', 'create automatic discount'],
+    /* next88 Urdu: قیمت پر رعایت (qeemat discount) was the one empty. */
+    'qeemat discount': ['create discount code', 'create automatic discount'],
+    'facebook dukaan page': ['add social links', 'add facebook domain verification'],
+    'whatsapp order khabar': ['choose order notifications', 'add whatsapp button'],
+    'grahak birthday discount': ['create discount code', 'email a customer segment'],
+    'purane grahak wapis': ['win back inactive customers', 'see repeat customers'],
+    'sale timer': ['edit countdown timer', 'set countdown end date'],
+    'muft delivery had': ['set free-shipping threshold', 'create free-shipping discount'],
+    'shehar delivery charges': ['add a shipping zone', 'add a shipping rate'],
+    'ghalat address parcel': ['see shipping address on order', 'add customer address'],
+    'dukaan timing': ['edit about page', 'set store address'],
+    /* No seller row for a second store: sentinel = honest
+       no-match, not storefront rows (dukaan substring luck). */
+    'doosri dukaan': ['\u0000no-match'],
+    'dukaan doosri': ['set store address', 'edit location address'],
+    'doosri qism': ['add product option', 'add option value'],
   };
   /* Punctuation is how people type on phones: "discount?", "theme,"
      and "e-mail" / "check-out" all matched nothing. Normalise known
      compounds, strip punctuation, drop filler words ("about us",
      "how do i add…") — a filler word must not hide a real feature. */
-  const normQ = q.trim().toLowerCase()
+  /* Urdu-script search (next88 probe: 30/30 empty): a seller on an
+     Urdu keyboard typed ڈسکاؤنٹ/دکان/قیمت and every word was
+     stripped as non-Latin, so real features read as missing.
+     Transliterate common Urdu words to the Roman forms the
+     synonyms/phrases above already know; Urdu digits too.
+     Arabic-script variants (ي ك ة) fold to Urdu letters first. */
+  const URDU_PHRASES: Record<string, string> = {
+    'پاس ورڈ': 'password', 'واٹس ایپ': 'whatsapp', 'ای میل': 'email',
+    'جاز کیش': 'jazzcash', 'ایزی پیسہ': 'easypaisa', 'فیس بک': 'facebook',
+    'ٹک ٹاک': 'tiktok', 'ڈاؤن لوڈ': 'download', 'اپ لوڈ': 'upload',
+    'چیک آؤٹ': 'checkout', 'کیش آن ڈیلیوری': 'cod', 'آن لائن': 'online',
+    'نیوز لیٹر': 'newsletter', 'پس منظر': 'background', 'لاگ ان': 'login',
+    'ان سبسکرائب': 'unsubscribe', 'کیو آر': 'qr', 'پی ڈی ایف': 'pdf',
+  };
+  const URDU_WORDS: Record<string, string> = {
+    'ڈسکاؤنٹ': 'discount', 'رعایت': 'discount', 'کوپن': 'coupon',
+    'دکان': 'dukaan', 'لوگو': 'logo', 'قیمت': 'qeemat', 'قیمتیں': 'qeemat',
+    'تصویر': 'tasveer', 'تصاویر': 'tasveerein', 'رنگ': 'rang',
+    'گاہک': 'grahak', 'گاہکوں': 'grahak', 'ادائیگی': 'payment',
+    'بینک': 'bank', 'اکاؤنٹ': 'account', 'ترسیل': 'delivery',
+    'چارجز': 'charges', 'آرڈر': 'order', 'واپسی': 'wapsi', 'واپس': 'wapis',
+    'تھیم': 'theme', 'بل': 'bill', 'منصوبہ': 'plan', 'اسٹاک': 'stock',
+    'پیغام': 'message', 'مفت': 'muft', 'پتہ': 'pata', 'وزن': 'wazan',
+    'شہر': 'shehar', 'ملازم': 'staff', 'رپورٹ': 'report', 'کمائی': 'kamai',
+    'ڈومین': 'domain', 'ویڈیو': 'video', 'کیش': 'cash', 'ڈیلیوری': 'delivery',
+    'سیل': 'sale', 'ٹائمر': 'timer', 'تحفہ': 'gift', 'کارڈ': 'card',
+    'جائزہ': 'review', 'تلاش': 'search', 'بار': 'bar', 'صفحہ': 'page',
+    'مینو': 'menu', 'ہیڈر': 'header', 'فوٹر': 'footer', 'بینر': 'banner',
+    'سلائیڈر': 'slider', 'سائز': 'size', 'چارٹ': 'chart', 'بارکوڈ': 'barcode',
+    'پرنٹ': 'print', 'رسید': 'raseed', 'انوائس': 'invoice', 'ٹیکس': 'tax',
+    'منافع': 'munafa', 'گودام': 'godam', 'کمپنی': 'company', 'ادھار': 'udhaar',
+    'اجازت': 'ijazat', 'شکایت': 'shikayat', 'مدد': 'madad', 'زبان': 'zuban',
+    'کرنسی': 'currency', 'ڈالر': 'dollar', 'مہینہ': 'mahina', 'چھٹی': 'chhutti',
+    'بند': 'band', 'نام': 'naam', 'نمبر': 'number', 'موبائل': 'mobile',
+    'فون': 'phone', 'لنک': 'link', 'آفر': 'offer', 'پیشکش': 'offer',
+    'کوڈ': 'code', 'فیس': 'fees', 'خرچہ': 'kharcha', 'تنخواہ': 'tankhwah',
+    'سامان': 'samaan', 'مال': 'maal', 'پروڈکٹ': 'product', 'چیز': 'cheez',
+    'کپڑے': 'kapray', 'اطلاع': 'notification', 'خبر': 'khabar',
+    'صارف': 'user', 'مالک': 'owner', 'عملہ': 'staff', 'کردار': 'role',
+    'مقام': 'location', 'جگہ': 'jagah', 'گھر': 'ghar', 'نقشہ': 'naqsha',
+    'اسکین': 'scan', 'لیبل': 'label', 'پیکنگ': 'packing', 'پارسل': 'parcel',
+    'کوریئر': 'courier', 'آپشن': 'option', 'رابطہ': 'contact',
+    'سوال': 'sawal', 'جواب': 'jawab', 'پالیسی': 'policy', 'شرائط': 'terms',
+    'رازداری': 'privacy', 'گارنٹی': 'warranty', 'سپورٹ': 'support',
+    'بلاگ': 'blog', 'مہم': 'campaign', 'اشتہار': 'ad', 'پکسل': 'pixel',
+    'انسٹاگرام': 'instagram', 'یوٹیوب': 'youtube', 'گوگل': 'google',
+    'سوشل': 'social', 'گیلری': 'gallery', 'میڈیا': 'media', 'فونٹ': 'font',
+    'ڈیزائن': 'design', 'بٹن': 'button', 'عنوان': 'title', 'تفصیل': 'description',
+    'زمرہ': 'category', 'قسم': 'qism', 'کلیکشن': 'collection',
+    'برانڈ': 'brand', 'ٹیگ': 'tag', 'فلٹر': 'filter', 'ٹوکری': 'cart',
+    'کارٹ': 'cart', 'شاپنگ': 'shopping', 'وفاداری': 'loyalty',
+    'پوائنٹس': 'points', 'انعام': 'inaam', 'ممبر': 'member',
+    'سبسکرپشن': 'subscription', 'آزمائش': 'trial', 'منسوخ': 'cancel',
+    'پیسہ': 'paisa', 'پیسے': 'paisay', 'رقم': 'paisa', 'خریداری': 'kharidari',
+    'فروخت': 'sale', 'بیچنا': 'bechna', 'ختم': 'khatam', 'شروع': 'shuru',
+    'وقت': 'waqt', 'ٹائمنگ': 'timing', 'دن': 'din', 'ہفتہ': 'hafta',
+    'سال': 'saal', 'آج': 'aaj', 'کل': 'kal', 'پہلا': 'pehla',
+    'دوسرا': 'doosra', 'دوسری': 'doosri', 'نیا': 'naya', 'نئی': 'nayi',
+    'پرانا': 'purana', 'بڑا': 'bara', 'بڑی': 'bari', 'زیادہ': 'zyada',
+    'کم': 'kam', 'اپنی': 'apni', 'میری': 'meri', 'میرا': 'mera',
+    'چاہیے': 'chahiye', 'نہیں': 'nahi', 'کیسے': 'kaise', 'کتنا': 'kitna',
+    'کتنے': 'kitne', 'کب': 'kab', 'کہاں': 'kahan', 'کونسا': 'konsa',
+    'ہے': 'hai', 'ہیں': 'hain', 'کا': 'ka', 'کی': 'ki', 'کے': 'ke',
+    'میں': 'mein', 'پر': 'par', 'سے': 'se', 'کو': 'ko', 'اور': 'aur',
+    'بنانا': 'banana', 'بدلنا': 'badalna', 'لگانا': 'lagana',
+    'دیکھنا': 'dekhna', 'کرنا': 'karna', 'بھیجنا': 'bhejna',
+    'شامل': 'shamil', 'چننے': 'chunne', 'لکھنا': 'likhna',
+    'فائل': 'file', 'ایکسل': 'excel', 'ویب': 'website', 'سائٹ': 'site',
+  };
+  const urduToRoman = (raw: string) => {
+    /* ZWNJ/ZWJ/ZWSP (next89 probe): Urdu keyboards join words with
+       ZWNJ instead of a space (ڈسکاؤنٹ‌کوپن) — the joined token
+       matched no word and search came back empty. They are word
+       breaks here. NFKC folds fullwidth Latin (ｄｉｓｃｏｕｎｔ). */
+    let t = raw.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/g, ' ')
+      .replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/ة/g, 'ہ')
+      .replace(/[\u064b-\u0652\u0640]/g, '')
+      .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+    for (const [u, r] of Object.entries(URDU_PHRASES)) t = t.split(u).join(' ' + r + ' ');
+    return t.split(/\s+/).map(w => URDU_WORDS[w] || w).join(' ');
+  };
+  const normQ = urduToRoman(q.trim()).toLowerCase()
     .replace(/e-?mail/g, 'email').replace(/check-?out/g, 'checkout')
     .replace(/sign-?up/g, 'signup')
     /* Split compounds are how people type them: "jazz cash",
        "easy paisa", "you tube", "insta gram", "linked in" and
        "snap chat" all found nothing (whats/tik/face worked only
        by substring luck). Join before word-splitting. */
+    /* next94: "1,499" split into 1+499 and missed the 1499 phrase. */
+    .replace(/(\d),(?=\d)/g, '$1').replace(/%/g, ' percent ')
     .replace(/jazz\s+cash/g, 'jazzcash').replace(/easy\s+paisa/g, 'easypaisa')
     .replace(/whats\s+app/g, 'whatsapp').replace(/tik\s+tok/g, 'tiktok')
     .replace(/face\s+book/g, 'facebook').replace(/you\s+tube/g, 'youtube')
@@ -1123,9 +2121,83 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     /* next51: "chutti par jana", "dukaan kholni hai" — verb forms. */
     'jana', 'kholni', 'kholne',
     /* next52: "cheez wapas bhejni", "offer deni hai" — verb forms. */
-    'bhejni', 'deni']);
+    'bhejni', 'deni',
+    /* next57 filler killers: "delivery ka time batana", "paisay
+       wapas kab milenge", "purani qeemat kat kar dikhana",
+       "product chhupana hai kuch din" — the verb/particle hid
+       the phrase that already existed. */
+    'batana', 'milenge', 'milna', 'dikhana', 'kat', 'kar', 'kuch', 'hain',
+    /* next58 filler killers: "kamai kitni hui", "email mil sakta
+       hai", "parchi chhapni hai", "naam sochna", "band hai chhutti
+       par" \u2014 the verb/particle hid the existing phrase. */
+    'kitni', 'mil', 'sakta', 'chhapni', 'chhapna', 'sochna', 'milegi', 'lana',
+    'chhutti', 'chutti',
+    /* next60 filler killers: "daam ghatana ek cheez", "bechna shuru",
+       "order aye khabar", "pehla mahina muft kab tak", "pehle wala
+       design", "dabane wale button", "raseed nikalo", "parcel
+       pohncha grahak pooch raha". */
+    'ghatana', 'ek', 'shuru', 'aye', 'pehla', 'tak', 'pehle',
+    'dabane', 'wale', 'nikalo', 'pooch', 'pohncha', 'mile',
+    /* next62 filler killers: imperative karo/banao/dekho/dalo/jodo/
+       barhao/baat/lo — "invoice print karo", "discount code banao",
+       "customer ka number dekho", "naya product dalo", "domain jodo",
+       "price barhao", "support se baat karo" all empty though the
+       rows exist. ruk/jati: "cart mein cheez ruk jati hai". */
+    'karo', 'banao', 'dekho', 'dalo', 'jodo', 'barhao', 'baat', 'lo', 'likho', 'likhne',
+    'ruk', 'jati', 'jata', 'ghatayo', 'barhana',
+    /* next63 filler killers: mujhe/do/doon/bhejoon/leni/kholo/
+       lagta/sahi/dikhta/aati/acha/purana — "mujhe order ki
+       khabar", "paise doon/bhejoon", "design acha nahi",
+       "mobile par sahi nahi dikhta" all empty. */
+    'mujhe', 'do', 'doon', 'bhejoon', 'leni', 'kholo', 'lagta',
+    'sahi', 'dikhta', 'dikhti', 'aati', 'acha', 'purana', 'purani',
+    /* next65 filler: chalao/aaye/jani/ne hid the phrases above. */
+    'chalao', 'aaye', 'jani', 'ne', 'le',
+    /* next66 filler: bolo/rakho/maro/alag/sirf/pehlay/bhi/add. */
+    'bolo', 'rakho', 'maro', 'alag', 'sirf', 'pehlay', 'bhi', 'add',
+    /* next67 filler: hi/mangwana/dhundna/nikalni/dafa/dikhani/jagah. */
+    'hi', 'mangwana', 'mangwani', 'dhundna', 'dhundni', 'nikalni',
+    'nikalna', 'dafa', 'dikhani', 'jagah',
+    /* next69 filler: bahir walon (foreign buyers). */
+    'walon', 'walaon',
+    /* next70 filler: shart likhni, wazan par rakhna, doosri qism,
+       logo jaisa, godam mein para, apne shehar, order dekhne. */
+    'likhni', 'likha', 'lene', 'rakhna', 'jaisa', 'para', 'apne', 'dekhne',
+    /* next71 filler: doosra rang, mobile theek, account bana,
+       stock reh gaya, wapas aaya, paisay dene. */
+    'doosra', 'doosray', 'theek', 'bana', 'reh', 'aaya', 'dene', 'kare', 'usay', 'dikhni',
+    /* next72 filler: video chalani, qeemat kaat kar, ghalat
+       saman chala gaya, stock gin kar milana. */
+    'chalani', 'kaat', 'chala', 'milana',
+    /* next73 filler: samait/dikhani/karne/dekh/kar/honay/deni/
+       dekhni/chalu/baad/hisaab kept, dono/rakhni/lana/de. */
+    'samait', 'dikhani', 'karne', 'dekh', 'kar', 'honay', 'deni',
+    /* next86 filler: naye page, sawal poochna, jagah batani,
+       aik sath dalni, hisab se, tasveer badle, har mahine,
+       doosre mulk. */
+    'naye', 'poochna', 'batani', 'aik', 'dalni', 'hisab', 'badle',
+    'har', 'doosre',
+    /* next87 filler: chhuttiyon/tareeqa/chunne/bulana hid the
+       phrases above. (doosri stays kept: 'doosri dukaan' phrase.) */
+    'chhuttiyon', 'tareeqa', 'chunne', 'bulana',
+    /* next88 filler: Urdu شامل کرنا (add) hid the staff row. */ 'shamil',
+    'dekhni', 'chalu', 'baad', 'dono', 'rakhni', 'lana', 'de', 'aur',
+    /* next93 filler: "agli tareekh" — agli/agla hid tareekh. */
+    'agli', 'agla', 'aglay',
+    /* next94: "rs 1499" — currency word hid the price phrase. */
+    'rs', 'rupee', 'rupees', 'pkr',
+    /* "10 percent off" — off hid the percentage-discount row;
+       raw-phrase lookup above still sees phrases containing off. */
+    'off']);
   const rawWords = normQ.split(/[\s-]+/).filter(Boolean);
-  const keptWords = rawWords.filter(w => !STOP.has(w));
+  const keptAll = rawWords.filter(w => !STOP.has(w));
+  /* next94 numeric probe: a bare number beside a feature word
+     ("20 percent", "2 plan", "1000 features") was a killer word —
+     no row is named by the amount. Drop pure numbers when a real
+     word remains; a number alone (1499 phrase / honest no-match)
+     is kept. */
+  const keptWords = keptAll.some(w => !/^\d+$/.test(w))
+    ? keptAll.filter(w => !/^\d+$/.test(w)) : keptAll;
   /* Phrase lookup ran on the raw query, so a filler word killed the
      phrase: "search bar lagana", "gift card dena", "track order
      karna" all fell back to word-wise AND and found nothing/wrong
@@ -1153,12 +2225,62 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     ? phrase.some(w => f.name.toLowerCase().includes(w))
     : words.every(alts => alts.some(w =>
         `${f.name} ${f.categoryLabel}`.toLowerCase().includes(w)));
+  /* next99 typo probe: one wrong/missing letter (templete,
+     custmize, biling, paymnt, discuont code) read as "No feature
+     matches" though the rows exist. Only when the real search
+     matched NOTHING (honest no-match phrases keep their answer),
+     retry each long word against known words one edit away
+     (insert/delete/replace/swap). */
+  const typoMatches = (() => {
+    if (phrase || noLatinWords || fillerOnly || !keptWords.length) return null;
+    if (all.some(matches)) return null;
+    const vocab = new Set<string>(Object.keys(SYNONYMS));
+    for (const f of all) for (const w of `${f.name} ${f.categoryLabel}`
+      .toLowerCase().split(/[^a-z]+/)) if (w.length >= 4) vocab.add(w);
+    const oneEdit = (a: string, b: string) => {
+      if (Math.abs(a.length - b.length) > 1) return false;
+      if (a.length === b.length) {
+        const diff = [...a].map((c, i) => c !== b[i] ? i : -1).filter(i => i >= 0);
+        return diff.length === 1
+          || (diff.length === 2 && diff[1] === diff[0] + 1
+            && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]]);
+      }
+      const [s, l] = a.length < b.length ? [a, b] : [b, a];
+      let i = 0; while (i < s.length && s[i] === l[i]) i++;
+      return s.slice(i) === l.slice(i + 1);
+    };
+    const altSets = keptWords.map(w => {
+      const base = SYNONYMS[w] || SYNONYMS[singular(w)] || [w, singular(w)];
+      if (w.length < 5 || !/^[a-z]+$/.test(w)) return base;
+      const near = [...vocab].filter(c => c !== w && oneEdit(w, c));
+      return [...base, ...near.flatMap(c => SYNONYMS[c] || [c])];
+    });
+    if (!altSets.some((a, i) => a.length > (SYNONYMS[keptWords[i]] || []).length))
+      return null;
+    return (f: (typeof all)[number]) => altSets.every(alts => alts.some(w =>
+      `${f.name} ${f.categoryLabel}`.toLowerCase().includes(w)));
+  })();
+  const matchFn = typoMatches && all.some(typoMatches) ? typoMatches : matches;
   const visible = useMemo(() => {
     const pinSet = new Set(pins);
-    const matched = all.filter(f =>
+    const matchedAll = all.filter(f =>
       (cat === 'all' || f.category === cat) &&
       (!pinnedOnly || pinSet.has(f.id) || kept.includes(f.id)) &&
-      matches(f));
+      matchFn(f));
+    /* next101: typing the exact word "billing" led with Set store
+       name/email/phone — the category label "Store Settings &
+       Billing" matched all 40 rows and catalogue order buried the
+       billing rows. Rows whose NAME matches the typed words rank
+       before category-only matches (stable within each group;
+       phrase searches already match names only). */
+    const nameScore = (f: (typeof all)[number]) => {
+      const n = f.name.toLowerCase();
+      return keptWords.reduce((sum, w) =>
+        sum + (n.includes(w) || n.includes(singular(w)) ? 1 : 0), 0);
+    };
+    const matched = q.trim() && !phrase
+      ? [...matchedAll].sort((a, b) => nameScore(b) - nameScore(a))
+      : matchedAll;
     // Pinned first so ★ items are one tap away — by the load-time
     // snapshot (sortPins), so a fresh pin does not move its own row.
     const sortSet = new Set(sortPins);
@@ -1169,7 +2291,11 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
   /* Search hit something, but the category/Pinned filter hides it:
      "No feature matches" then reads as "Storvia doesn't have it". */
   const elsewhere = q.trim() && visible.length === 0
-    ? all.filter(matches).length : 0;
+    ? all.filter(matchFn).length : 0;
+  /* Staff search that only matches owner/admin rows: "No feature
+     matches" read as "Storvia doesn't have it" (next123). */
+  const staffHidden = !canManage && q.trim() && visible.length === 0 && elsewhere === 0
+    ? catalogAll.filter(f => !staffCanOpenFeature(f) && matchFn(f)).length : 0;
   /* Pinned + a category with no pins in it (no search typed): the
      empty card said "No feature matches that. Try a shorter search"
      — nothing was searched, and the pins exist in other categories. */
@@ -1184,8 +2310,9 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
     const u = new URL(window.location.href);
     const set = (k: string, v: string) => v ? u.searchParams.set(k, v) : u.searchParams.delete(k);
     set('cat', cat === 'all' ? '' : cat); set('q', q.trim()); set('f', highlight);
+    set('pinned', pinnedOnly ? '1' : '');
     window.history.replaceState(null, '', u);
-  }, [cat, q, highlight]);
+  }, [cat, q, highlight, pinnedOnly]);
   useEffect(() => {
     if (!highlight) return;
     document.getElementById(`feature-${highlight}`)
@@ -1197,10 +2324,14 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
   // Blank-proof: no reveal/animation gate on this index — content is
   // visible in SSR and first paint even if JS/hydration is slow.
   return (
-    <div style={{opacity: 1, visibility: 'visible', animation: 'none', minWidth: 0}}>
+    <div dir="ltr" className="sv-feature-center" style={{opacity: 1, visibility: 'visible', animation: 'none', minWidth: 0}}>
+      {/* next89 print probe: Ctrl+P printed search + 42 pin/filter
+          buttons. Print the feature list, not the controls. */}
+      <style>{`@media print{.sv-feature-center button,.sv-feature-center input,.sv-feature-center select{display:none!important}}`}</style>
       {/* One row: search · category · pinned · count (count once, no intro) */}
       <div style={{display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '4px 0 12px'}}>
         <input ref={searchRef} className="input" type="search" aria-label="Search features"
+          autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search"
           placeholder="Search…" title="Search — e.g. discount, shipping, theme"
           /* Cap like initialQ (80): a pasted paragraph rode into
              the URL sync below on every keystroke. */
@@ -1237,7 +2368,8 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
           : <>{shown.length < visible.length ? `Showing ${shown.length} of ${visible.length} features`
             : visible.length === all.length ? `${all.length} features` : `${visible.length} of ${all.length} features`}
             {cat !== 'all' ? ` in ${cats.find(c => c.id === cat)?.label || ''}` : ''}
-            {' · shortcuts only — each opens its real page.'}</>}</p>
+            {' · shortcuts only — each opens its real page.'}
+            {!canManage && ' Staff view — owner/admin features are hidden.'}</>}</p>
       {shown.length === 0 && <div className="card" role="status" style={{padding: 16}}>
         {/* Search typed + matches elsewhere wins over "Nothing
             pinned": the seller searched, the feature exists, and
@@ -1245,6 +2377,7 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
         <b>{pinnedOnly && pins.length === 0 && !q.trim() ? 'Nothing pinned yet.'
           : pinnedElsewhere > 0 ? `No pinned features in ${cats.find(c => c.id === cat)?.label || 'this category'}.`
           : elsewhere > 0 ? `${elsewhere} match${elsewhere === 1 ? '' : 'es'} — hidden by your filter.`
+          : staffHidden > 0 ? 'That is owner/admin only.'
           : 'No feature matches that.'}</b>
         <p className="muted" style={{margin: '6px 0 10px'}}>
           {pinnedOnly && pins.length === 0 && !q.trim()
@@ -1253,10 +2386,12 @@ export function FeatureCenter({audience: audienceRaw, slug: slugRaw, initialCat:
             ? `Your ${pinnedElsewhere} pinned feature${pinnedElsewhere === 1 ? ' is' : 's are'} in other categories. Show all to see ${pinnedElsewhere === 1 ? 'it' : 'them'}.`
             : elsewhere > 0
             ? `“${q.trim()}” exists, just not in ${pinnedOnly ? 'Pinned' : cats.find(c => c.id === cat)?.label || 'this category'}. Show all to see ${elsewhere === 1 ? 'it' : 'them'}.`
+            : staffHidden > 0
+            ? 'Ask the store owner/admin for that change. Your staff features are in Show all.'
             : fillerOnly
             ? 'Type a feature word — e.g. discount, shipping, theme.'
             : noLatinWords
-            ? 'Search in English or Roman Urdu — e.g. discount, shipping, theme.'
+            ? 'Search in English, Roman Urdu or Urdu — e.g. discount, ڈسکاؤنٹ, theme.'
             : 'Try a shorter search, another category, or turn Pinned off. Nothing is broken.'}</p>
         <button type="button" className="btn secondary" style={{minHeight: 44}}
           onClick={() => { setQ(''); setCat('all'); setPinnedOnly(false); setHighlight('');

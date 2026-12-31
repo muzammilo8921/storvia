@@ -14,20 +14,29 @@ import { SaveStatus } from './save-status';
 export function LanguageSettings({ slug, initial }:
   { slug: string; initial: { languages: Locale[]; defaultLanguage: Locale } }) {
   const router = useRouter();
-  const [languages, setLanguages] = useState<Locale[]>(initial.languages);
-  const [def, setDef] = useState<Locale>(initial.defaultLanguage);
+  // Corrupt initial (text languages, object default) crashed the tab
+  // (next63 probe): keep only real locales, default inside the list.
+  const cleanLangs=(v:any):Locale[]=>{const l=Array.isArray(v)?[...new Set(v.filter((x:any)=>(LOCALES as readonly string[]).includes(x)))] as Locale[]:[];return l.length?l:['en']};
+  const initLangs=cleanLangs((initial as any)?.languages);
+  const initDef=(LOCALES as readonly string[]).includes((initial as any)?.defaultLanguage)&&initLangs.includes((initial as any).defaultLanguage)?(initial as any).defaultLanguage:initLangs[0];
+  const [languages, setLanguages] = useState<Locale[]>(initLangs);
+  const [def, setDef] = useState<Locale>(initDef);
   const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const [snap, setSnap] = useState(() => JSON.stringify({languages: initial.languages, def: initial.defaultLanguage}));
+  const [snap, setSnap] = useState(() => JSON.stringify({languages: initLangs, def: initDef}));
   const dirty = JSON.stringify({languages, def}) !== snap;
   const busyRef = useRef(false);
   const currentRef = useRef({languages, def}); currentRef.current = {languages, def};
   useUnsavedGuard(dirty, 'language settings');
 
+  const langsRef = useRef(languages); langsRef.current = languages;
+  const defRef = useRef(def); defRef.current = def;
   function toggle(l: Locale, on: boolean) {
-    const next = on ? [...new Set([...languages, l])] : languages.filter(x => x !== l);
+    // Two toggles in one tick used the stale list and ate the first.
+    const next = on ? [...new Set([...langsRef.current, l])] : langsRef.current.filter(x => x !== l);
     if (!next.length) { setErr('Keep at least one language on.'); return; }
-    setErr(''); setLanguages(next);
-    if (!next.includes(def)) { setDef(next[0]); setMsg(`Default language moved to ${localeName[next[0]]} — the old default is now off. Save to apply.`); }
+    setErr(''); langsRef.current = next; setLanguages(next);
+    if (!next.includes(defRef.current)) { defRef.current = next[0]; setDef(next[0]);
+      setMsg(`Default language moved to ${localeName[next[0]]} — the old default is now off. Save to apply.`); }
     else setMsg('');
   }
   async function save() {
@@ -39,11 +48,27 @@ export function LanguageSettings({ slug, initial }:
         body: JSON.stringify({ section: 'languages', languages: sent.languages, defaultLanguage: sent.def }),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok && d.ok !== false) {
-        setSnap(JSON.stringify(sent));
-        setMsg(JSON.stringify(currentRef.current) !== JSON.stringify(sent)
-          ? 'Saved — your newer changes are not saved yet.' : '');
-        router.refresh();
+      if (r.ok && d.ok === true) { // ok:"false" + echo still claimed Saved (next63)
+        // Adopt the server echo (deduped languages, default repaired):
+        // snapshotting raw picks could mark Saved over a default the
+        // storefront does not use. No echo = unconfirmed.
+        const langs = Array.isArray(d.languages)
+          ? d.languages.filter((l: any) => (LOCALES as readonly string[]).includes(l)) : [];
+        // Echo dropping a picked language (or moving the default) was
+        // adopted as Saved and unchecked the seller's pick (next78).
+        const echoOk = langs.length === sent.languages.length
+          && sent.languages.every(l => langs.includes(l))
+          && d.defaultLanguage === sent.def;
+        if (!echoOk) {
+          setErr('Save could not be confirmed — your picks are kept. Try again.');
+        } else {
+          const echo = {languages: langs, def: d.defaultLanguage};
+          const newer = JSON.stringify(currentRef.current) !== JSON.stringify(sent);
+          setSnap(JSON.stringify(echo));
+          if (!newer) { setLanguages(langs); setDef(d.defaultLanguage); }
+          setMsg(newer ? 'Saved — your newer changes are not saved yet.' : '');
+          router.refresh();
+        }
       }
       else setErr(humanError({status: r.status, server: typeof d.error === 'string' ? d.error : undefined,
         action: 'Language save', dataSafe: 'Your saved languages are unchanged.'}));

@@ -11,18 +11,20 @@
 // an invented generic shape. Wallets run via Safepay/PayFast hosted pages.
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
-import {getConnection,verifyStripeSignature,verifySafepaySignature,verifyPayFastHash} from '@/lib/payment-connections';
+import {getConnection,verifyStripeSignature,verifySafepaySignature,verifyPayFastHash,safepayEventOutcome} from '@/lib/payment-connections';
 import {currencyExponent} from '@/lib/markets';
 import {confirmProviderRefund} from '@/lib/returns-server';
 import {activatePurchases} from '@/lib/product-types-server';
 import {claimWebhookEventFenced,markWebhookEvent} from '@/lib/payment-webhook-claim';
 import {logActivity} from '@/lib/auth';
 import {readTextCapped} from '@/lib/capped-body';
+import {logEvent} from '@/lib/observability'; // next143
 import {awardOrderLoyaltyEarn} from '@/lib/loyalty';
 import {sendPurchaseCapiForPaidOrder} from '@/lib/meta-pixel';
 import {parseJSON} from '@/lib/utils';
 import {checkRateLimit,clientIp} from '@/lib/rate-limit';
 import {jsonRoute} from '@/lib/api-error';
+import {emitWebhook,orderWebhookData} from '@/lib/webhooks-out'; // dec31-next138
 
 const LIVE=['stripe','safepay','payfast'];
 
@@ -101,9 +103,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
     amountMinor=amt===''?-1:Number(amt);
     currency=String(get('data.currency','currency','data.purchase_totals.quote_amount.currency')||'').toUpperCase();
     const success=get('data.success','success');
-    paid=type==='payment.succeeded'||success===true||success==='true';
-    failed=type==='payment.failed'||type==='payment.cancelled'||type==='payment.canceled';
-    if(type==='payment.refunded'){refundStatus='paid';refundRef=tracker;}
+    // dec30-next81: one outcome — contradictory type/success shapes and
+    // unknown types credit nothing (see safepayEventOutcome).
+    const outcome=safepayEventOutcome(type,success);
+    paid=outcome==='paid';failed=outcome==='failed';
+    if(outcome==='refunded'){refundStatus='paid';refundRef=tracker;}
     eventId=String(get('id','data.id','event_id')||(tracker?`${tracker}:${type}`:''));
     providerTxnRef=tracker;
     if(!paid&&!failed&&!refundStatus)return NextResponse.json({ok:true,ignored:true});
@@ -321,22 +325,34 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
         // branch below re-runs both — earn/CAPI can never strand silently.
         await awardOrderLoyaltyEarn(order.id);
         const items=await (prisma as any).orderItem.findMany(
-          {where:{orderId:order.id},select:{productId:true}});
+          {where:{orderId:order.id},select:{productId:true,title:true,variant:true,price:true,quantity:true}});
         await sendPurchaseCapiForPaidOrder(
           parseJSON<any>(store.settings,{}),
           {...order,paymentStatus:'paid',
            productIds:items.map((i:any)=>i.productId).filter(Boolean)});
+        // dec31-next138: paid is the key money transition — integrations
+        // subscribed to order.updated never learned of it. Emit last in
+        // the won branch (a throw above = provider retry = heal branch
+        // below emits; duplicate claim blocks any second emit).
+        const paidStatus=order.status==='pending'||order.status==='awaiting_payment'?'processing':order.status;
+        const payItems=items;
+        emitWebhook(store.id,'order.updated',orderWebhookData({...order,paymentStatus:'paid',status:paidStatus,items:payItems})).catch(()=>{});
       }else if(order.paymentStatus==='paid'&&!['cancelled','refunded','returned'].includes(order.status)){
         await activatePurchases(order.id,{paid:true,
           origin:process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin});
         // Provider retry after a post-credit failure: finish earn + CAPI.
         await awardOrderLoyaltyEarn(order.id);
         const items=await (prisma as any).orderItem.findMany(
-          {where:{orderId:order.id},select:{productId:true}});
+          {where:{orderId:order.id},select:{productId:true,title:true,variant:true,price:true,quantity:true}});
         await sendPurchaseCapiForPaidOrder(
           parseJSON<any>(store.settings,{}),
           {...order,paymentStatus:'paid',
            productIds:items.map((i:any)=>i.productId).filter(Boolean)});
+        // dec31-next138: heal retry — first attempt threw before its
+        // emit, so this is still the one order.updated for the payment.
+        const paidStatus=order.status;
+        const payItems=items;
+        emitWebhook(store.id,'order.updated',orderWebhookData({...order,paymentStatus:'paid',status:paidStatus,items:payItems})).catch(()=>{});
       }else{
         // Money arrived for an order that is already paid (second
         // session) or was released after reservation expiry. Never
@@ -347,15 +363,18 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{provider:string
     }else if(failed){
       // CAS: a late failure must never overwrite a paid order. The
       // reservation stays held until expiry so the retry link can work.
-      await prisma.order.updateMany({
+      const failedWon=await prisma.order.updateMany({
         where:{id:order.id,paymentStatus:'awaiting_payment'},
         data:{paymentStatus:'failed'} as any});
+      // dec31-next138: failed payment is an order.updated too — only
+      // the CAS winner emits (late failure over a paid order emits none).
+      if(failedWon.count>0)emitWebhook(store.id,'order.updated',orderWebhookData({...order,paymentStatus:'failed',items:await (prisma as any).orderItem.findMany({where:{orderId:order.id},select:{productId:true,title:true,variant:true,price:true,quantity:true}})})).catch(()=>{});
     }
   }catch(e){
     await markWebhookEvent(`seller:${provider}:${store.id}`,eventId,'failed',fence).catch(()=>{});
     // 500 (not a bare throw) so the provider retries; the event row is
     // 'failed', so the retry is reprocessed instead of deduped away.
-    console.error('[webhooks/payments] processing failed:',e instanceof Error?e.message:e);
+    logEvent('error','webhooks.payments.processing_failed',{message:e instanceof Error?e.message:String(e)});
     return NextResponse.json({error:'Webhook processing failed'},{status:500});
   }
   await markWebhookEvent(`seller:${provider}:${store.id}`,eventId,'processed',fence);

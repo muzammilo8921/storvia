@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import {logEvent} from '@/lib/observability'; // dec31-next143
 import {assertStoreWritable, isOwnerAdmin} from '@/lib/tenant';
 import { requireStore } from '@/lib/auth';
 import { sharedRateLimited } from '@/lib/auth-guard';
@@ -31,7 +32,7 @@ async function GETHandler(_req: Request, { params }: { params: Promise<{ slug: s
     (prisma as any).uploadedImage.findMany({
       where: { storeId: ctx.store.id }, orderBy: { createdAt: 'desc' }, take: 100,
       select: { id: true, status: true, storage: true, url: true, ext: true, size: true, width: true, height: true, quarantineReason: true, createdAt: true },
-    }).catch((e:any) => {console.error('[upload] list failed:',e?.code||'',e instanceof Error?e.message:e);return []}),
+    }).catch((e:any) => {logEvent('error','upload.list_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)});return []}),
   ]);
   return NextResponse.json({
     ok: true, storage: await storageConfig(), usage,
@@ -76,7 +77,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const verified = verifyImage(bytes);
   if (!verified.ok) {
     const quarantineId = await quarantineUpload(ctx.store.id, bytes, verified.sniffed, verified.reason)
-      .catch((e:any) => {console.error('[upload] quarantine record failed:',e instanceof Error?e.message:e);return null});
+      .catch((e:any) => {logEvent('error','upload.quarantine_failed',{message:e instanceof Error?e.message:String(e)});return null});
     return NextResponse.json(
       { error: verified.reason, quarantined: !!quarantineId, quarantineId },
       { status: verified.sniffed ? 422 : 415 },
@@ -98,7 +99,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     // generic failure hides that uploads are paused and files are NOT
     // being saved anywhere. Other storage errors stay generic.
     const config = /UPLOAD_STORAGE|Blob token|local disk|object storage/i.test(message);
-    if (!quota) console.error('[upload] durable storage failed:', message);
+    if (!quota) logEvent('error','upload.storage_failed',{message});
     return NextResponse.json(
       { error: quota || config ? message : 'Upload failed. Try again, or paste an image URL.' },
       { status: quota ? 413 : config ? 503 : 502 });

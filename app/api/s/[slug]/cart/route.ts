@@ -7,6 +7,7 @@ import {bundleStock} from '@/lib/product-types-server';
 import {makeStockPool,bucketPoolUse,type PoolSpec} from '@/lib/cart-pool';
 import {liveProductWhere} from '@/lib/products';
 import {jsonRoute} from '@/lib/api-error';
+import {isStorefrontClosed,STOREFRONT_CLOSED_SELECT} from '@/lib/tenant'; // dec31-next112
 import {sessionIsMember} from '@/lib/member-access';
 import {sharedRateLimited} from '@/lib/auth-guard';import {clientIp} from '@/lib/rate-limit';
 // Cart revalidation: the browser cart (localStorage) can hold stale prices/titles
@@ -21,7 +22,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  // Public resolver had no cap: unbounded product+variant (+bundle/plan)
  // DB fan-out per request. 240/min/IP is far above real cart use.
  if(await sharedRateLimited(null,'cart-resolve:'+slug,clientIp(req.headers),240,60_000))return NextResponse.json({error:'Too many requests. Try again in a minute.'},{status:429,headers:{'Retry-After':'60'}});
- const store=await prisma.store.findUnique({where:{slug},select:{id:true,status:true}});if(!store||store.status!=='active')return NextResponse.json({error:'Store not found'},{status:404});
+ const store=await prisma.store.findUnique({where:{slug},select:{id:true,...STOREFRONT_CLOSED_SELECT}});if(!store||isStorefrontClosed(store))return NextResponse.json({error:'Store not found'},{status:404}); // dec31-next112
  const p=S.safeParse(await readJsonCapped(req,65536));if(!p.success)return NextResponse.json({error:'Invalid cart.'},{status:400});
  const ids=[...new Set(p.data.items.map(i=>i.productId))];
  const products=ids.length?await prisma.product.findMany({where:{id:{in:ids},storeId:store.id,...liveProductWhere()},include:{variants:true}}):[];

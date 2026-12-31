@@ -12,6 +12,7 @@ import { parseCustomerCsv, customersExportCsv, CUSTOMER_CSV_TEMPLATE, CUSTOMER_I
 import { loadCrmCustomers, toExportRow, logCustomerEvent, listAddresses, syncDefaultAddress, addressBookTx } from '@/lib/customer-crm';
 import { csvDownloadResponse } from '@/lib/csv-export';
 import {jsonRoute} from '@/lib/api-error';
+import { maskedActorIdentity } from '@/lib/whatsapp-otp-shared'; // dec31-next118
 
 // Customers CRM (FEATURE-PARITY §06): saved segments, tags, notes/timeline,
 // CSV import/export, address book (seller side). Free on all plans — no plan
@@ -85,7 +86,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ slug: st
     const admin = isOwnerAdmin(ctx.role);
     const timeline = [
       ...events.filter((e) => admin || e.type !== 'note')
-        .map((e) => ({ id: e.id, kind: e.type, body: e.body, actor: e.actor, at: e.createdAt.toISOString() })),
+        .map((e) => ({ id: e.id, kind: e.type, body: e.body, actor: maskedActorIdentity(e.actor), at: e.createdAt.toISOString() })),
       ...orders.map((o) => ({ id: `order-${o.id}`, kind: 'order', body: `Order ${o.number} · ${o.status} · ${o.total}`, actor: '', at: o.createdAt.toISOString() })),
       ...reviews.map((r) => ({ id: `review-${r.id}`, kind: 'review', body: `${r.rating}★ ${r.title || 'Review'} (${r.status})`, actor: '', at: r.createdAt.toISOString() })),
       { id: 'joined', kind: 'created', body: 'Customer added', actor: '', at: customer.createdAt.toISOString() },
@@ -255,8 +256,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
         if (!customer) return err('Customer not found.', 404);
         const body = String(d.body || '').trim().slice(0, 2000);
         if (!body) return err('Write a note first.');
-        const ev = await prisma.customerEvent.create({ data: { storeId: sid, customerId: customer.id, type: 'note', body, actor } });
-        return NextResponse.json({ ok: true, data: { id: ev.id, kind: 'note', body, actor, at: ev.createdAt.toISOString() } });
+        const ev = await prisma.customerEvent.create({ data: { storeId: sid, customerId: customer.id, type: 'note', body, actor: maskedActorIdentity(actor) } });
+        return NextResponse.json({ ok: true, data: { id: ev.id, kind: 'note', body, actor: maskedActorIdentity(actor), at: ev.createdAt.toISOString() } });
       }
       case 'note-delete': {
         const r = await prisma.customerEvent.deleteMany({
@@ -383,7 +384,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
               : await tx.customer.create({ data: { storeId: sid, email: row.email, name: row.name, ...data } });
             await tx.customerEvent.create({
               data: { storeId: sid, customerId: saved.id, type: 'import',
-                body: existing ? 'Updated by CSV import' : 'Created by CSV import', actor },
+                body: existing ? 'Updated by CSV import' : 'Created by CSV import', actor: maskedActorIdentity(actor) },
             });
             return existing ? 'updated' as const : 'created' as const;
           }, { timeout: 30000, maxWait: 10000 });

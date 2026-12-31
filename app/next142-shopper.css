@@ -1,0 +1,31 @@
+/* dec31-next142 shopper micro-interactions (reel 16:32) + audit LOOKS.
+   Imported by components/shopper-micro.tsx (next136 precedent), so no
+   layout.tsx edit needed. All motion respects prefers-reduced-motion. */
+/* 3 liquid heart: fill rises bottom-up inside the heart clip */
+.sv142-heart-fill{transition:transform .45s cubic-bezier(.22,1,.36,1)}
+@keyframes sv142-heart-bounce{0%{transform:scale(.82)}55%{transform:scale(1.18)}100%{transform:scale(1)}}
+.sv142-heart-bounce{display:inline-grid;place-items:center;animation:sv142-heart-bounce .38s cubic-bezier(.22,1,.36,1)}
+/* 7 number roll: only changed digits roll (key change remounts digit) */
+@keyframes sv142-digit-roll{0%{transform:translateY(.55em);opacity:0}100%{transform:translateY(0);opacity:1}}
+.sv142-digit{display:inline-block;animation:sv142-digit-roll .32s cubic-bezier(.22,1,.36,1)}
+/* 8 stack recede: page behind cart sheet scales + dims */
+#main-content{transition:transform .38s cubic-bezier(.22,1,.36,1),filter .38s ease;transform-origin:50% 0}
+body.sv142-cart-open #main-content{transform:scale(.92);filter:brightness(.72)}
+/* 9/10 pay hold progress + loader + check */
+.sv142-pay{position:relative;overflow:hidden}
+.sv142-pay-hold{position:absolute;inset:0;transform-origin:0 50%;background:rgba(255,255,255,.34);pointer-events:none}
+@keyframes sv142-spin{to{transform:rotate(360deg)}}
+.sv142-spinner{display:inline-block;width:18px;height:18px;border-radius:50%;border:2.5px solid currentColor;border-top-color:transparent;animation:sv142-spin .7s linear infinite;vertical-align:-3px;margin-right:8px}
+@keyframes sv142-check-pop{0%{transform:scale(.5);opacity:0}60%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
+.sv142-check{display:inline-block;animation:sv142-check-pop .4s cubic-bezier(.22,1,.36,1);margin-right:8px;font-weight:900}
+/* audit LOOKS: skeleton shimmer + page fade (view-transition fallback) */
+@keyframes sv142-skel{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.sv142-skel{border-radius:14px;background:linear-gradient(100deg,rgba(100,116,139,.14) 40%,rgba(100,116,139,.28) 50%,rgba(100,116,139,.14) 60%);background-size:200% 100%;animation:sv142-skel 1.4s ease-in-out infinite}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.32s}
+@media (prefers-reduced-motion:reduce){
+ .sv142-heart-fill,.sv142-heart-bounce,.sv142-digit,.sv142-check,.sv142-skel{animation:none;transition:none}
+ #main-content{transition:none}
+ body.sv142-cart-open #main-content{transform:none}
+ .sv142-spinner{animation-duration:1.6s}
+ ::view-transition-old(root),::view-transition-new(root){animation:none}
+}

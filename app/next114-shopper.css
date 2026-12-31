@@ -1,0 +1,140 @@
+/* next114 — design tokens (next113: 28/20/16/13, 8pt, layered glass,
+   ambient light) rolled onto auth + shopper surfaces. Scoped ONLY:
+   auth (.auth-glass login/signup/forgot), owner-login (.ol-wrap),
+   onboarding (.ob-page), and shopper mains identified by their own
+   markers (checkout/product buy-row/cart/track/account-OTP) so
+   storefront home + seller themes stay untouched. Seller accent/text
+   colours are never overridden on shopper pages; glass there is depth
+   + hairline only, so dark themes stay dark.
+   COORDINATOR: import once in app/layout.tsx AFTER design-system.css. */
+
+/* ---------- shared rhythm: auth + owner + onboarding (light glass) ---------- */
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap,.ob-page.ob-page){overflow-x:clip}
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap,.ob-page.ob-page) :is(h1){font-size:var(--fs-1,28px)!important;line-height:1.15;letter-spacing:-.02em;margin:var(--sp-2,16px) 0 var(--sp-1,8px);overflow-wrap:anywhere}
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap,.ob-page.ob-page) :is(h2){font-size:var(--fs-2,20px);line-height:1.25;margin:0 0 var(--sp-2,16px)}
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap,.ob-page.ob-page) :is(p,.muted){font-size:var(--fs-3,16px);line-height:1.6}
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap,.ob-page.ob-page) :is(label,.field-hint,.ol-kicker,.ob-steps,.ob-hint,.ol-alt){font-size:var(--fs-4,13px);line-height:1.5}
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap) label{display:block;margin:var(--sp-2,16px) 0 var(--sp-1,8px);font-weight:700}
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap,.ob-page.ob-page) :is(.input,.ol-input,.ob-input,button.sv-select-btn.input){
+  font-size:var(--fs-3,16px);min-height:56px;padding:var(--sp-2,16px);border-radius:var(--r-2,16px);
+  background:var(--glass-3,rgba(255,255,255,.95));box-shadow:var(--depth-1,0 8px 24px rgba(101,163,13,.08))}
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap,.ob-page.ob-page) :is(.btn,.ol-btn,.ob-btn,.ob-ghost,.ol-ghost){
+  font-size:var(--fs-3,16px);min-height:56px;padding:var(--sp-2,16px) var(--sp-3,24px)}
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap,.ob-page.ob-page) :is(.error,.success,.ol-err,.ol-msg,.ob-err,.ob-ok){
+  font-size:var(--fs-3,16px);line-height:1.55;padding:var(--sp-2,16px);border-radius:var(--r-2,16px);
+  margin:var(--sp-2,16px) 0;overflow-wrap:anywhere}
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap,.ob-page.ob-page) .otp-input,.ol-card .ol-code{
+  font-size:var(--fs-1,28px)!important;letter-spacing:.32em;text-align:center;font-weight:800}
+:is(.auth-glass.auth-glass,.ol-wrap.ol-wrap,.ob-page.ob-page) :focus-visible{outline:3px solid rgba(101,163,13,.55);outline-offset:2px}
+
+/* auth card = raised glass over ambient glow; fields float above it */
+.auth-glass .auth-card,.ol-card,.ob-card{
+  padding:var(--sp-4,32px);border-radius:var(--r-4,32px);
+  background:var(--glass-2,rgba(255,255,255,.88));border:1px solid var(--glass-line,rgba(255,255,255,.92));
+  box-shadow:var(--depth-3,0 32px 64px rgba(101,163,13,.2));
+  backdrop-filter:blur(24px) saturate(1.25);-webkit-backdrop-filter:blur(24px) saturate(1.25)}
+.auth-glass::after{background:var(--glow-gold,radial-gradient(560px 360px at 85% 10%,rgba(253,230,138,.45),transparent 64%))}
+.ob-page::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--glow-lime,radial-gradient(640px 400px at 50% 0%,rgba(190,242,100,.5),transparent 64%)),
+             var(--glow-gold,radial-gradient(560px 360px at 85% 10%,rgba(253,230,138,.45),transparent 64%))}
+.ob-card{position:relative;z-index:1}
+.ob-head p{font-size:var(--fs-3,16px);margin:0}
+.ob-progress{margin:var(--sp-3,24px) 0 var(--sp-1,8px)}
+.ob-steps{margin-bottom:var(--sp-3,24px)}
+.ob-card label{margin:var(--sp-3,24px) 0 var(--sp-1,8px)}
+.ob-grid{gap:var(--sp-2,16px)!important}
+.ob-pick,.ob-tile,.ob-review-plan{padding:var(--sp-2,16px);border-radius:var(--r-3,24px);
+  background:var(--glass-1,rgba(255,255,255,.65));border:1px solid var(--glass-line,#fff);box-shadow:var(--depth-1)}
+.ob-pick b,.ob-tile b{font-size:var(--fs-3,16px)}
+.ob-pick span,.ob-tile span,.ob-review-link,.ob-review-chip{font-size:var(--fs-4,13px)}
+.ob-review{padding:var(--sp-3,24px);border-radius:var(--r-3,24px);
+  background:var(--glass-3,rgba(255,255,255,.95));box-shadow:var(--depth-2)}
+.ob-review-name strong{font-size:var(--fs-2,20px)}
+.ob-review-desc{font-size:var(--fs-3,16px);padding:0 var(--sp-1,8px)}
+.ob-actions{gap:var(--sp-2,16px);margin-top:var(--sp-4,32px)}
+.ob-next{gap:var(--sp-1,8px);margin:var(--sp-3,24px) 0}
+.ob-next a{font-size:var(--fs-3,16px);min-height:56px;padding:var(--sp-2,16px);
+  background:var(--glass-3,rgba(255,255,255,.95));box-shadow:var(--depth-1)}
+.ob-success h2{font-size:var(--fs-1,28px)}
+.forgot-steps{font-size:var(--fs-4,13px);gap:var(--sp-1,8px)}
+
+/* ---------- shopper: product / cart / checkout / account / track ---------- */
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)){
+  position:relative;overflow-x:clip;padding-top:var(--sp-4,32px)!important;padding-bottom:var(--sp-6,48px)!important}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input))::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--glow-lime,radial-gradient(640px 400px at 50% 0%,rgba(190,242,100,.5),transparent 64%)),
+             var(--glow-gold,radial-gradient(560px 360px at 85% 10%,rgba(253,230,138,.45),transparent 64%));opacity:.55}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input))>*{position:relative;z-index:1;min-width:0;max-width:100%}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) h1{
+  font-size:var(--fs-1,28px)!important;line-height:1.15;letter-spacing:-.02em;
+  margin:0 0 var(--sp-2,16px)!important;overflow-wrap:anywhere}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) h2{font-size:var(--fs-2,20px);line-height:1.25;margin:var(--sp-4,32px) 0 var(--sp-2,16px)}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) h3{font-size:var(--fs-3,16px);margin:var(--sp-3,24px) 0 var(--sp-1,8px)}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) :is(p,li,td){font-size:var(--fs-3,16px);line-height:1.6}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) :is(label,.muted,.pill,small,th){font-size:var(--fs-4,13px);line-height:1.5}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) label{display:block;margin:var(--sp-2,16px) 0 var(--sp-1,8px);font-weight:700}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) :is(.input,button.sv-select-btn.input){
+  font-size:var(--fs-3,16px);min-height:56px;padding:var(--sp-2,16px);border-radius:var(--r-2,16px)}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) .otp-input{
+  font-size:var(--fs-1,28px)!important;letter-spacing:.32em;text-align:center;font-weight:800}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) .btn{
+  font-size:var(--fs-3,16px);min-height:56px;padding:var(--sp-2,16px) var(--sp-3,24px)}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) :is(.card){
+  padding:var(--sp-3,24px);border-radius:var(--r-3,24px);
+  border:1px solid color-mix(in srgb,currentColor 14%,transparent);
+  box-shadow:var(--depth-2,0 24px 48px rgba(101,163,13,.14))}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) :is(.grid,.form-grid){gap:var(--sp-3,24px)!important}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) .row{gap:var(--sp-2,16px)!important;flex-wrap:wrap}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) :is(.error,.success){
+  font-size:var(--fs-3,16px);line-height:1.55;padding:var(--sp-2,16px);
+  border-radius:var(--r-2,16px);margin:var(--sp-2,16px) 0;overflow-wrap:anywhere}
+/* inline 18px subtitle inside h1 (Cart/Checkout/account) -> body size */
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) h1 .muted{font-size:var(--fs-3,16px)!important}
+/* price / total = the one dominant number on product, cart, checkout */
+.sv-storefront main:has(.sv-buy-row) .row>span[style]{font-size:var(--fs-1,28px)!important;line-height:1.1}
+.sv-storefront main:is(:has(.sv-cart-checkout),:has(.sv-checkout)) .card .row.between:last-child :is(strong,b){
+  font-size:var(--fs-2,20px)}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) :focus-visible{outline:3px solid rgba(101,163,13,.55);outline-offset:2px}
+.sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+  :has(.sv-track-dot),:has(.otp-input)) img{max-width:100%;height:auto}
+
+/* ---------- phone: same scale, tighter 8pt steps, thumb-first ---------- */
+@media(max-width:640px){
+  .auth-glass,.ol-wrap,.ob-page{padding:var(--sp-2,16px)}
+  .auth-glass .auth-card,.ol-card,.ob-card{padding:var(--sp-3,24px);border-radius:var(--r-3,24px)}
+  .sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+    :has(.sv-track-dot),:has(.otp-input)){padding-top:var(--sp-3,24px)!important}
+  .sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+    :has(.sv-track-dot),:has(.otp-input)) .card{padding:var(--sp-2,16px)}
+  .sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+    :has(.sv-track-dot),:has(.otp-input)) :is(.grid,.form-grid){gap:var(--sp-2,16px)!important}
+  .sv-storefront main:is(:has(.sv-checkout),:has(.sv-buy-row),:has(.sv-cart-checkout),
+    :has(.sv-track-dot),:has(.otp-input)) .btn{padding:var(--sp-2,16px)}
+}
+@media(prefers-reduced-motion:reduce){
+  .auth-glass::before,.auth-glass::after{animation:none}
+}
+/* brand mark + small controls on-scale too */
+:is(.auth-glass.auth-glass,.ob-page.ob-page) .logo{font-size:var(--fs-2,20px)}
+.auth-glass.auth-glass .btn.small{padding:var(--sp-2,16px) var(--sp-1,8px)}
+.ol-wrap.ol-wrap .ol-card button{font-size:var(--fs-4,13px)}
+.ol-wrap.ol-wrap .ol-btn{font-size:var(--fs-3,16px)}

@@ -1,4 +1,5 @@
 // Client-safe marketing definitions (no node:crypto). Server tokens in marketing-core.
+import { parseStrictNumber, isOnValue } from './validation'; // dec30-next83
 export type SegmentId = 'all' | 'new' | 'repeat' | 'vip' | 'no-orders' | 'at-risk' | 'recent-buyers';
 export const SEGMENTS: { id: SegmentId; label: string; hint: string }[] = [
   { id: 'all', label: 'All subscribed', hint: 'Every confirmed subscriber' },
@@ -82,8 +83,14 @@ export const DEFAULT_MARKETING: MarketingConfig = {
   postPurchase: { enabled: false, delayHours: 24, subject: 'Thank you for your order {{order_number}}', body: 'Hi {{customer_name}},\n\nThank you for shopping at {{store_name}}. We hope you love your order {{order_number}}.' },
 };
 
+// dec30-next83: Number([])=0/Number(true)=1/Number([1])=1 manufactured
+// an early delay (winback mailed at 30d, post-purchase at 1h). Absent
+// keeps the default; present-corrupt takes the latest delay (hi), so a
+// corrupt config can never mail earlier than the seller's slowest rule.
 const clamp = (n: unknown, lo: number, hi: number, fallback: number) => {
-  const v = Number(n); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : fallback;
+  if (n === undefined || n === null || n === '') return fallback;
+  const v = parseStrictNumber(n);
+  return v !== null ? Math.min(hi, Math.max(lo, Math.round(v))) : hi;
 };
 
 /** Parse Store.settings.marketing over defaults; unknown keys dropped,
@@ -128,19 +135,29 @@ export function parseMarketingConfig(settingsJson: string | null | undefined): M
       enabled: corruptEntry ? false
         : typeof s.enabled === 'boolean' ? s.enabled
         : s.enabled === undefined || s.enabled === null || s.enabled === '' ? d.enabled
-        : s.enabled === 'true' || s.enabled === 1 || s.enabled === '1',
+        : isOnValue(s.enabled),
       delayHours: def.key === 'welcome' ? 0
         : clamp(s.delayHours, isDays ? def.minDelay * 24 : def.minDelay, isDays ? def.maxDelay * 24 : def.maxDelay, d.delayHours),
-      subject: String(s.subject ?? d.subject).slice(0, 200),
-      body: String(s.body ?? d.body).slice(0, 5000),
+      // dec30-next83: object/array subject/body mailed as [object Object].
+      subject: (typeof s.subject === 'string' ? s.subject : d.subject).slice(0, 200),
+      body: (typeof s.body === 'string' ? s.body : d.body).slice(0, 5000),
     };
   }
   return out;
 }
 
 export function escapeHtml(s: string): string {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // dec30-next92: strip XML/HTML-invalid controls + lone surrogates,
+  // same as lib/utils escapeHtml (stored names/titles in mail HTML).
+  return String(s)
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffe\uffff]/g, '')
+    .replace(/([\ud800-\udbff][\udc00-\udfff])|[\ud800-\udfff]/g, (m, pair) => pair || '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 export function fillVars(text: string, vars: Record<string, string>): string {
-  return String(text).replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '');
+  // dec30-next78: {{constructor}} read the Object constructor as the value.
+  return String(text).replace(/\{\{(\w+)\}\}/g, (_, k) => {
+    const v = Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : '';
+    return typeof v === 'string' ? v : '';
+  });
 }

@@ -1,0 +1,104 @@
+/* next122 zohaib — NEW public residuals after next121 (LOCAL ONLY).
+   Token scale 13/16/20/28, 8pt spacing, layered glass.
+   Scoped to public surfaces only; panels/storefront/OTP/POS/themes
+   editor untouched. Pricing truth untouched.
+   Fresh human-POV probe at widths/angles next114-121 did not cover
+   (480/540/600/700/820/1280/1920/2560, RTL Urdu locale, long
+   unbroken search text, empty-submit, print A4, 200% text zoom):
+   - RTL (storvia-locale=ur) docs/blog: skip link left:-9999px
+     expands scrollWidth to 10389 at 390 (11424 at 1440); the page
+     renders shifted/blank and side-scrolls ~10000px. Every other
+     public shell was clean under RTL.
+   - Docs/blog nav pills stretch to fill at 500-640: header nav
+     184/184/184 + 280/280 at 600 (110px tall) although natural
+     pills total 456px and fit one row; footer nav 184x6 at 600
+     (104px) although natural total is 502px.
+   - Theme filter orphan stretches at 480: Luxury 220px vs ~150px
+     siblings (next121 cap was max-width:50%); 540-600 rows grow
+     unevenly 85-203px.
+   - Docs start grid lone 3rd card hugs left at 600-639 (next121
+     centring started at 640; 2-col starts at 600).
+   - Home footer ACCOUNT column is a lone half-width column with
+     empty space beside it at 540-820; footer-bottom stacks
+     copy / legal / Top as three ragged rows at 540-640.
+   - Search clear (x) sits on top of long query text: input
+     padding-right is 16px on FAQ + support search. */
+
+/* --- Docs/blog skip link: clip technique instead of -9999px, so
+   no direction can turn it into scrollable overflow. Focus
+   restores the visible pill at the top-start corner. --- */
+.sv-docs-skip.sv-docs-skip{
+  left:16px;top:8px;width:1px;height:1px;min-height:0;
+  padding:0;overflow:hidden;white-space:nowrap;
+  clip-path:inset(50%);border-radius:12px}
+.sv-docs-skip.sv-docs-skip:focus{
+  left:16px;width:auto;height:auto;min-height:44px;padding:12px 16px;
+  overflow:visible;clip-path:none}
+
+/* --- Docs/blog nav: natural pill widths, one centred row, once
+   they fit (header from 500, footer from 540) instead of two
+   stretched rows. Phones keep next120's balanced 3+2 / 3+3. --- */
+@media(min-width:500px) and (max-width:699px){
+  .header.sv-docs-header.sv-docs-header .nav.sv-docs-nav{
+    justify-content:center}
+  .header.sv-docs-header.sv-docs-header .nav.sv-docs-nav
+    a.sv-docs-link{flex:0 0 auto}
+}
+@media(min-width:540px) and (max-width:699px){
+  .footer.sv-docs-footer.sv-docs-footer .sv-docs-nav{
+    display:flex;flex-wrap:wrap;justify-content:center}
+  .footer.sv-docs-footer.sv-docs-footer .sv-docs-nav
+    a.sv-docs-link{flex:0 0 auto}
+}
+
+@media(min-width:560px) and (max-width:699px){
+  .header.sv-docs-header.sv-docs-header .nav.sv-docs-nav
+    a.sv-docs-link{font-size:16px;padding-inline:16px}
+}
+
+/* --- Theme filters 441-640: even basis, capped growth, orphan
+   keeps sibling width centred (390 2-col rows unchanged). --- */
+@media(min-width:441px) and (max-width:640px){
+  .sv-home.sv-home .sv-tstore .sv-tstore-filters button{
+    flex:1 1 152px;max-width:176px}
+}
+
+/* --- Docs start grid: centre the lone card in the 600-639
+   two-column band next121 missed. --- */
+@media(min-width:600px) and (max-width:639px){
+  .sv-docs-main.sv-docs-main .grid3>*:last-child:nth-child(odd){
+    grid-column:1/-1;justify-self:center;width:calc(50% - 12px)}
+}
+
+/* --- Home footer intermediate widths: ACCOUNT spans the row
+   with its two links side by side (like phones), instead of a
+   lone half column; footer-bottom pairs copy with Top and puts
+   the legal row full-width beneath, instead of three rows. --- */
+@media(min-width:481px) and (max-width:1023px){
+  .sv-home.sv-home .sv-foot-grid2 nav:last-child{
+    grid-column:1/-1;display:flex;flex-wrap:wrap;
+    column-gap:24px;row-gap:0;align-items:center}
+  .sv-home.sv-home .sv-foot-grid2 nav:last-child h3{
+    flex:1 1 100%;margin:0}
+  .sv-home.sv-home .sv-foot-grid2 nav:last-child a{
+    flex:0 0 auto;width:auto;min-height:48px;
+    display:inline-flex;align-items:center}
+}
+@media(min-width:501px) and (max-width:640px){
+  .sv-home.sv-home .sv-foot-grid2+div{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"copy top" "legal legal";
+    align-items:center;gap:8px 16px}
+  .sv-home.sv-home .sv-foot-grid2+div>span:first-of-type{
+    grid-area:copy}
+  .sv-home.sv-home .sv-foot-grid2+div>span:nth-of-type(2){
+    grid-area:legal}
+  .sv-home.sv-home .sv-foot-grid2+div>a{grid-area:top}
+}
+
+/* --- Public search fields: room for the native clear button so
+   a long query never runs underneath it. --- */
+.sv-home.sv-home input[type="search"],
+.auth-glass.auth-glass input[type="search"],
+#faq input.input[type="search"][data-faq-search],#help-search{
+  padding-right:40px}

@@ -4,6 +4,7 @@ import {prisma} from '@/lib/prisma';import {requireStore,logActivity} from '@/li
 import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {isHttpsUrl} from '@/lib/customer-account-features';
 import {jsonRoute} from '@/lib/api-error';
+import {emitWebhook,productWebhookData} from '@/lib/webhooks-out'; // dec31-next142
 export const dynamic='force-dynamic';
 /** Seller digital-download files (C12). URL stored only in DigitalFile,
  * never serialized with the product. Setting a file makes the product
@@ -39,15 +40,18 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  }
  if(!isHttpsUrl(d.url))
   return NextResponse.json({error:'Download link must be a valid https:// URL.'},{status:400});
- const file=await prisma.$transaction(async(tx:any)=>{
+ const{file,updatedProduct}=await prisma.$transaction(async(tx:any)=>{
   const f=await tx.digitalFile.upsert({where:{productId:product.id},
    update:{name:d.name,url:d.url,downloadLimit:d.downloadLimit,expiryDays:d.expiryDays},
    create:{storeId:ctx.store.id,productId:product.id,name:d.name,url:d.url,
     downloadLimit:d.downloadLimit,expiryDays:d.expiryDays}});
-  await tx.product.update({where:{id:product.id},data:{requiresShipping:false,kind:'digital'}});
-  return f;
+  const updatedProduct=await tx.product.update({where:{id:product.id},data:{requiresShipping:false,kind:'digital'}});
+  return{file:f,updatedProduct};
  });
  await logActivity(ctx.user.email,'digital-file.set',`${slug} ${product.id}`);
+ // next142: setting a file flips kind/requiresShipping on the product
+ // row — product.updated parity (payload carries kind, never the URL).
+ emitWebhook(ctx.store.id,'product.updated',productWebhookData(updatedProduct)).catch(()=>{});
  return NextResponse.json({ok:true,file});
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.

@@ -1,4 +1,5 @@
 // Seller management for digital / bundles / subscriptions / preorders /
+import {logEvent} from '@/lib/observability'; // dec31-next143
 // memberships. Owner/admin only (money + private delivery links).
 import {NextResponse} from 'next/server';
 import {readJsonCapped} from '@/lib/capped-body';
@@ -8,9 +9,10 @@ import {requireStore, logActivity} from '@/lib/auth';
 import {isOwnerAdmin, assertStoreWritable} from '@/lib/tenant';
 import {sameOriginOk} from '@/lib/auth-guard';
 import {PRODUCT_KINDS, INTERVALS, clampPercent, isHttpsUrl, normalizeKind} from '@/lib/product-types';
-import {bundleStock, runProductTypeSweeps} from '@/lib/product-types-server';
+import {activatePurchases, bundleStock, runProductTypeSweeps} from '@/lib/product-types-server';
 import {jsonRoute} from '@/lib/api-error';
 import {parseStrictDate,parseStrictNumber} from '@/lib/validation';
+import {emitWebhook,productWebhookData} from '@/lib/webhooks-out'; // dec31-next142
 
 const db = prisma as any;
 const err = (m: string, s = 400) => NextResponse.json({error: m}, {status: s});
@@ -94,6 +96,9 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
           ...(kind === 'digital' || kind === 'membership' ? {requiresShipping: false} : {}),
         } as any});
         await logActivity(c.user.email, 'product.kind', `${slug} ${prod.title} ${kind}`);
+        // next142: kind/memberOnly/preorder flip is a product update —
+        // subscribers (fulfilment/catalogue) were never told.
+        emitWebhook(sid,'product.updated',productWebhookData(updated)).catch(()=>{});
         return NextResponse.json({ok: true, product: updated});
       }
       case 'add-asset': {
@@ -106,6 +111,12 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
           if (d[k]!==undefined&&d[k]!==''&&d[k]!==null
               &&(parseStrictNumber(d[k])==null||parseStrictNumber(d[k])!<0))
             return err('Download limit / expiry must be numbers (0 or more)');
+        // dec29-next67: a variant scope must name a variant OF THIS
+        // product — an orphan/other-product id was a corrupt scope that
+        // the grant path read as unscoped for unknown-variant orders.
+        if (String(d.variantId || '') && !await prisma.variant.findFirst(
+            {where: {id: String(d.variantId), productId: prod.id}, select: {id: true}}))
+          return err('That variant is not on this product.');
         const asset = await db.digitalAsset.create({data: {storeId: sid, productId: prod.id,
           variantId: String(d.variantId || ''), name: String(d.name).trim().slice(0, 200),
           url: String(d.url).trim().slice(0, 2000),
@@ -196,7 +207,10 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
           : false;
         if (!allowed) return err('Bad operation for this subscription status', 400);
         const data: any = d.op === 'pause' ? {status: 'paused'}
-          : d.op === 'resume' ? {status: sub.status === 'trialing' ? 'trialing' : 'active', nextRenewalAt: sub.nextRenewalAt < new Date() ? addInterval(new Date(), sub.interval, sub.intervalCount) : sub.nextRenewalAt}
+          // dec29-next69: resume never moves nextRenewalAt (overdue push
+          // manufactured a free cycle, evading maxCycles/cancel-at-end);
+          // an overdue resumed/on_hold sub is due for the sweep instead.
+          : d.op === 'resume' ? {status: sub.status === 'trialing' ? 'trialing' : 'active'}
           : d.op === 'skip' ? {nextRenewalAt: addInterval(sub.nextRenewalAt, sub.interval, sub.intervalCount)}
           : {status: 'cancelled', cancelReason: String(d.reason || 'seller').slice(0, 200)};
         // CAS on the state read: concurrent double-submit wins once.
@@ -217,11 +231,29 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
       }
       case 'preorder': {
         if (!['fulfilled', 'cancelled'].includes(String(d.op))) return err('Bad operation');
+        // dec30-next107: read the reservation first so a fulfilment
+        // can activate the held digital/membership/subscription
+        // entitlement for exactly this order+product (balance
+        // collected = seller's fulfilment signal).
+        const reservation = await db.preorderReservation.findFirst(
+          {where: {id: String(d.id || ''), storeId: sid, status: {in: ['reserved', 'released']}},
+           select: {id: true, orderId: true, productId: true}});
+        if (!reservation) return err('Pre-order not found or already finished', 409);
         // Terminal states are terminal: a cancelled reservation must not
         // flip to fulfilled (or back) — pin the live statuses.
         const r = await db.preorderReservation.updateMany(
-          {where: {id: String(d.id || ''), storeId: sid, status: {in: ['reserved', 'released']}}, data: {status: String(d.op)}});
+          {where: {id: reservation.id, storeId: sid, status: {in: ['reserved', 'released']}}, data: {status: String(d.op)}});
         if (!r.count) return err('Pre-order not found or already finished', 409);
+        if (d.op === 'fulfilled' && reservation.orderId) {
+          try {
+            await activatePurchases(reservation.orderId,
+              {paid: true, origin: new URL(req.url).origin,
+               preorderFulfilledProductId: reservation.productId});
+          } catch (e: any) {
+            logEvent('error','product_types.preorder_activation_failed',{message:String(e?.message||e)});
+            return err('Pre-order fulfilled, but download/membership activation failed. Save the order status again to retry.', 500);
+          }
+        }
         return NextResponse.json({ok: true});
       }
       case 'revoke-grant': {
@@ -241,7 +273,7 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{slug: strin
       default: return err('Unknown action');
     }
   } catch (e: any) {
-    console.error('[product-types]', e instanceof Error ? e.message : e);
+    logEvent('error','product_types.failed',{message:e instanceof Error?e.message:String(e)});
     return err('Could not complete that action.', 500);
   }
 }

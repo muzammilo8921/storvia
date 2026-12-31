@@ -8,8 +8,9 @@ export default async function Page({params, searchParams}: {
 }) {
   const {storeSlug} = await params;
   const sp = await searchParams;
+  const firstParam=(v:any)=>Array.isArray(v)?String(v[0]||''):String(v||''); // dec29-next77: ?q=a&q=b array "a,b" talash/filter ban jata tha, pehla wala hi sach
   const store = await getStore(storeSlug).catch(() => null);
   if (!store) notFound();
   return <div><h1 style={{textAlign: 'center'}}>Meri subscription</h1>
-    <SubscriptionManage slug={storeSlug} token={String(sp.token || '').slice(0, 200)}/></div>;
+    <SubscriptionManage slug={storeSlug} token={firstParam(sp.token).slice(0, 200)}/></div>;
 }

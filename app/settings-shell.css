@@ -104,3 +104,69 @@
    (measured 38px on desktop) — 44px floor inside both settings shells. */
 .set-main .btn.small{min-height:44px}
 .set-main a.btn.small{display:inline-flex;align-items:center}
+
+/* dec30-next102 panels: focus must land visible on a phone. Error
+   handling and Tab move focus to fields, but scroll-margin was 0, so
+   the browser scrolled the field to the viewport edge — under the
+   fixed 5-slot bottom nav, and in Settings under the sticky save bar
+   too (bottom:78px + bar height). The seller was told a field was
+   wrong and landed looking at the nav. Desktop save bar (bottom:16px)
+   covers the same edge, so settings gets a margin at every width. */
+.set-main input,.set-main textarea,.set-main select,
+.set-main button,.set-main a{scroll-margin-bottom:92px}
+@media(max-width:820px){
+ .dash .main input,.dash .main textarea,.dash .main select,
+ .dash .main button,.dash .main a{
+  scroll-margin-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+ .dash .main .set-main input,.dash .main .set-main textarea,
+ .dash .main .set-main select,.dash .main .set-main button,
+ .dash .main .set-main a{
+  scroll-margin-bottom:calc(156px + env(safe-area-inset-bottom,0px))}
+}
+
+/* dec30-next103 panels: print the page, not the panel. Invoices,
+   packing slips, credit notes, billing and Settings all live inside
+   .dash, and their own print rules only hid .no-print buttons — so a
+   customer invoice/PDF carried the panel chrome: A4 portrait is
+   ~794px wide, which triggers the phone layout, so the fixed 5-slot
+   bottom nav printed (fixed elements repeat on every page), plus the
+   settings tab rail + search, the sticky save bar, owner tools and
+   the owner banner with the owner email; landscape/desktop print
+   kept the 240px sidebar instead. The glass gradient background and
+   92px bottom-nav padding printed too. Hide chrome, give the content
+   the full page, plain white. Content controls stay (a printed
+   Settings page must show its values/toggles); tables/cards already
+   have print rules in light-tables/light-glass-cards. */
+@media print{
+ /* !important: panel-mobile-nav + owner layout carry inline <style>
+    tags after the bundled CSS (92px main padding, banner), and the
+    glass gradient is set in globals — print must win over both. */
+ .dash{display:block;min-height:0;background:#fff!important}
+ .dash .main{padding:0!important;max-width:none}
+ .dash>aside.ssb,.dash>aside.osb,.dash .pmn,.dash .pmn-sheet,
+ .dash .pmn-scrim,.dash .set-side,.dash .set-savebar,
+ .dash .owner-mobile-banner,.dash .owner-tools,
+ .dash .no-print{display:none!important}
+ .dash .set-shell{display:block}
+ .dash h1,.dash h2,.dash h3{break-after:avoid}
+}
+
+/* dec30-next108 panels: the 44px tap floor was eaten by the cascade.
+   optimize.css/responsive.css set .btn.small to 44px, but ui-fix.css
+   (imported later) resets it to 38px desktop / 40px phone, and
+   buttons-pill.css gives interactive a.pill filters 32px — the same
+   height as a static status pill, so Inventory/Funnel filters, Content
+   Pages/Blog/Policies, View policy, Export CSV and announcement Open
+   were all under thumb size while looking identical to safe controls.
+   Settings already had its own floor (.set-main above); extend it to
+   the whole panel (.dash .main only — public/shopper untouched).
+   Static span.pill status labels keep their compact height. The
+   searchable-dropdown search box (42px) and plain back links (19px
+   text height) get the same floor. */
+.dash .main .btn.small{min-height:44px}
+.dash .main a.btn.small{display:inline-flex;align-items:center}
+.dash .main a.pill,.dash .main button.pill{
+ min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+/* menu is portalled to <body>, outside .dash, so scope by menu */
+.sv-select-menu .sv-select-search input{min-height:44px}
+.dash .main .panel-back{display:inline-flex;align-items:center;min-height:44px}

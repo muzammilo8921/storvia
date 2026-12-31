@@ -2,6 +2,7 @@ import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {isOwnerAdmin} from '@/lib/tenant';
 import {RedirectsManager} from '@/components/redirects-manager';
 export const dynamic='force-dynamic';
+export const metadata={title:'Redirects'}; // dec30-next99 own tab title (was layout default)
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
  const [redirects,redirectTotal,notFound,notFoundTotal]=await Promise.all([

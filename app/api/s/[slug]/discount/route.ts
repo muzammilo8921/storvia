@@ -15,7 +15,7 @@ import {sessionIsMember} from '@/lib/member-access';
 import {discountIdentityContext} from '@/lib/discount-identity';
 import {getCustomerSession} from '@/lib/customer-account';
 import {activeMembership} from '@/lib/product-types-server';
-import {memberDiscountFor,memberDiscountTitle} from '@/lib/member-discount';
+import {memberDiscountFor,memberDiscountTitle,eligibleDiscountFromAllocations} from '@/lib/member-discount';
 
 // Storefront discount preview: "Apply" at checkout shows the saving before
 // the order is placed. Handles an entered code AND automatic discounts
@@ -26,7 +26,11 @@ const S = z.object({
   code: z.string().max(50).optional().default(''),
   codes: z.array(z.string().max(50)).max(5).optional().default([]),
   email: z.string().email().max(200).optional(),
-  phone: z.string().max(30).optional(),
+  // dec31-next143: saved/checkout phone 40 tak hota hai (next142) —
+  // yahan 30 par code preview pura 400 ho jata tha, sahi code par
+  // spelling ka ilzaam aata tha, automatic discount bhi chup chaap
+  // nahi lagta tha. Had wahi jo checkout/address-book ki hai.
+  phone: z.string().max(40).optional(),
   country: z.string().max(100).optional(),
   shippingFee: z.number().min(0).max(100_000_000).optional(),
   // Preferred: cart lines, subtotal recomputed from DB prices (tamper-proof).
@@ -124,7 +128,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const member = sess && sess.email.toLowerCase() === email && p.data.items?.length
     ? await activeMembership(store.id, email).catch(() => null) : null;
   const memberDiscount = member
-    ? memberDiscountFor(lines, resolved.merchandiseDiscount, member.plan.discountPercent || 0) : 0;
+    ? memberDiscountFor(lines, resolved.merchandiseDiscount, member.plan.discountPercent || 0, eligibleDiscountFromAllocations(lines, resolved.applied)) : 0; // dec30-next87
   const memberTitle = member && memberDiscount > 0
     ? memberDiscountTitle(member.plan.name, member.plan.discountPercent || 0) : '';
   const memberFields = { memberDiscount, memberTitle };

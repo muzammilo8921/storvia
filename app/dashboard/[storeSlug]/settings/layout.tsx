@@ -25,7 +25,11 @@ async function tabDots(ctx:any):Promise<Record<string,TabDot>>{
   const dots:Record<string,TabDot>={};
   const s:any=parseStoreSettings(ctx.store.settings);
   const wa=whatsappTruth(s,hasApp(ctx.store,'whatsapp'));
-  if(s.storeOpen===false)dots['settings']={tone:'warn',label:'Store paused'};
+  // next129: corrupt/non-object blob is closed at the tenant gate but
+  // parseStoreSettings defaults storeOpen on — dot must say paused.
+  const blobOk=(()=>{const raw=ctx.store.settings;if(!raw||!String(raw).trim())return true;
+   try{const v=JSON.parse(raw);return !!v&&typeof v==='object'&&!Array.isArray(v)}catch{return false}})();
+  if(!blobOk||s.storeOpen===false)dots['settings']={tone:'warn',label:'Store paused'};
   else if(metaStatus(s).verified)dots['settings']={tone:'ok',label:'Meta Pixel verified'};
   // Only 'live' serves the store: 'verified' is DNS-proven but hosting/SSL
   // may not be attached yet, so it must never read as live.

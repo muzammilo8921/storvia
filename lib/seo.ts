@@ -12,7 +12,10 @@
 //  - Private/transactional pages get noindex via `noindex:true`.
 import type { Metadata } from 'next';
 import { siteUrl as canonicalSiteUrl } from './site-url';
-import { isPublicHttpUrl } from './url-guard';
+import { isPublicHttpUrl, isSafeInternalPath } from './url-guard';
+import { validateDomain } from './store-domains'; // dec30-next92: canonical origin revalidation
+import { isOnValue, parseStrictDate } from './validation';
+import { isUndeliverableEmail } from './whatsapp-otp-shared'; // next116
 
 export const SITE_NAME = 'Storvia';
 export const SITE_DESCRIPTION =
@@ -22,11 +25,12 @@ export const DEFAULT_OG_IMAGE = '/logo.webp';
  *  seoTitle/ogImage/etc. must degrade to '' here, never crash metadata
  *  (generateMetadata sits outside the storefront error boundary). */
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-/** Invalid stored dates must not RangeError the page via toISOString. */
+/** Invalid stored dates must not RangeError the page via toISOString.
+ *  dec29-next58: new Date(true)=epoch / new Date([iso]) manufactured a
+ *  publish date; only a real Date or date string counts. */
 const iso = (v: unknown): string | undefined => {
-  if (!v) return undefined;
-  const d = v instanceof Date ? v : new Date(v as any);
-  return Number.isFinite(d.getTime()) ? d.toISOString() : undefined;
+  const d = parseStrictDate(v);
+  return d ? d.toISOString() : undefined;
 };
 
 /** Public origin of the deployment. Set NEXT_PUBLIC_SITE_URL in production
@@ -49,7 +53,12 @@ export function absUrl(pathOrUrl?: string | null): string | undefined {
   // internal paths must not be protocol-relative/backslash forms.
   if (/^https?:\/\//i.test(v)) return isPublicHttpUrl(v) ? v : undefined;
   if (/^[/\\]{2}/.test(v) || v.includes('\\')) return undefined;
-  return `${siteUrl()}${v.startsWith('/') ? '' : '/'}${v}`;
+  // dec30-next92: a stored path with dot segments / encoded separators
+  // / spaces was promoted verbatim into canonical/OG URLs, escaping
+  // the store prefix once a crawler normalised it. Safe paths only.
+  const p = v.startsWith('/') ? v : `/${v}`;
+  if (!isSafeInternalPath(p)) return undefined;
+  return `${siteUrl()}${p}`;
 }
 
 export function stripHtml(s?: string | null): string {
@@ -83,7 +92,10 @@ const CURRENCY_CODES: Record<string, string> = {
 /** schema.org / OG price currency must be an ISO 4217 code, not "Rs". */
 export function currencyCode(currency?: string | null): string {
   const c = (str(currency) || 'Rs').trim();
-  return CURRENCY_CODES[c] || (/^[A-Z]{3}$/.test(c) ? c : 'PKR');
+  // dec30-next78: CURRENCY_CODES['constructor'] is a function, emitted as
+  // the JSON-LD/OG price currency; unknown tokens fall back to PKR.
+  return (Object.prototype.hasOwnProperty.call(CURRENCY_CODES, c) ? CURRENCY_CODES[c] : undefined)
+    || (/^[A-Z]{3}$/.test(c) ? c : 'PKR');
 }
 
 export interface BuildMetadataInput {
@@ -260,7 +272,14 @@ export const storePath = (slug: string) => `/s/${encodeURIComponent(slug)}`;
 export function verifiedDomain(settingsObj?: any): string | null {
   const d = String(settingsObj?.customDomain || '').trim().toLowerCase();
   if (!d || settingsObj?.domainStatus !== 'live') return null;
-  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d) ? d : null;
+  // dec30-next92: the old label-shape regex accepted any live stored
+  // domain — homograph punycode (xn--strvi-8ve8g.com reads as the
+  // platform), 127.0.0.1, the platform domain itself, *.vercel.app —
+  // and made it the canonical/OG/sitemap/RSS origin. Revalidate
+  // exactly as claim time does; stored status is not trust. A domain
+  // that was legitimately connected still passes validateDomain.
+  const v = validateDomain(d);
+  return v.ok ? v.domain : null;
 }
 export const storeOrigin = (store: { slug: string; settingsObj?: any }) => {
   const d = verifiedDomain(store.settingsObj);
@@ -269,7 +288,12 @@ export const storeOrigin = (store: { slug: string; settingsObj?: any }) => {
 /** Absolute canonical URL for a store-relative path ("/blog/x", "/shop"). */
 export const storeCanonicalUrl = (store: { slug: string; settingsObj?: any }, rel = '/') => {
   const d = verifiedDomain(store.settingsObj);
-  const clean = str(rel).startsWith('/') ? str(rel) : `/${str(rel)}`;
+  // dec30-next92: rel is built from stored slugs; dot segments,
+  // protocol-relative/backslash forms and query/hash (proof tokens)
+  // must never ride into a canonical URL. Unsafe rel = store root.
+  let clean = str(rel).split(/[?#]/)[0];
+  clean = clean.startsWith('/') ? clean : `/${clean}`;
+  if (clean !== '/' && !isSafeInternalPath(clean)) clean = '/';
   return d ? `https://${d}${clean === '/' ? '' : clean}` : `${siteUrl()}${storePath(store.slug)}${clean === '/' ? '' : clean}`;
 };
 export const storeUrl = (slug: string, settingsObj?: any) =>
@@ -281,7 +305,11 @@ export const storeUrl = (slug: string, settingsObj?: any) =>
 export function storeMetadata(store: StoreLike | null, path?: string): Metadata {
   if (!store) return buildMetadata({ title: 'Store not found', noindex: true });
   const seo = store.settingsObj || {};
-  const closed = store.status !== 'active' || seo.storeOpen === false;
+  // dec29-next58: storeOpen:"false"/"off" is closed (tenant gate rule);
+  // absent keeps the legacy open default.
+  const closed = store.status !== 'active'
+    || (seo.storeOpen !== undefined && seo.storeOpen !== null && seo.storeOpen !== ''
+      && !isOnValue(seo.storeOpen));
   const meta = buildMetadata({
     title: str(seo.seoTitle).trim() || str(store.name) || 'Store',
     description: str(seo.seoDescription).trim() || str(store.description) || `Shop online at ${str(store.name)}.`,
@@ -310,10 +338,13 @@ export function storeJsonLd(store: StoreLike): JsonLd {
         name: store.name, url,
         description: metaDescription(str(s.seoDescription) || str(store.description), 300) || undefined,
         image: absUrl(store.themeObj?.heroImage),
-        email: str(s.email) || undefined,
+        email: (str(s.email) && !isUndeliverableEmail(str(s.email))) ? str(s.email) : undefined, // next116: reserved .invalid embeds phone
         telephone: str(s.phone) || undefined,
         currenciesAccepted: currencyCode(str(s.currency) || str(store.themeObj?.currency)),
-        paymentAccepted: s.codEnabled === false ? undefined : 'Cash on Delivery',
+        // dec29-next58: codEnabled:"false" must not advertise COD.
+        paymentAccepted: (s.codEnabled === undefined || s.codEnabled === null
+          || s.codEnabled === '' || isOnValue(s.codEnabled))
+          ? 'Cash on Delivery' : undefined,
         address: (s.address || s.city || s.country)
           ? {
               '@type': 'PostalAddress',

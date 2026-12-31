@@ -5,6 +5,7 @@ import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
 import {adjustStock,InvError} from '@/lib/inventory-service';
 import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {jsonRoute} from '@/lib/api-error';
+import {emitWebhook,productWebhookData} from '@/lib/webhooks-out'; // dec31-next142
 export const dynamic='force-dynamic';
 const db=prisma as any;
 const Body=z.object({action:z.enum(['ship','receive','cancel']),
@@ -23,26 +24,37 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;id:
  if(!p.success)return NextResponse.json({error:'Invalid action.'},{status:400});
  const restocked:string[]=[];
  try{
-  const transfer=await db.$transaction(async(tx:any)=>{
+  const{transfer,webhookProducts}=await db.$transaction(async(tx:any)=>{
    // Serialize ship/receive/cancel per transfer: stale-status reads let
    // concurrent receive+cancel both credit stock (origin refund + dest
    // receipt) when locations are non-fulfilling (variant CAS is a no-op).
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'transfer:'+id}))`;
    const t=await tx.transfer.findFirst({where:{id,storeId:ctx.store.id},include:{items:true}});
    if(!t)throw new InvError('NOT_FOUND','Transfer not found.');
+   // next142: product.updated parity, deduped per product; before-stock
+   // captured on first move so non-fulfilling-location moves (product
+   // total unchanged) stay silent.
+   const stockBefore=new Map<string,number>();
    const move=async(item:any,locationId:string,delta:number,reason:string,deltaUnavailable=0)=>{
     const product=await tx.product.findFirst({where:{id:item.productId,storeId:ctx.store.id},include:{variants:true}});
     const variant=product?.variants.find((v:any)=>v.id===item.variantId);
     if(!product||!variant)throw new InvError('NOT_FOUND','A transfer item no longer exists.');
+    if(!stockBefore.has(product.id))stockBefore.set(product.id,product.stock);
     const r=await adjustStock(tx,{store:ctx.store,product,variant,delta,locationId,reason,
      deltaUnavailable,actor:ctx.user.email,refType:'transfer',refId:t.id,note:t.number});
     if(delta>0)restocked.push(product.id);return r;};
+   const finish=async(transferRow:any)=>{
+    const webhookProducts:any[]=[];
+    for(const pid of stockBefore.keys()){
+     const fresh=await tx.product.findFirst({where:{id:pid,storeId:ctx.store.id}});
+     if(fresh&&fresh.stock!==stockBefore.get(fresh.id))webhookProducts.push(fresh);}
+    return{transfer:transferRow,webhookProducts};};
    if(p.data.action==='ship'){
     if(t.status!=='draft')throw new InvError('BAD','Only a draft transfer can ship.');
     for(const item of t.items){
      await move(item,t.originLocationId,-item.qty,'transfer_out');
      await tx.transferItem.update({where:{id:item.id},data:{shippedQty:item.qty}});}
-    return tx.transfer.update({where:{id},data:{status:'in_transit'},include:{items:true}});
+    return finish(await tx.transfer.update({where:{id},data:{status:'in_transit'},include:{items:true}}));
    }
    if(p.data.action==='cancel'){
     if(!['draft','in_transit','partially_received'].includes(t.status))
@@ -50,7 +62,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;id:
     if(t.status!=='draft')for(const item of t.items){
      const left=item.shippedQty-item.receivedQty-item.rejectedQty;
      if(left>0)await move(item,t.originLocationId,left,'transfer_cancel');}
-    return tx.transfer.update({where:{id},data:{status:'cancelled'},include:{items:true}});
+    return finish(await tx.transfer.update({where:{id},data:{status:'cancelled'},include:{items:true}}));
    }
    // receive
    if(!['in_transit','partially_received'].includes(t.status))
@@ -69,10 +81,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string;id:
    }
    const fresh=await tx.transfer.findFirst({where:{id},include:{items:true}});
    const done=fresh.items.every((i:any)=>i.receivedQty+i.rejectedQty>=i.shippedQty);
-   return tx.transfer.update({where:{id},
-    data:{status:done?'transferred':'partially_received'},include:{items:true}});
+   return finish(await tx.transfer.update({where:{id},
+    data:{status:done?'transferred':'partially_received'},include:{items:true}}));
   });
   for(const pid of[...new Set(restocked)])await notifyBackInStockSafe(pid);
+  for(const p of webhookProducts)emitWebhook(ctx.store.id,'product.updated',productWebhookData(p)).catch(()=>{});
   return NextResponse.json({ok:true,data:transfer});
  }catch(e:any){
   if(e instanceof InvError)return NextResponse.json({error:e.message},

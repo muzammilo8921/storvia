@@ -5,18 +5,22 @@ import { randomBytes } from 'node:crypto';
 import { prisma } from './prisma';
 import { logActivity } from './auth';
 import { parseJSON } from './utils';
-import { generateGiftCode } from './gift-cards';
+import { generateGiftCode, giftCurrencyCode } from './gift-cards';
 import { sendStoreTemplate } from './email-templates';
 import { sendMail } from './mailer';
 import { escapeHtml } from './utils';
 import { notificationsFromSettings } from './notifications-settings';
 import { providerRefund } from './payment-refunds';
-import { emitWebhook } from './webhooks-out';
+import { emitWebhook, orderWebhookData, refundWebhookData, returnWebhookData } from './webhooks-out';
 import { isPublicHttpUrl, isSafeInternalPath } from './url-guard';
+import { maskedActorIdentity } from './whatsapp-otp-shared'; // dec31-next118: reserved phone-only actor masked
+import { resolveVariantByTitle } from './variants'; // dec29-next67
+import { normalizeKind, isVirtualKind, isPreorder } from './product-types'; // dec31-next135
 import {
   allocatePaid, canTransition, caseNumber, computeRefund, cumulativeCheck,
   exchangeDifference, giftSplit, isReasonCode, orderStateAfterRefund,
   paidMinorOf, collectedMinorOf, refundableQty, refundNumber, returnSettingsFromStore,
+  refundIdempotencyBases, refundIdempotencyWhere, refundIdempotencyMatch,
   toMajor, toMinor, windowCheck,
 } from './returns';
 
@@ -27,8 +31,8 @@ export class ReturnError extends Error {
 }
 const err = (m: string, s = 400) => { throw new ReturnError(m, s); };
 
-export async function loadOrder(storeId: string, orderId: string) {
-  const order = await db.order.findFirst({
+export async function loadOrder(storeId: string, orderId: string, client: any = db) {
+  const order = await client.order.findFirst({
     where: { id: orderId, storeId },
     include: { items: true, returnCases: { include: { lines: true } }, refunds: { orderBy: { createdAt: 'desc' } } },
   });
@@ -48,19 +52,100 @@ export function orderReturnables(order: any) {
   });
 }
 
+async function resyncStockMirror(tx: any, productId: string) {
+  const vars = await tx.variant.findMany({ where: { productId }, select: { stock: true, active: true, trackStock: true } });
+  if (vars.length) await tx.product.update({ where: { id: productId },
+    data: { stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
+}
+
+// dec31-next135: kind parity with checkout/POS/draft-convert/PATCH-cancel
+// (moveOrderStock). This restock + the exchange decrement below were the
+// last stock writers with no kind check: a digital/membership return
+// restocked phantom sellable stock, a bundle return/exchange moved the
+// bundle's own mirror instead of its components (components oversold /
+// never came back), an untracked variant inflated on return and blocked
+// an exchange at stock 0, backorder-allow blocked at 0, and a preorder
+// exchange took stock early with no deposit/reservation recorded.
 async function restockLine(tx: any, storeId: string, productId: string | null, variantTitle: string, qty: number) {
   if (!productId || qty <= 0) return;
   const prod = await tx.product.findFirst({ where: { id: productId, storeId }, include: { variants: true } });
   if (!prod) return;
-  const variant = prod.variants.find((v: any) => v.title === variantTitle)
-    || (prod.variants.length === 1 ? prod.variants[0] : null);
+  const kind = normalizeKind((prod as any).kind);
+  // Digital/membership/preorder never decremented at sale: nothing to give back.
+  if (isVirtualKind(kind) || isPreorder(prod)) return;
+  if (kind === 'bundle') {
+    const { bundleComponents } = await import('./product-types-server');
+    for (const c of await bundleComponents(storeId, prod.id)) {
+      // Withdrawn components were never taken (moveOrderStock parity).
+      if (!c.trackStock || c.unavailable) continue;
+      const need = c.qty * qty;
+      if (c.variantId) {
+        await tx.variant.update({ where: { id: c.variantId }, data: { stock: { increment: need } } });
+        await resyncStockMirror(tx, c.componentProductId);
+      } else {
+        await tx.product.update({ where: { id: c.componentProductId }, data: { stock: { increment: need } } });
+      }
+    }
+    return;
+  }
+  const variant :any = resolveVariantByTitle(prod.variants, variantTitle); // dec29-next67
   if (variant) {
+    if (variant.trackStock === false) return; // untracked: sale took nothing
     await tx.variant.update({ where: { id: variant.id }, data: { stock: { increment: qty } } });
-    const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true, active: true, trackStock: true } });
-    await tx.product.update({ where: { id: prod.id },
-      data: { stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
-  } else {
+    await resyncStockMirror(tx, prod.id);
+  } else if (!prod.variants.length) {
     await tx.product.update({ where: { id: prod.id }, data: { stock: { increment: qty } } });
+  } // dec29-next67: unresolved variant title — never inflate the mirror
+}
+
+/** Take replacement stock for an exchange settle (dec31-next135, same
+ *  kind parity as restockLine). Throws ReturnError 409 on short stock /
+ *  withdrawn replacement / preorder; virtual + untracked take nothing. */
+async function takeExchangeStock(tx: any, storeId: string, prod: any, variant: any, qty: number) {
+  const kind = normalizeKind((prod as any).kind);
+  if (isPreorder(prod))
+    err(`Pre-order replacement cannot be exchanged here: ${prod.title}. Sell it through the storefront so deposit/release are recorded.`, 409);
+  if (isVirtualKind(kind)) return;
+  if (kind === 'bundle') {
+    const { bundleComponents } = await import('./product-types-server');
+    const comps = await bundleComponents(storeId, prod.id);
+    if (!comps.length) err(`${prod.title} bundle has no contents yet.`, 409);
+    for (const c of comps) {
+      if (!c.trackStock || c.unavailable) {
+        // A withdrawn component blocks a new sale of the bundle
+        // (checkout parity); untracked components take nothing.
+        if (c.unavailable) err(`Replacement product is unavailable: ${prod.title}.`, 409);
+        continue;
+      }
+      const need = c.qty * qty;
+      const backorder = c.backorder === 'allow' || c.backorder === 'allow_notify';
+      if (c.variantId) {
+        const r = await tx.variant.updateMany({
+          where: { id: c.variantId, ...(backorder ? {} : { stock: { gte: need } }) },
+          data: { stock: { decrement: need } } });
+        if (r.count === 0) err(`Not enough stock for ${prod.title}.`, 409);
+        await resyncStockMirror(tx, c.componentProductId);
+      } else {
+        const r = await tx.product.updateMany({
+          where: { id: c.componentProductId, ...(backorder ? {} : { stock: { gte: need } }) },
+          data: { stock: { decrement: need } } });
+        if (r.count === 0) err(`Not enough stock for ${prod.title}.`, 409);
+      }
+    }
+    return;
+  }
+  if (variant) {
+    if (variant.trackStock === false) return; // untracked sells without stock movement
+    const backorder = variant.backorder === 'allow' || variant.backorder === 'allow_notify';
+    const r = await tx.variant.updateMany({
+      where: { id: variant.id, ...(backorder ? {} : { stock: { gte: qty } }) },
+      data: { stock: { decrement: qty } } });
+    if (r.count === 0) err(`Not enough stock for ${prod.title}.`, 409);
+    await resyncStockMirror(tx, prod.id);
+  } else {
+    const r = await tx.product.updateMany({ where: { id: prod.id, stock: { gte: qty } },
+      data: { stock: { decrement: qty } } });
+    if (r.count === 0) err(`Not enough stock for ${prod.title}.`, 409);
   }
 }
 
@@ -92,7 +177,15 @@ export async function createReturnCase(args: {
     err('Store credit is not available. Choose a refund instead.');
   if ((kind === 'exchange' || outcome === 'exchange') && !settings.exchangeEnabled && args.createdBy === 'customer')
     err('Exchanges are not available at this store.');
-  const order = await loadOrder(store.id, args.orderId);
+  // dec29-next71: refundableQty was read, then the case created with no
+  // lock/tx — two concurrent customer requests for the last returnable
+  // unit both created cases (double restock / double exchange
+  // replacement; the refund-money cap stops neither). Serialize per
+  // order and re-read inside the tx, like transfer receive already did.
+  let order: any;
+  const created = await db.$transaction(async (tx: any) => {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'return-create:' + args.orderId}))`;
+  order = await loadOrder(store.id, args.orderId, tx);
   if (order.status === 'draft')
     err('This is a draft order — convert or delete it instead of refunding.', 409);
   if (['cancelled'].includes(order.status)) err('This order is cancelled.');
@@ -112,7 +205,7 @@ export async function createReturnCase(args: {
   // Final-sale check (customer requests; seller can override their own rule).
   const productIds = [...new Set(args.lines.map(l => byId.get(l.orderItemId)?.item.productId).filter(Boolean))];
   const products = productIds.length
-    ? await db.product.findMany({ where: { id: { in: productIds }, storeId: store.id } }) : [];
+    ? await tx.product.findMany({ where: { id: { in: productIds }, storeId: store.id } }) : [];
   const prodById = new Map<string, any>(products.map((p: any) => [p.id, p]));
 
   const mergedLines = new Map<string, CaseLineInput>();
@@ -140,15 +233,23 @@ export async function createReturnCase(args: {
     if (l.exchangeProductId && kind !== 'exchange' && outcome !== 'exchange' && outcome !== 'replacement')
       err('A replacement item needs an exchange request.');
     if (l.exchangeProductId) {
-      const ep = await db.product.findFirst({
+      const ep = await tx.product.findFirst({
         where: { id: l.exchangeProductId, storeId: store.id, status: 'active' },
         include: { variants: true } });
       if (!ep) err('Replacement product is unavailable.');
       const ev = l.exchangeVariant
         ? ep.variants.find((v: any) => v.title === l.exchangeVariant) : ep.variants[0];
       if (l.exchangeVariant && !ev) err('Replacement variant is unavailable.');
+      // dec29-next65: a customer exchange replaces what they return —
+      // exchangeQty was capped only at 999, so returning 1 item could
+      // mint a 999-unit replacement order (balance due on paper, stock
+      // decremented at settle). Seller-created cases keep the override
+      // (their own rule, same as final-sale above).
+      const wantExchangeQty = Math.floor(Number(l.exchangeQty) || qty);
+      if (args.createdBy === 'customer' && wantExchangeQty > qty)
+        err('Exchange quantity cannot be more than the quantity you are returning.');
       ex = { exchangeProductId: ep.id, exchangeVariant: ev && ep.variants.length > 1 ? ev.title : (l.exchangeVariant || ''),
-        exchangeQty: Math.min(999, Math.max(1, Math.floor(Number(l.exchangeQty) || qty))),
+        exchangeQty: Math.min(999, Math.max(1, wantExchangeQty)),
         exchangeUnitMinor: toMinor(ev ? ev.price : ep.price, order.currency || 'PKR') };
     }
     linesData.push({ orderItemId: r.item.id, productId: r.item.productId,
@@ -159,7 +260,7 @@ export async function createReturnCase(args: {
   if ((kind === 'exchange' || outcome === 'exchange') && !linesData.some(l => l.exchangeProductId))
     err('Choose a replacement item for the exchange.');
 
-  const created = await db.returnCase.create({
+  return tx.returnCase.create({
     data: {
       storeId: store.id, orderId: order.id, number: caseNumber(), kind, outcome,
       status: args.createdBy === 'seller' ? 'approved' : 'requested',
@@ -179,8 +280,9 @@ export async function createReturnCase(args: {
     },
     include: { lines: true },
   });
+  });
   emitWebhook(store.id, args.createdBy === 'customer' ? 'return.requested' : 'return.updated',
-    { id: created.id, number: created.number, kind, status: created.status, orderNumber: order.number }).catch(() => {});
+    returnWebhookData(created, order.number)).catch(() => {});
   await logActivity(args.createdBy === 'seller' ? 'seller' : order.email,
     `return.${kind}.created`, `${store.slug} ${order.number} case=${created.number}`);
   if (args.createdBy === 'customer') {
@@ -199,13 +301,24 @@ export async function decideCase(args: { store: any; caseId: string;
     include: { lines: true, order: true } });
   if (!c) err('Return not found.', 404);
   const to = args.action === 'approve' ? 'approved' : 'declined';
+  // dec29-next71: re-deciding the same outcome is an idempotent replay,
+  // not a second decision — it re-mailed the customer every time.
+  if (c.status === to) return c;
   if (!canTransition(c.status, to)) err(`This return is already ${c.status}.`, 409);
-  const updated = await db.returnCase.update({ where: { id: c.id }, data: {
+  // dec29-next71: CAS on the status read — concurrent approve+decline
+  // both landed (last writer won, both mails sent). One winner only.
+  const claimed = await db.returnCase.updateMany({
+    where: { id: c.id, status: c.status }, data: {
     status: to, decidedAt: new Date(),
     instructions: args.action === 'approve'
       ? String(args.instructions || c.instructions || '').slice(0, 1000) : c.instructions,
     declineReason: args.action === 'decline' ? String(args.declineReason || '').slice(0, 500) : '',
-  }, include: { lines: true } });
+  } });
+  if (!claimed.count) err('This return was just decided. Refresh.', 409);
+  const updated = await db.returnCase.findFirst({ where: { id: c.id }, include: { lines: true } });
+  // next149: approve/decline was silent to return.updated subscribers
+  // (only staff creation emitted it). CAS winner only; replay returned above.
+  emitWebhook(args.store.id, 'return.updated', returnWebhookData(updated, c.order?.number)).catch(() => {});
   await logActivity(args.actor, `return.${to}`, `${args.store.slug} ${c.number}`);
   mail(args.store, to === 'approved' ? 'return_approved' : 'return_declined', c.order,
     { return_number: c.number, return_instructions: updated.instructions || updated.declineReason || '' });
@@ -220,9 +333,21 @@ export async function receiveCase(args: { store: any; caseId: string; actor: str
   if (!c) err('Return not found.', 404);
   if (!['approved', 'in_transit', 'received', 'inspected'].includes(c.status))
     err(`Items cannot be received while this return is ${c.status}.`, 409);
-  const updated = await db.$transaction(async (tx: any) => {
+  const { updated, changed } = await db.$transaction(async (tx: any) => {
+    // dec29-next71: serialize receives per case and re-read status
+    // inside — the snapshot delta double-restocked on duplicate lineId
+    // entries and on concurrent receives, and a receive racing a
+    // settle resurrected a completed case back to 'inspected'.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'return-receive:' + c.id}))`;
+    const freshCase = await tx.returnCase.findFirst({ where: { id: c.id, storeId: args.store.id } });
+    if (!freshCase || !['approved', 'in_transit', 'received', 'inspected'].includes(freshCase.status))
+      err(`Items cannot be received while this return is ${freshCase?.status || 'gone'}.`, 409);
     const freshLines = await tx.returnLine.findMany({ where: { caseId: c.id } });
-    for (const input of args.lines.slice(0, 50)) {
+    // Duplicate lineId entries: last wins, applied once (transfer
+    // receive's wanted-Map shape), never a second delta off the snapshot.
+    const inputs = [...new Map(args.lines.slice(0, 50).map(l => [l.lineId, l])).values()];
+    let changed = freshCase.status !== 'inspected';
+    for (const input of inputs) {
       const line = freshLines.find((l: any) => l.id === input.lineId);
       if (!line) err('A line on this return was not found.');
       const qtyReceived = Math.min(line.qtyRequested, Math.max(0, Math.floor(Number(input.qtyReceived) || 0)));
@@ -232,15 +357,28 @@ export async function receiveCase(args: { store: any; caseId: string; actor: str
       // repeat receives can never double-restock.
       const delta = Math.max(0, qtyRestock - (line.restockedQty || 0));
       if (delta > 0) await restockLine(tx, args.store.id, line.productId, line.variant, delta);
+      if (qtyReceived !== (line.qtyReceived || 0) || qtyDamaged !== (line.qtyDamaged || 0)
+        || qtyRestock !== (line.qtyRestock || 0)) changed = true;
       await tx.returnLine.update({ where: { id: line.id }, data: {
         qtyReceived, qtyDamaged, qtyRestock,
         restockedQty: Math.max(line.restockedQty || 0, qtyRestock) } });
+      line.qtyReceived = qtyReceived; line.qtyDamaged = qtyDamaged;
+      line.qtyRestock = qtyRestock;
+      line.restockedQty = Math.max(line.restockedQty || 0, qtyRestock);
     }
-    return tx.returnCase.update({ where: { id: c.id }, data: {
-      status: 'inspected', receivedAt: c.receivedAt || new Date(),
-      returnTracking: String(args.returnTracking || c.returnTracking || '').slice(0, 100),
-    }, include: { lines: true } });
+    // CAS: a settle completing mid-receive wins — roll back the restock
+    // instead of resurrecting the completed case to 'inspected'.
+    const claimed = await tx.returnCase.updateMany({
+      where: { id: c.id, status: { in: ['approved', 'in_transit', 'received', 'inspected'] } },
+      data: {
+      status: 'inspected', receivedAt: freshCase.receivedAt || new Date(),
+      returnTracking: String(args.returnTracking || freshCase.returnTracking || '').slice(0, 100),
+    } });
+    if (!claimed.count) err('This return was just settled. Refresh.', 409);
+    return { updated: await tx.returnCase.findFirst({ where: { id: c.id }, include: { lines: true } }), changed };
   });
+  // next149: receive/inspect transition (or qty change) was silent.
+  if (changed) emitWebhook(args.store.id, 'return.updated', returnWebhookData(updated, c.order?.number)).catch(() => {});
   try { const { notifyBackInStockSafe } = await import('./back-in-stock');
     for (const l of updated.lines) if (l.productId && l.qtyRestock > 0) await notifyBackInStockSafe(l.productId); } catch {}
   await logActivity(args.actor, 'return.received', `${args.store.slug} ${c.number}`);
@@ -331,9 +469,25 @@ export async function settleCase(args: { store: any; caseId: string; actor: stri
 
   // --- Exchange: replacement order + difference either way ---
   if (c.kind === 'exchange' || c.outcome === 'exchange' || c.outcome === 'replacement') {
+    // dec29-next65: legacy/corrupt customer cases (created before the
+    // create-time cap) settle at most what was received back per line;
+    // seller-created cases keep their deliberate quantities.
+    const effExchangeQty = (l: any) => c.createdBy === 'customer'
+      ? Math.min(Math.max(0, l.exchangeQty || 0), needsReceipt ? (l.qtyReceived || 0) : (l.qtyRequested || 0))
+      : Math.max(0, l.exchangeQty || 0);
     const replacementMinor = c.lines.reduce((s: number, l: any) =>
-      s + (l.exchangeUnitMinor || 0) * (l.exchangeQty || 0), 0);
+      s + (l.exchangeUnitMinor || 0) * effExchangeQty(l), 0);
     const { balanceDueMinor, refundDueMinor } = exchangeDifference(returnedMinor, replacementMinor);
+    // dec31-next133: the returned-goods credit is prepaid value, not a
+    // promo discount. Recording it as plain discount + paidMinor=
+    // balanceDue made allocatePaid value a later return of the
+    // replacement at balance-only (or 0 when fully covered), capped
+    // refunds below what the customer had paid, and let a cancel trap
+    // the credit. Checkout convention: paidMinor = full covered value
+    // (total+gift+loyalty); giftCardMinor marks the prepaid portion
+    // allocatePaid counts as paid (no gift code/amount: no card exists,
+    // so refund/cancel legs pay it as cash, never "restore" a phantom).
+    const creditMinor = Math.min(returnedMinor, replacementMinor);
     if (refundDueMinor > 0 && !cumulativeCheck(paidMinorOf(order), order.refundedMinor || 0, refundDueMinor).ok)
       err('Exchange refund exceeds the remaining paid amount.');
     const result = await db.$transaction(async (tx: any) => {
@@ -344,44 +498,45 @@ export async function settleCase(args: { store: any; caseId: string; actor: stri
       // Replacement order: stock decremented conditionally (no oversell).
       const items: any[] = [];
       for (const l of c.lines.filter((x: any) => x.exchangeProductId)) {
+        if (effExchangeQty(l) < 1) continue; // nothing received back on this line: no replacement unit
         const prod = await tx.product.findFirst({ where: { id: l.exchangeProductId, storeId: store.id },
           include: { variants: true } });
         if (!prod) err('Replacement product is unavailable.');
-        const variant = prod.variants.find((v: any) => v.title === l.exchangeVariant)
-          || (prod.variants.length === 1 ? prod.variants[0] : null);
-        const qty = Math.max(1, l.exchangeQty || 1);
-        if (variant) {
-          const r = await tx.variant.updateMany({ where: { id: variant.id, stock: { gte: qty } },
-            data: { stock: { decrement: qty } } });
-          if (r.count === 0) err(`Not enough stock for ${prod.title}.`, 409);
-          const vars = await tx.variant.findMany({ where: { productId: prod.id }, select: { stock: true, active: true, trackStock: true } });
-          await tx.product.update({ where: { id: prod.id },
-            data: { stock: vars.filter((v: any) => v.active !== false && v.trackStock !== false).reduce((s: number, v: any) => s + Math.max(0, v.stock), 0) } });
-        } else {
-          const r = await tx.product.updateMany({ where: { id: prod.id, stock: { gte: qty } },
-            data: { stock: { decrement: qty } } });
-          if (r.count === 0) err(`Not enough stock for ${prod.title}.`, 409);
-        }
+        // dec31-next135: create-time required status active, settle did
+        // not re-check — a product withdrawn (or variant deactivated)
+        // after the case was created still settled as a replacement.
+        if (prod.status !== 'active') err('Replacement product is unavailable.', 409);
+        const variant :any = resolveVariantByTitle(prod.variants, l.exchangeVariant); // dec29-next67
+        // dec29-next67: exchange variant renamed/deleted since the case
+        // was created — fail closed instead of decrementing the mirror
+        // pool (other variants' stock) and minting the replacement.
+        if (!variant && prod.variants.length) err('Replacement variant is unavailable.', 409);
+        if (variant && variant.active === false) err('Replacement variant is unavailable.', 409);
+        const qty = Math.max(1, effExchangeQty(l) || 1); // dec29-next65: legacy customer cap, see above
+        await takeExchangeStock(tx, store.id, prod, variant, qty);
         items.push({ productId: prod.id, title: prod.title,
           variant: l.exchangeVariant || '', price: toMajor(l.exchangeUnitMinor, order.currency), quantity: qty });
       }
       const number = 'SV-' + Date.now().toString(36).toUpperCase() + randomBytes(3).toString('hex').toUpperCase();
       const replacement = await tx.order.create({ data: {
-        storeId: store.id, customerId: order.customerId, number,
+        storeId: store.id, customerId: order.customerId, number, channel: 'exchange',
         email: order.email, name: order.name, phone: order.phone,
         address: order.address, city: order.city, status: 'confirmed',
         paymentMethod: order.paymentMethod,
         paymentStatus: balanceDueMinor > 0 ? 'pending' : 'paid',
         currency: order.currency, marketCountry: order.marketCountry || '',
         subtotal: toMajor(replacementMinor, order.currency),
-        discount: toMajor(Math.min(returnedMinor, replacementMinor), order.currency),
+        discount: toMajor(creditMinor, order.currency),
         shipping: 0, tax: 0, total: toMajor(balanceDueMinor, order.currency),
-        paidMinor: balanceDueMinor,
+        paidMinor: replacementMinor, giftCardMinor: creditMinor,
+        timeline: JSON.stringify([{ id: `exchange-${randomBytes(6).toString('hex')}`,
+          kind: 'exchange', actor: args.actor, at: new Date().toISOString(),
+          body: `Exchange replacement for ${order.number} · case ${c.number} · credit ${toMajor(creditMinor, order.currency)} ${order.currency}${balanceDueMinor > 0 ? ` · balance due ${toMajor(balanceDueMinor, order.currency)} ${order.currency}` : ''}` }]),
         note: `[Exchange for ${order.number} · case ${c.number}${balanceDueMinor > 0 ? ` · balance due ${toMajor(balanceDueMinor, order.currency)} ${order.currency}` : ''}]`,
         items: { create: items },
       } });
       await tx.returnCase.update({ where: { id: c.id }, data: { replacementOrderId: replacement.id } });
-      return { replacement };
+      return { replacement, items };    
     });
     let refunds: any[] = [];
     if (refundDueMinor > 0)
@@ -392,10 +547,30 @@ export async function settleCase(args: { store: any; caseId: string; actor: stri
     await db.$transaction(async (tx: any) => { await applyOrderRefundState(tx, order.id); });
     await logActivity(args.actor, 'return.exchange.settled',
       `${store.slug} ${c.number} replacement=${result.replacement.number} due=${balanceDueMinor} refund=${refundDueMinor}`);
+    // dec31-next133: a confirmed replacement is a real new order — it
+    // previously emitted no order.created webhook and never activated
+    // digital/membership lines (a digital exchange granted nothing).
+    // Fully covered, or COD/bank confirmed (PATCH policy), activates
+    // now; online balance-due activates on payment/forward transition.
+    emitWebhook(store.id, 'order.created',
+      orderWebhookData({ ...result.replacement, items: result.items })).catch(() => {});
+    let warning = '';
+    try {
+      const { activatePurchases } = await import('./product-types-server');
+      await activatePurchases(result.replacement.id, {
+        paid: balanceDueMinor === 0
+          || ['cod', 'bank_transfer'].includes(order.paymentMethod || 'cod') });
+    } catch (e: any) {
+      warning = 'Replacement saved, but digital/membership activation failed — save the replacement order status again to retry.';
+      await logActivity(args.actor, 'return.exchange.activation_failed',
+        `${store.slug} ${c.number} ${result.replacement.number}: ${e?.message || ''}`).catch(() => {});
+    }
     mail(store, 'return_received', order, { return_number: c.number,
       return_instructions: `Replacement order ${result.replacement.number} is confirmed.${balanceDueMinor > 0 ? ` Balance due: ${order.currency} ${toMajor(balanceDueMinor, order.currency)}.` : ''}` });
     const done = await db.returnCase.findUnique({ where: { id: c.id }, include: { lines: true, refunds: true } });
-    return { case: done, refunds, replacementOrder: result.replacement };
+    emitWebhook(store.id, 'return.updated', returnWebhookData(done, order.number)).catch(() => {}); // next149
+    return { case: done, refunds, replacementOrder: result.replacement,
+      ...(warning ? { warning } : {}) };
   }
 
   // --- Cancel request: cancel + restock + refund prepaid amount ---
@@ -433,6 +608,7 @@ export async function settleCase(args: { store: any; caseId: string; actor: stri
     await logActivity(args.actor, 'return.cancel.settled', `${store.slug} ${c.number}`);
     mail(store, 'order_cancelled', order, {});
     const done = await db.returnCase.findUnique({ where: { id: c.id }, include: { lines: true, refunds: true } });
+    emitWebhook(store.id, 'return.updated', returnWebhookData(done, order.number)).catch(() => {}); // next149
     return { case: done, refunds };
   }
 
@@ -461,11 +637,16 @@ export async function settleCase(args: { store: any; caseId: string; actor: stri
       reason: c.reasonNote, reasonCode: c.reasonCode, ...calcParts,
       idempotencyKey: args.idempotencyKey || 'case:' + c.id, note: args.note }));
   const done = await db.$transaction(async (tx: any) => {
-    await tx.returnCase.update({ where: { id: c.id },
+    // next149: CAS like the exchange/cancel branches — unconditional
+    // update let a concurrent settle re-complete (and would double-emit).
+    const claimedDone = await tx.returnCase.updateMany({
+      where: { id: c.id, status: { in: ['approved', 'in_transit', 'received', 'inspected'] } },
       data: { status: 'completed', completedAt: new Date() } });
+    if (!claimedDone.count) err('This return was just settled. Refresh.', 409);
     await applyOrderRefundState(tx, order.id);
     return tx.returnCase.findUnique({ where: { id: c.id }, include: { lines: true, refunds: true } });
   });
+  emitWebhook(store.id, 'return.updated', returnWebhookData(done, order.number)).catch(() => {}); // next149
   await revokeIfFullyRefunded(order.id);
   await logActivity(args.actor, 'return.settled',
     `${store.slug} ${c.number} amount=${calc.amountMinor} ${order.currency}`);
@@ -488,8 +669,16 @@ export async function createRefundLedger(args: {
   if (order.status === 'cancelled') err('This order is cancelled.', 409);
   const settings = returnSettingsFromStore(store.settings);
   const keyBase = String(args.idempotencyKey || `${order.id}:${Date.now()}:${randomBytes(4).toString('hex')}`).slice(0, 120);
-  const existing = await db.refund.findMany({ where: { OR: [
-    { idempotencyKey: keyBase }, { idempotencyKey: { startsWith: `${keyBase}:` } }] } });
+  // dec30-next105: prior-row lookup pinned to this store+order and to
+  // internal suffixes only. The old global prefix lookup returned other
+  // stores' refunds (incl. paid store-credit codes) to any seller admin
+  // supplying a short prefix key like "case". New rows store the
+  // namespaced base so a planted key in another store cannot collide
+  // on the global unique index either.
+  const bases = refundIdempotencyBases(store.id, order.id, keyBase);
+  const existing = (await db.refund.findMany({
+    where: refundIdempotencyWhere(store.id, order.id, bases) }))
+    .filter((r: any) => refundIdempotencyMatch(String(r.idempotencyKey || ''), bases));
   const live = existing.filter((r: any) => !['failed', 'cancelled'].includes(r.status));
   const liveSum = live.reduce((sum: number, r: any) => sum + r.amountMinor, 0);
   if (live.length && args.idempotencyKey && liveSum >= args.amountMinor) {
@@ -497,7 +686,7 @@ export async function createRefundLedger(args: {
   // Partial ledger (e.g. gift leg paid, provider leg failed): resume only
   // the remainder under a retry key — never double-pay the settled part.
   const amountMinor = args.amountMinor - (args.idempotencyKey ? liveSum : 0);
-  const key = existing.length ? `${keyBase}:retry${existing.length}` : keyBase;
+  const key = existing.length ? `${bases[0]}:retry${existing.length}` : bases[0];
 
   const fresh = await db.order.findUnique({ where: { id: order.id } });
   if(amountMinor>collectedMinorOf(fresh)-(fresh.refundedMinor||0))err('Payment not collected yet — cancel the order instead of refunding.',409);
@@ -528,7 +717,7 @@ export async function createRefundLedger(args: {
         returnShippingFeeMinor: args.returnShippingFeeMinor || 0,
         giftCardMinor: extra.giftCardMinor || 0,
         storeCreditCode: extra.storeCreditCode || '',
-        actorEmail: args.actor, note: String(args.note || '').slice(0, 500),
+        actorEmail: maskedActorIdentity(args.actor), note: String(args.note || '').slice(0, 500),
         paidAt: extra.status === 'paid' ? new Date() : null,
       } });
     });
@@ -539,15 +728,60 @@ export async function createRefundLedger(args: {
   if (giftMinor > 0 && fresh.giftCardCode) {
     await makeRow(giftMinor, 'gift_card', ':gift', { status: 'paid', giftCardMinor: giftMinor },
       async (tx: any) => {
-        const card = await tx.giftCard.findFirst({ where: { storeId: store.id, code: fresh.giftCardCode } });
-        if (card) {
+        // dec29-next74: restore in CARD-balance units, split per card.
+        // The old code incremented the FIRST card by the order-currency
+        // amount: a $100 base card spent Rs28,000 in a PKR market was
+        // refund-restored +28,000 balance units (manufacture by the
+        // exchange rate, repeatable buy/refund), and multi-card orders
+        // consolidated every card's share onto the first bearer code.
+        // orderGiftCards.baseAmount is the exact debit snapshot (the
+        // cancel/reactivate paths already restore from it); restore the
+        // same proportion of it as giftMinor is of the gift total.
+        const restore = async (card: any, back: number) => {
+          if (!card || !(back > 0)) return;
           const restored = await tx.giftCard.update({ where: { id: card.id },
-            data: { balance: { increment: toMajor(giftMinor, order.currency) } } });
+            data: { balance: { increment: back } } });
           await tx.giftCardLedger.create({ data: { storeId: store.id, giftCardId: card.id,
-            orderId: order.id, delta: toMajor(giftMinor, order.currency),
+            orderId: order.id, delta: back,
             balanceAfter: restored.balance, reason: 'refund', note: 'Gift portion restored on refund' } });
           // No .catch(() => {}): a swallowed ledger write committed the
           // balance restore with no audit row; failure rolls the tx back.
+        };
+        const ogRows = await tx.orderGiftCard.findMany({ where: { orderId: order.id } })
+          .catch(() => []);
+        if (ogRows.length) {
+          let remaining = giftMinor;
+          // Skip the share already refunded on earlier partial refunds:
+          // walk rows in order consuming giftRefundedMinor first.
+          let skip = Math.max(0, Math.floor(fresh.giftRefundedMinor || 0));
+          for (const og of ogRows) {
+            const ogMinor = toMinor(Number(og.amount) || 0, order.currency || 'PKR');
+            if (ogMinor <= 0) continue;
+            const skipped = Math.min(skip, ogMinor); skip -= skipped;
+            const part = Math.min(ogMinor - skipped, remaining);
+            if (part <= 0) continue;
+            remaining -= part;
+            const fullBack = Number(og.baseAmount) > 0 ? Number(og.baseAmount) : Number(og.amount) || 0;
+            const back = Math.round(fullBack * (part / ogMinor) * 100) / 100;
+            const card = og.giftCardId
+              ? await tx.giftCard.findFirst({ where: { id: og.giftCardId, storeId: store.id } })
+              : await tx.giftCard.findFirst({ where: { storeId: store.id, code: og.code } });
+            await restore(card, back);
+            if (remaining <= 0) break;
+          }
+        } else {
+          // Legacy order (no baseAmount snapshot): same-currency card
+          // restores the order amount; a cross-currency card has no
+          // known rate, so cap the restore at its issued initial —
+          // never manufacture past what was issued.
+          const card = await tx.giftCard.findFirst({ where: { storeId: store.id, code: fresh.giftCardCode } });
+          if (card) {
+            let back = toMajor(giftMinor, order.currency);
+            const cardCur = giftCurrencyCode(card.currency);
+            if (cardCur && cardCur !== giftCurrencyCode(order.currency) && Number(card.initial) > 0)
+              back = Math.min(back, Math.max(0, Number(card.initial) - Math.max(0, Number(card.balance) || 0)));
+            await restore(card, Math.round(back * 100) / 100);
+          }
         }
         await tx.order.update({ where: { id: order.id },
           data: { giftRefundedMinor: { increment: giftMinor } } });
@@ -627,6 +861,16 @@ async function afterRefund(store: any, order: any, rows: any[]) {
   emitWebhook(store.id, 'order.refunded', { orderId: order.id, orderNumber: order.number,
     refunds: rows.map(r => ({ id: r.id, number: r.number, amountMinor: r.amountMinor,
       currency: r.currency, method: r.method, status: r.status })) }).catch(() => {});
+  // dec31-next148: refund.created/paid were advertised + subscribable but
+  // emitted nowhere. afterRefund runs once per ledger creation with only
+  // the newly created rows (idempotent replay returns earlier), so this
+  // is exactly-once per row; born-paid rows (gift/store-credit/provider
+  // instant) also get refund.paid here, later payouts at their CAS doors.
+  for (const r of rows) {
+    emitWebhook(store.id, 'refund.created', refundWebhookData(r, order.number)).catch(() => {});
+    if (r.status === 'paid')
+      emitWebhook(store.id, 'refund.paid', refundWebhookData(r, order.number)).catch(() => {});
+  }
   await logActivity(rows[0]?.actorEmail || 'seller', 'order.refund',
     `${store.slug} ${order.number} amount=${rows.reduce((s, r) => s + r.amountMinor, 0)} ${order.currency} methods=${rows.map(r => r.method + ':' + r.status).join(',')}`);
 }
@@ -667,6 +911,8 @@ export async function markRefundPaid(args: { store: any; refundId: string;
   if (claimed.count === 0) return db.refund.findUnique({ where: { id: row.id } });
   const updated = await db.refund.findUnique({ where: { id: row.id } });
   await revokeIfFullyRefunded(row.orderId);
+  // dec31-next148: CAS winner only (already-paid/replay returned above).
+  emitWebhook(args.store.id, 'refund.paid', refundWebhookData(updated, row.order?.number)).catch(() => {});
   await logActivity(args.actor, 'refund.paid', `${args.store.slug} ${row.number} ${row.amountMinor}`);
   mail(args.store, 'refund_issued', row.order,
     { refund_amount: `${row.currency} ${toMajor(row.amountMinor, row.currency)}` });
@@ -713,6 +959,8 @@ export async function confirmProviderRefund(args: { storeId: string; providerRef
   if (claimed.count === 0) return db.refund.findUnique({ where: { id: row.id }, include: { order: true, store: true } });
   const updated = await db.refund.findUnique({ where: { id: row.id }, include: { order: true, store: true } });
   await revokeIfFullyRefunded(row.orderId);
+  // dec31-next148: CAS winner only (terminal replay returned above).
+  emitWebhook(row.storeId, 'refund.paid', refundWebhookData(updated, row.order?.number)).catch(() => {});
   mail(row.store, 'refund_issued', row.order,
     { refund_amount: `${row.currency} ${toMajor(row.amountMinor, row.currency)}` });
   return updated;

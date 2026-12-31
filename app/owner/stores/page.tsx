@@ -3,8 +3,10 @@ import Link from 'next/link';
 import {prisma} from '@/lib/prisma';import {OwnerStoreAction} from '@/components/owner-store-actions';import {PlanAssignSelect as PlanSelect} from '@/components/plan-assign';import {money} from '@/lib/utils';
 import {parseStoreFilters,storeWhere,revenueByStore,fmtDate,themeSummary,storeQueryString,STORE_PAGE_SIZE} from '@/lib/owner-stores';
 export const dynamic='force-dynamic';
+export const metadata={title:'Stores'}; // dec30-next99 own tab title (was layout default)
 import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
 import {getPlanAccess,planRecordFromStore} from '@/lib/plan-state';
+import {panelLabel,planLabel} from '@/components/panel-label';import {isOnValue} from '@/lib/validation';
 export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
  const sp=await searchParams;const f=parseStoreFilters(sp);const where=storeWhere(f);const perPage=parsePerPage(sp.per,STORE_PAGE_SIZE);
  // Tile views (live / free month) use the SAME computation as the owner-home
@@ -18,7 +20,13 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
    const gate=st.planStatus==='paused'||st.trialStartedAt||st.currentPeriodEndsAt;
    const access=gate?getPlanAccess(planRecordFromStore(st),now):null;
    if(f.view==='trial')return st.planStatus==='trialing'&&(!gate||access?.level==='full');
-   let open=true;try{open=JSON.parse(st.settings||'{}').storeOpen!==false}catch{}
+   // next129: was fail-open (corrupt blob / storeOpen:"false" counted
+   // live, disagreeing with owner-home tile + tenant gate). Same truth:
+   // plain-object blob (or empty) and storeOpen absent or on-value.
+   let open=false;try{const raw=st.settings;if(!raw||!String(raw).trim())open=true;
+    else{const parsed=JSON.parse(raw);
+     open=!!parsed&&typeof parsed==='object'&&!Array.isArray(parsed)
+      &&(parsed.storeOpen===undefined||isOnValue(parsed.storeOpen));}}catch{open=false}
    return (access?access.storefrontLive:true)&&open;
   }).map(st=>st.id);
   where.id={in:ids};delete where.status;
@@ -56,7 +64,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   {f.view&&<span className="pill" style={{alignSelf:'center'}}>{f.view==='live'?'Live stores':'On free month'}</span>}
   <input className="input" name="q" defaultValue={f.q} placeholder="Search…" aria-label="Search stores"/>
   <CustomSelect className="input" name="status" aria-label="Status" defaultValue={f.status}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></CustomSelect>
-  <CustomSelect className="input" name="plan" aria-label="Plan" defaultValue={f.plan}><option value="">All plans</option>{[...new Set(['free',...plans.map(p=>p.name)])].map(p=><option key={p} value={p}>{p}</option>)}</CustomSelect>
+  <CustomSelect className="input" name="plan" aria-label="Plan" defaultValue={f.plan}><option value="">All plans</option>{[...new Set(['free',...plans.map(p=>p.name)])].map(p=><option key={p} value={p}>{planLabel(p)}</option>)}</CustomSelect>
   <CustomSelect className="input" name="sort" aria-label="Sort" defaultValue={f.sort}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name A–Z</option><option value="revenue">Revenue</option><option value="orders">Most orders</option></CustomSelect>
   <button className="btn" type="submit">Filter</button>
   {(f.q||f.status||f.plan||f.view)&&<Link className="btn secondary" href="/owner/stores">Clear</Link>}
@@ -66,13 +74,13 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   <thead><tr><th>Store</th><th>Owner</th><th>Plan (assign)</th><th>Status</th><th>Products</th><th>Customers</th><th>Orders</th><th>Revenue / AOV</th><th>Created</th><th>Actions</th></tr></thead>
   <tbody>{stores.map((s,i)=>{const r=rev.get(s.id)||{revenue:0,paidOrders:0};return <tr key={s.id} style={{animationDelay:`${Math.min(i,12)*45}ms`}}>
    <td><Link href={`/owner/stores/${s.id}`} style={{color:'#6d28d9',fontWeight:700}}>{s.name}</Link>
-    <div className="muted">/s/{s.slug} · {s.category}</div></td>
-   <td>{s.owner.name}<div className="muted">{s.owner.email}{(s.owner as any).role==='OWNER'?' · OWNER':''}</div></td>
+    <div className="muted">/s/{s.slug} · {panelLabel(s.category)}</div></td>
+   <td data-label="Owner">{s.owner.name}<div className="muted">{s.owner.email}{(s.owner as any).role==='OWNER'?' · Owner':''}</div></td>
    <td><PlanSelect storeId={s.id} storeName={s.name} plan={(s as any).plan||'free'} plans={plans.map(p=>p.name)}/></td>
    <td><span className="pill" style={(s as any).status==='suspended'?{background:'#fee2e2',color:'#b91c1c'}:undefined}><span className="owner-store-dot" aria-hidden="true"/>{(s as any).status==='suspended'?'Suspended':'Active'}</span></td>
-   <td>{s._count.products}</td><td>{s._count.customers}</td><td>{s._count.orders}</td>
-   <td>{money(r.revenue)}<div className="muted">{r.paidOrders?`AOV ${money(r.revenue/r.paidOrders)}`:'no orders yet'}</div></td>
-   <td>{fmtDate(s.createdAt)}</td>
+   <td data-label="Products">{s._count.products}</td><td data-label="Customers">{s._count.customers}</td><td data-label="Orders">{s._count.orders}</td>
+   <td data-label="Revenue / AOV">{money(r.revenue)}<div className="muted">{r.paidOrders?`AOV ${money(r.revenue/r.paidOrders)}`:'no orders yet'}</div></td>
+   <td data-label="Created">{fmtDate(s.createdAt)}</td>
    <td><div className="row" style={{flexWrap:'wrap'}}>
     <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/s/${s.slug}`} target="_blank" rel="noopener noreferrer" aria-label={`View store ${s.name} in a new tab`}>View store</Link>
     {(s as any).status==='suspended'

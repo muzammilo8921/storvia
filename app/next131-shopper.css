@@ -1,0 +1,5 @@
+/* dec31-next131 shopper: return photo link paste saaf.
+   Lamba link / wajah mobile par box se bahar na nikle —
+   8pt spacing, koi hscroll nahi. */
+.sv131-photo-input { box-sizing: border-box; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.sv131-photo-msg { overflow-wrap: anywhere; min-width: 0; max-width: 100%; }

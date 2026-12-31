@@ -13,8 +13,10 @@ export function getMetaCapiToken(s:any):string{
  // never resurrect the legacy plaintext field beside it — that token
  // was superseded when the encrypted one was saved. Plaintext-only
  // legacy rows (no enc field) still work.
- if(s?.metaCapiTokenEnc){try{const d=decryptCredentials(String(s.metaCapiTokenEnc));return d?.token?String(d.token):''}catch{return ''}}
- return String(s?.metaCapiToken||'');}
+ if(s?.metaCapiTokenEnc){try{const d=decryptCredentials(String(s.metaCapiTokenEnc));return typeof d?.token==='string'?d.token:''}catch{return ''}}
+ // Legacy plaintext field: wrong-type is absent, never '[object Object]'
+ // manufactured into a token/mask (dec29-next77).
+ return typeof s?.metaCapiToken==='string'?s.metaCapiToken:'';}
 export function encryptMetaCapiToken(token:string){return encryptCredentials({token});}
 export {validMetaPixelId,publicPixelSettings};
 
@@ -30,15 +32,19 @@ export type MetaStatus={connected:boolean;pixelId:string;pixelName:string;capiCo
 export function metaStatus(settings:any):MetaStatus{
  const s=settings&&typeof settings==='object'?settings:{};
  const pixelId=validMetaPixelId(s.metaPixelId)?String(s.metaPixelId).trim():'';
- return{connected:!!pixelId,pixelId,pixelName:String(s.metaPixelName||''),
+ // Wrong-type stored fields read as absent, never '[object Object]'
+ // in the DTO — and a wrong-type metaVerifiedAt must not manufacture
+ // verified:true (dec29-next77).
+ const str=(v:any)=>typeof v==='string'?v:'';
+ return{connected:!!pixelId,pixelId,pixelName:str(s.metaPixelName),
   capiConfigured:validCapiToken(getMetaCapiToken(s)),capiTokenMasked:maskToken(getMetaCapiToken(s)),
-  testEventCode:String(s.metaTestEventCode||''),connectedAt:String(s.metaConnectedAt||''),
+  testEventCode:str(s.metaTestEventCode),connectedAt:str(s.metaConnectedAt),
   // Verified ONLY when Meta accepted this pixel+token pair (metaVerifiedAt
   // is stamped by the connect route at that moment). A saved token alone
   // proves nothing: the pixel ID can be changed later with the old token
   // kept, and legacy saves predate verification stamping.
-  verified:!!pixelId&&validCapiToken(getMetaCapiToken(s))&&!!String(s.metaVerifiedAt||''),
-  verifiedAt:String(s.metaVerifiedAt||'')};
+  verified:!!pixelId&&validCapiToken(getMetaCapiToken(s))&&!!str(s.metaVerifiedAt),
+  verifiedAt:str(s.metaVerifiedAt)};
 }
 
 const GRAPH='https://graph.facebook.com/v21.0';

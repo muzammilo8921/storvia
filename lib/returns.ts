@@ -31,7 +31,10 @@ const TRANSITIONS: Record<string, string[]> = {
   declined: [], completed: [], cancelled: [],
 };
 export const canTransition = (from: string, to: string) =>
-  from === to || (TRANSITIONS[from] || []).includes(to);
+  // dec30-next78: TRANSITIONS['constructor'] is a function, not a list —
+  // .includes crashed; a corrupt/proto status is closed, never a throw.
+  from === to || (Object.prototype.hasOwnProperty.call(TRANSITIONS, from)
+    ? TRANSITIONS[from] : []).includes(to);
 
 export type ReturnSettings = {
   enabled: boolean; selfServe: boolean; windowDays: number; // 0 = unlimited
@@ -52,7 +55,14 @@ const clamp = (v: any, lo: number, hi: number, fb: number, corrupt = fb) => {
   // next53: boolean-only guard passed arrays/hex — windowDays:[] read
   // 0 = UNLIMITED return window, storeCreditExpiryDays:[] never-expire
   // credit, fees [999]/[50] manufactured charges.
-  const n = parseStrictNumber(v); return n !== null ? Math.min(hi, Math.max(lo, n)) : corrupt;
+  const n = parseStrictNumber(v); return n !== null && n >= 0 ? Math.min(hi, Math.max(lo, n)) : corrupt; // dec29-next59: windowDays:-7 clamped to 0=UNLIMITED window
+};
+// dec29-next61: day counts are integers at the writer; 0.5 floored to
+// 0 = unlimited window / never-expire credit. Fractional = corrupt.
+const clampDays = (v: any, hi: number, fb: number, corrupt = fb) => {
+  if (v === undefined || v === null || v === '') return fb;
+  const n = parseStrictNumber(v);
+  return n !== null && n >= 0 && Number.isInteger(n) ? Math.min(hi, n) : corrupt;
 };
 // Wrong-type stored booleans: "false"/0 is OFF (absent keeps the
 // default); any other present value is OFF too — enabled:"false"
@@ -83,13 +93,13 @@ export function normalizeReturnSettings(raw: unknown): ReturnSettings {
   return {
     enabled: bool(o.enabled, d.enabled),
     selfServe: bool(o.selfServe, d.selfServe),
-    windowDays: Math.floor(clamp(o.windowDays, 0, 3650, d.windowDays, d.windowDays)), // corrupt != 0/unlimited
+    windowDays: clampDays(o.windowDays, 3650, d.windowDays, d.windowDays), // corrupt/fractional != 0/unlimited (dec29-next61)
     restockingFeePercent: clamp(o.restockingFeePercent, 0, 100, 0),
     returnShippingFeeMinor: Math.floor(clamp(o.returnShippingFeeMinor, 0, 100_000_000, 0)),
     returnShippingPayer: ['customer', 'seller', 'flat'].includes(o.returnShippingPayer) ? o.returnShippingPayer : 'customer',
-    storeCreditEnabled: bool(o.storeCreditEnabled, true) && !(o.storeCreditExpiryDays !== undefined && o.storeCreditExpiryDays !== null && o.storeCreditExpiryDays !== '' && parseStrictNumber(o.storeCreditExpiryDays) === null), // corrupt expiry != never-expire credit
+    storeCreditEnabled: bool(o.storeCreditEnabled, true) && !(o.storeCreditExpiryDays !== undefined && o.storeCreditExpiryDays !== null && o.storeCreditExpiryDays !== '' && (parseStrictNumber(o.storeCreditExpiryDays) === null || (parseStrictNumber(o.storeCreditExpiryDays) as number) < 0 || !Number.isInteger(parseStrictNumber(o.storeCreditExpiryDays) as number))), // corrupt/negative/fractional expiry != never-expire credit (dec29-next59/next61)
     exchangeEnabled: bool(o.exchangeEnabled, true),
-    storeCreditExpiryDays: Math.floor(clamp(o.storeCreditExpiryDays, 0, 3650, 0)),
+    storeCreditExpiryDays: clampDays(o.storeCreditExpiryDays, 3650, 0),
     instructions: String(o.instructions || '').slice(0, 1000),
     finalSaleCollectionIds: Array.isArray(o.finalSaleCollectionIds)
       ? o.finalSaleCollectionIds.map((x: any) => String(x).slice(0, 64)).slice(0, 200) : [],
@@ -176,6 +186,53 @@ export function computeRefund(input: {
   const amountMinor = input.amountOverrideMinor != null
     ? Math.max(0, Math.floor(input.amountOverrideMinor)) : computed;
   return { itemsMinor, shippingMinor, taxMinor, restockingFeeMinor, returnShippingFeeMinor, amountMinor };
+}
+
+// dec30-next105: refund idempotency keys are client-supplied and the
+// Refund.idempotencyKey unique index is global. The old ledger lookup
+// (exact OR startsWith keyBase+':', no store/order scope) let any seller
+// admin supply keyBase "case"/"cancel"/"%" and receive every matching
+// foreign refund row as an "already refunded" replay — including paid
+// store-credit codes. Stored keys are now namespaced per store+order
+// with the client key hashed (pure JS: this file ships to the browser;
+// cyrb53 pair, no ':'/'%'/'_' from the client key can forge the internal
+// :gift/:retryN suffixes, and length stays Stripe-safe). The legacy raw
+// base is still recognised for pre-fix rows, but only via the scoped
+// where + internal-suffix matcher below, never arbitrary prefixes.
+const refundKeyHash = (s: string) => {
+  const cyrb = (seed: number) => {
+    let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+  };
+  return cyrb(0) + cyrb(0x9e3779b9);
+};
+/** [storedBase, legacyBase] for one refund-ledger call. */
+export function refundIdempotencyBases(storeId: string, orderId: string, keyBase: string): [string, string] {
+  return [`sv1:${storeId}:${orderId}:${refundKeyHash(keyBase)}`, keyBase];
+}
+/** Prisma where for prior ledger rows: pinned to this store+order. The
+ *  startsWith legs may over-fetch on LIKE wildcards in a legacy base;
+ *  refundIdempotencyMatch is the exact filter. */
+export function refundIdempotencyWhere(storeId: string, orderId: string, bases: readonly string[]) {
+  return {
+    storeId, orderId,
+    OR: bases.flatMap(b => [{ idempotencyKey: b }, { idempotencyKey: { startsWith: `${b}:` } }]),
+  };
+}
+/** A prior row belongs to this ledger call only on exact base match or
+ *  an internal suffix the ledger itself appends (:gift, :retryN,
+ *  :retryN:gift). :credit/:exdiff are separate ledger calls and must
+ *  never be counted into this call's replay sum. */
+export function refundIdempotencyMatch(rowKey: string, bases: readonly string[]): boolean {
+  return bases.some(b => rowKey === b
+    || (rowKey.startsWith(`${b}:`) && /^(gift|retry\d+|retry\d+:gift)$/.test(rowKey.slice(b.length + 1))));
 }
 
 /** Cumulative cap: reserved (pending+processing+paid) + new ≤ paid. */

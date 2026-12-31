@@ -24,7 +24,7 @@ const clamp = (n: any, lo: number, hi: number, dflt: number, corrupt = dflt) => 
   if (n === undefined || n === null || n === '') return dflt;
   // next53: boolean-only guard passed arrays/hex (earnPer:[1] = 1pt/Rs1,
   // pointValue:[10000], minRedeem:[] -> 1, maxRedeemPercent:[100]).
-  const v = parseStrictNumber(n); return v !== null ? Math.min(hi, Math.max(lo, v)) : corrupt;
+  const v = parseStrictNumber(n); return v !== null && v >= 0 ? Math.min(hi, Math.max(lo, v)) : corrupt; // dec29-next59: earnPer:-5 clamped to floor 1 = 1pt/Rs1, minRedeem:-5 to 1
 };
 /** Corrupt-but-present loyalty config (next45): defaults widened
  *  redemption past the seller's rules (pointValue up, minRedeem down,
@@ -47,17 +47,38 @@ export function loyaltyConfig(store: { settings?: string | null }): LoyaltyConfi
     && (!parsed.loyalty || typeof parsed.loyalty !== 'object' || Array.isArray(parsed.loyalty)))
     return { ...corruptLoyaltyConfig };
   const raw = parsed.loyalty ?? {};
+  // dec29-next61: writer earnPer>=1, minRedeem/reviewPoints integers.
+  // Stored earnPer:0.5 clamped to floor 1 = 1pt/Rs1 (fastest earn, same
+  // side as negative), minRedeem:0.5 floored to 1, reviewPoints:1.5
+  // granted 1. Below-writer-minimum / fractional counts = corrupt side.
+  const earnRaw = raw.earnPer === undefined || raw.earnPer === null || raw.earnPer === '' ? null : parseStrictNumber(raw.earnPer);
+  const count = (v: any, lo: number, hi: number, dflt: number, corrupt: number) => {
+    if (v === undefined || v === null || v === '') return dflt;
+    const n = parseStrictNumber(v);
+    return n !== null && Number.isInteger(n) && n >= lo ? Math.min(hi, n) : corrupt;
+  };
   return {
-    earnPer: clamp(raw.earnPer, 1, 1_000_000, DEFAULT_LOYALTY.earnPer, corruptLoyaltyConfig.earnPer),
+    earnPer: earnRaw === null && !(raw.earnPer === undefined || raw.earnPer === null || raw.earnPer === '')
+      ? corruptLoyaltyConfig.earnPer
+      : earnRaw !== null && earnRaw < 1 ? corruptLoyaltyConfig.earnPer
+      : clamp(raw.earnPer, 1, 1_000_000, DEFAULT_LOYALTY.earnPer, corruptLoyaltyConfig.earnPer),
     pointValue: clamp(raw.pointValue, 0.01, 10_000, DEFAULT_LOYALTY.pointValue, corruptLoyaltyConfig.pointValue),
-    minRedeem: Math.floor(clamp(raw.minRedeem, 1, 1_000_000, DEFAULT_LOYALTY.minRedeem, corruptLoyaltyConfig.minRedeem)),
+    minRedeem: count(raw.minRedeem, 1, 1_000_000, DEFAULT_LOYALTY.minRedeem, corruptLoyaltyConfig.minRedeem),
     maxRedeemPercent: clamp(raw.maxRedeemPercent, 0, 100, DEFAULT_LOYALTY.maxRedeemPercent, 0),
-    reviewPoints: Math.floor(clamp(raw.reviewPoints, 0, 10_000, 0, 0)),
+    reviewPoints: count(raw.reviewPoints, 0, 10_000, 0, 0),
   };
 }
 export const loyaltyEnabled = (store: { apps?: string | null }) => hasApp(store as any, 'loyalty');
+// dec30-next86: no minimum grant. Math.max(1, ...) gave 1pt for ANY
+// positive amount, so splitting a purchase into tiny digital orders
+// multiplied earn past the seller's "spend earnPer to earn 1 point"
+// rule (500xRs10 = 500pts vs 50 for one Rs5,000 order; 50xRs10 farmed
+// a full minRedeem). Floor only; non-finite amount/earnPer earns 0
+// (Infinity manufactured Infinity points).
 export const pointsForAmount = (amount: number, cfg = DEFAULT_LOYALTY) =>
-  amount > 0 ? Math.max(1, Math.floor(amount / cfg.earnPer)) : 0;
+  typeof amount === 'number' && Number.isFinite(amount) && amount > 0
+    && Number.isFinite(cfg?.earnPer) && cfg.earnPer > 0
+    ? Math.floor(amount / cfg.earnPer) : 0;
 export const tierFor = (points: number) =>
   points >= 1000 ? 'Gold' : points >= 300 ? 'Silver' : points >= 50 ? 'Bronze' : 'Member';
 export const TIERS = [
@@ -214,32 +235,52 @@ export async function reverseOrderLoyalty(order: { id: string; storeId: string; 
   loyaltyPointsRedeemed?: number; loyaltyPointsEarned?: number }, tx?: any) {
   const redeemed = Math.max(0, order.loyaltyPointsRedeemed || 0);
   const earned = Math.max(0, order.loyaltyPointsEarned || 0);
-  if (!order.customerId || (!redeemed && !earned)) return { restored: 0, clawedBack: 0 };
+  // dec29-next70: no early return on redeemed/earned alone — review
+  // points tied to this order must claw back even when the order itself
+  // earned/redeemed nothing.
+  if (!order.customerId) return { restored: 0, clawedBack: 0, reviewClawed: 0 };
   const run = async (t: any) => {
     await lockKey(t, 'loyalty-order:' + order.id);
     const rows = await ledgerRows(t, { orderId: order.id,
-      reason: { in: ['earn', 'cancel_restore', 'refund_clawback'] } });
-    if (rows.some((r: any) => r.reason === 'cancel_restore' || r.reason === 'refund_clawback'))
-      return { restored: 0, clawedBack: 0 }; // already reversed
+      reason: { in: ['earn', 'cancel_restore', 'refund_clawback', 'review', 'review_clawback'] } });
+    const alreadyReversed = rows.some((r: any) => r.reason === 'cancel_restore' || r.reason === 'refund_clawback');
     const credited = rows.some((r: any) => r.reason === 'earn');
-    // CAS on the balance (see casPoints): a concurrent checkout redeem /
-    // earn credit takes no loyalty-order lock, so read-then-set here
-    // could resurrect spent points or erase earned ones.
-    let clawedBack = 0;
-    const moved = await casPoints(t, order.storeId, order.customerId!, (points) => {
-      // Floored at 0: points already spent elsewhere are not clawed into debt.
-      clawedBack = credited ? Math.min(earned, points + redeemed) : 0;
-      return Math.max(0, points + redeemed - (credited ? earned : 0));
-    });
-    if (!moved) return { restored: 0, clawedBack: 0 };
-    const c = { id: order.customerId! };
-    const next = moved.after;
-    if (redeemed) await writeLedger(t, { storeId: order.storeId, customerId: c.id, orderId: order.id,
-      delta: redeemed, balanceAfter: next, reason: 'cancel_restore' });
-    if (earned) await writeLedger(t, { storeId: order.storeId, customerId: c.id, orderId: order.id,
-      delta: -clawedBack, balanceAfter: next, reason: 'refund_clawback',
-      note: credited ? 'credited' : 'pending_void' });
-    return { restored: redeemed, clawedBack };
+    let restored = 0, clawedBack = 0;
+    if (!alreadyReversed && (redeemed || earned)) {
+      // CAS on the balance (see casPoints): a concurrent checkout redeem /
+      // earn credit takes no loyalty-order lock, so read-then-set here
+      // could resurrect spent points or erase earned ones.
+      const moved = await casPoints(t, order.storeId, order.customerId!, (points) => {
+        // Floored at 0: points already spent elsewhere are not clawed into debt.
+        clawedBack = credited ? Math.min(earned, points + redeemed) : 0;
+        return Math.max(0, points + redeemed - (credited ? earned : 0));
+      });
+      if (!moved) return { restored: 0, clawedBack: 0, reviewClawed: 0 };
+      const next = moved.after;
+      restored = redeemed;
+      if (redeemed) await writeLedger(t, { storeId: order.storeId, customerId: order.customerId!, orderId: order.id,
+        delta: redeemed, balanceAfter: next, reason: 'cancel_restore' });
+      if (earned) await writeLedger(t, { storeId: order.storeId, customerId: order.customerId!, orderId: order.id,
+        delta: -clawedBack, balanceAfter: next, reason: 'refund_clawback',
+        note: credited ? 'credited' : 'pending_void' });
+    }
+    // Review-points leg (dec29-next70): credits tied to this order claw
+    // back once, floored at 0 like earn; the marker is written even when
+    // the balance was already spent, so a replay never claws points the
+    // customer earns later. Legacy untied awards (orderId null) untouched.
+    let reviewClawed = 0;
+    const reviewRows = rows.filter((r: any) => r.reason === 'review' && r.delta > 0);
+    if (reviewRows.length && !rows.some((r: any) => r.reason === 'review_clawback')) {
+      const due = reviewRows.reduce((s: number, r: any) => s + r.delta, 0);
+      const moved = await casPoints(t, order.storeId, order.customerId!, (points) => {
+        reviewClawed = Math.min(due, points);
+        return points - reviewClawed;
+      });
+      if (moved) await writeLedger(t, { storeId: order.storeId, customerId: order.customerId!, orderId: order.id,
+        delta: -reviewClawed, balanceAfter: moved.after, reason: 'review_clawback',
+        note: reviewRows.map((r: any) => r.note).filter(Boolean).join(',').slice(0, 200) });
+    }
+    return { restored, clawedBack, reviewClawed };
   };
   return tx ? run(tx) : prisma.$transaction(run);
 }
@@ -253,11 +294,11 @@ export async function reapplyOrderLoyalty(tx: any, order: { id: string; storeId:
   customerId: string | null; loyaltyPointsRedeemed?: number; loyaltyPointsEarned?: number }) {
   const redeemed = Math.max(0, order.loyaltyPointsRedeemed || 0);
   const earned = Math.max(0, order.loyaltyPointsEarned || 0);
-  if (!order.customerId || (!redeemed && !earned)) return;
+  if (!order.customerId) return;
   await lockKey(tx, 'loyalty-order:' + order.id);
   const rows = await ledgerRows(tx, { orderId: order.id,
-    reason: { in: ['earn', 'cancel_restore', 'refund_clawback'] } });
-  const markers = rows.filter((r: any) => r.reason !== 'earn');
+    reason: { in: ['earn', 'cancel_restore', 'refund_clawback', 'review', 'review_clawback'] } });
+  const markers = rows.filter((r: any) => ['cancel_restore', 'refund_clawback', 'review_clawback'].includes(r.reason));
   if (!markers.length) return; // never reversed: nothing to undo
   const wasCredited = rows.some((r: any) => r.reason === 'earn');
   if (redeemed) await redeemPoints(tx, order.customerId, redeemed, { storeId: order.storeId, orderId: order.id });
@@ -267,12 +308,25 @@ export async function reapplyOrderLoyalty(tx: any, order: { id: string; storeId:
     await writeLedger(tx, { storeId: order.storeId, customerId: order.customerId, orderId: order.id,
       delta: earned, balanceAfter: c.points, reason: 'earn', note: 'order reactivated' });
   }
+  // dec29-next70: review points clawed on cancel re-credit on un-cancel.
+  // Reason 'review_restore' (not 'review') so a later cancel sums only
+  // the original credit, never double-claws the restore.
+  if (rows.some((r: any) => r.reason === 'review_clawback')) {
+    const due = rows.filter((r: any) => r.reason === 'review' && r.delta > 0)
+      .reduce((s: number, r: any) => s + r.delta, 0);
+    if (due > 0) {
+      const c = await tx.customer.update({ where: { id: order.customerId },
+        data: { points: { increment: due } }, select: { points: true } });
+      await writeLedger(tx, { storeId: order.storeId, customerId: order.customerId, orderId: order.id,
+        delta: due, balanceAfter: c.points, reason: 'review_restore', note: 'order reactivated' });
+    }
+  }
   // Clear the reversal marker so a later cancel can reverse again. When the
   // earn was only pending, clearing pending_void re-arms awardOrderLoyaltyEarn.
   // No swallow: a surviving marker would strand the next cancel's restore
   // and block awardOrderLoyaltyEarn forever.
   await tx.loyaltyLedger.deleteMany({ where: { orderId: order.id,
-    reason: { in: ['cancel_restore', 'refund_clawback'] } } });
+    reason: { in: ['cancel_restore', 'refund_clawback', 'review_clawback'] } } });
 }
 
 export async function loyaltyHistory(storeId: string, customerId: string, take = 30) {
@@ -306,7 +360,7 @@ export async function adjustPoints(storeId: string, customerId: string, delta: n
 /** Review incentive: award once per review to a verified buyer with a
  *  customer record. Ledger note carries the review id (idempotency key);
  *  lock + tx make the once-only check atomic. */
-export async function awardReviewPoints(storeId: string, email: string, reviewId: string, points: number) {
+export async function awardReviewPoints(storeId: string, email: string, reviewId: string, points: number, orderId?: string) {
   const pts = Math.floor(points);
   if (pts <= 0 || !email) return 0;
   const norm = email.toLowerCase().trim().replace(/\.+$/, '');
@@ -320,7 +374,10 @@ export async function awardReviewPoints(storeId: string, email: string, reviewId
     if (done) return 0;
     const upd = await tx.customer.update({ where: { id: c.id },
       data: { points: { increment: pts } }, select: { points: true } });
-    await writeLedger(tx, { storeId, customerId: c.id, delta: pts,
+    // dec29-next70: tie the credit to the qualifying order so a later
+    // cancel/refund reversal claws it back (pay -> review -> refund
+    // kept the points forever). Legacy awards carry no orderId.
+    await writeLedger(tx, { storeId, customerId: c.id, orderId: orderId || null, delta: pts,
       balanceAfter: upd.points, reason: 'review', note: reviewId });
     return pts;
   });

@@ -71,6 +71,13 @@ export async function ownerProviderStatuses(){
 export async function saveOwnerProviderCredentials(provider:BillingProviderId,values:Record<string,string>){
  if(provider!=='stripe')throw new Error('Owner billing is Stripe only. Other providers cannot be connected.');
  const spec=BILLING_PROVIDERS[0];
+ // Present-but-wrong-type is rejected, never coerced (dec29-next77,
+ // next76 sibling; route zod is not the only caller contract):
+ // secretKey:['sk_live_…'] coerced through the shape regex and saved.
+ if(!values||typeof values!=='object'||Array.isArray(values)
+   ||spec.fields.some(f=>{const v=(values as any)[f.key];
+     return v!==undefined&&v!==null&&typeof v!=='string'}))
+  throw new Error('Stripe keys must be text. Reload and try again.');
  // CAS mutation (dec29-next54): read-modify-write upsert let a save
  // racing a clear/rotate resurrect the old secret from its stale
  // blank-means-keep prev. On a CAS miss prev is re-read fresh, so a
@@ -126,8 +133,8 @@ function storePlanData(rec:PlanRecord,planId:PlanId|null){
 }
 export async function sendInvoiceEmail(storeId:string,invoice:any){
  const store=await prisma.store.findUnique({where:{id:storeId},
-  include:{owner:{select:{email:true,name:true}}}}).catch(()=>null) as any;
- if(!store?.owner?.email)return;
+  include:{owner:{select:{email:true,name:true,emailVerifiedAt:true}}}}).catch(()=>null) as any;
+ if(!store?.owner?.email||!store.owner.emailVerifiedAt)return; // next116: invoice mail verified inbox only
  const amount=formatMoney(invoice.amountMinor,invoice.currency); // exponent-aware, not /100
  const day=(d:any)=>new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
  const link=`${siteUrl()}/dashboard/${store.slug}/settings/billing/invoice/${invoice.id}`;
@@ -158,7 +165,15 @@ export const billingDeps:BillingDeps={
   return planRecordFromStore(store as any);
  },
  async savePlanRecord(storeId,rec,planId){
-  await prisma.store.update({where:{id:storeId},data:storePlanData(rec,planId) as any});
+  // dec29-next75: CAS on the period end the transition was computed from
+  // (cancelled/failed retain it). The unconditional update let a stale
+  // failed/cancelled webhook overwrite a concurrently verified/assigned
+  // extension with the old shorter period. A miss throws — the webhook
+  // is marked failed and the provider retry re-reads the fresh record.
+  const r=await (prisma.store as any).updateMany({
+   where:{id:storeId,currentPeriodEndsAt:rec.currentPeriodEndsAt??null},
+   data:storePlanData(rec,planId)});
+  if(r.count!==1)throw new Error('Plan state changed. Retry.');
  },
  async applyVerifiedPayment(a){
   if(a.provider!=='stripe')throw new Error('Owner billing is Stripe only.');
@@ -166,7 +181,10 @@ export const billingDeps:BillingDeps={
   await prisma.$transaction(async tx=>{
    const db:any=tx;
    const existing=await db.payment.findUnique({where:{provider_providerRef:{provider:a.provider,providerRef:a.providerRef}}});
-   if(existing&&['rejected','superseded','failed','cancelled'].includes(existing.status))throw new Error('Payment not pending');
+   // dec29-next75: allowlist, not denylist — an unknown/corrupt status
+   // ('processing', 'pending ', …) fell through and verified.
+   if(existing&&!['pending','verified','refunded','partially_refunded'].includes(existing.status))
+    throw new Error('Payment not pending');
    if(existing&&(existing.storeId!==a.storeId||existing.planId!==a.planId||existing.amountMinor!==a.amountMinor||existing.currency!==a.currency))throw new Error('Payment reference mismatch');
    // Replay of an already-verified payment (webhook redelivery after the
    // mark-done write failed, owner re-verify): never extend the period a
@@ -179,9 +197,16 @@ export const billingDeps:BillingDeps={
      periodStartsAt:existing.periodStartsAt||a.periodStartsAt,periodEndsAt:existing.periodEndsAt}});
     return;
    }
-   const payment=existing
-    ?await db.payment.update({where:{id:existing.id},data:{status:'verified',verifiedAt:new Date(),periodStartsAt:a.periodStartsAt,periodEndsAt:a.periodEndsAt,...(a.altRef?{providerAltRef:a.altRef}:{})}})
-    :await db.payment.create({data:{storeId:a.storeId,planId:a.planId,provider:a.provider,providerRef:a.providerRef,
+   // dec29-next75: CAS on pending — a reject/supersede landing between
+   // the read above and this write was overwritten back to verified and
+   // the plan granted anyway. A miss rolls the whole tx back.
+   let payment:any;
+   if(existing){
+    const won=await db.payment.updateMany({where:{id:existing.id,status:'pending'},
+     data:{status:'verified',verifiedAt:new Date(),periodStartsAt:a.periodStartsAt,periodEndsAt:a.periodEndsAt,...(a.altRef?{providerAltRef:a.altRef}:{})}});
+    if(won.count!==1)throw new Error('Payment not pending');
+    payment={...existing,status:'verified'};
+   }else payment=await db.payment.create({data:{storeId:a.storeId,planId:a.planId,provider:a.provider,providerRef:a.providerRef,
        providerAltRef:a.altRef||null,
        amountMinor:a.amountMinor,currency:a.currency,status:'verified',verifiedAt:new Date(),
        periodStartsAt:a.periodStartsAt,periodEndsAt:a.periodEndsAt}});
@@ -193,7 +218,15 @@ export const billingDeps:BillingDeps={
    if(!inv)invoiceCreated=await db.invoice.create({data:{storeId:a.storeId,paymentId:payment.id,
     number:`SV-${payment.id.slice(-10).toUpperCase()}`,planId:a.planId,amountMinor:a.amountMinor,
     currency:a.currency,periodStartsAt:a.periodStartsAt,periodEndsAt:a.periodEndsAt}});
-   await tx.store.update({where:{id:a.storeId},data:storePlanData(a.planRecord,a.planId) as any});
+   // dec29-next75: never shorten a period extended since the record was
+   // read (concurrent assign/renewal). periodStartsAt is max(now, old
+   // period end), so a stored end past it means newer paid time landed;
+   // miss = throw, tx rolls back, webhook/owner retry recomputes fresh.
+   const sw=await (tx.store as any).updateMany({
+    where:{id:a.storeId,OR:[{currentPeriodEndsAt:null},
+     {currentPeriodEndsAt:{lte:a.periodStartsAt}}]},
+    data:storePlanData(a.planRecord,a.planId)});
+   if(sw.count!==1)throw new Error('Plan state changed. Retry.');
   });
   // Receipt email only when the invoice is first created (webhook replays
   // and owner re-verify never re-send). Best-effort: payment already saved.
@@ -203,12 +236,25 @@ export const billingDeps:BillingDeps={
   const db:any=prisma;
   // No .catch(()=>null): a failed lookup read as "no such payment", the
   // refund was dropped and the webhook still marked done (no retry).
-  const row=await db.payment.findFirst({where:{provider:a.provider,
-   OR:[{providerRef:a.providerRef},{providerAltRef:a.providerRef}]}});
-  if(!row)return;
-  const refundedMinor=Math.min(row.amountMinor,(row.refundedMinor||0)+a.amountMinor);
-  await db.payment.update({where:{id:row.id},data:{refundedMinor,
-   status:refundedMinor>=row.amountMinor?'refunded':'partially_refunded'}});
+  // dec29-next75: only a verified payment can be refunded — the old
+  // unconditional write flipped pending/rejected rows to (partially_)
+  // refunded and manufactured refundedMinor. CAS on status+refundedMinor
+  // as read with recompute on a miss: concurrent partial refunds summed
+  // by overwriting each other (lost update). Exhausted retries throw so
+  // the webhook is marked failed and redelivered, never silently dropped.
+  for(let attempt=0;attempt<3;attempt++){
+   const row=await db.payment.findFirst({where:{provider:a.provider,
+    OR:[{providerRef:a.providerRef},{providerAltRef:a.providerRef}]}});
+   if(!row)return;
+   if(!['verified','partially_refunded'].includes(row.status))return;
+   const refundedMinor=Math.min(row.amountMinor,(row.refundedMinor||0)+a.amountMinor);
+   const won=await db.payment.updateMany({
+    where:{id:row.id,status:row.status,refundedMinor:row.refundedMinor||0},
+    data:{refundedMinor,
+     status:refundedMinor>=row.amountMinor?'refunded':'partially_refunded'}});
+   if(won.count===1)return;
+  }
+  throw new Error('Refund state changed. Retry.');
  },
  async saveCheckoutSession(a){
   // Binding ref = Stripe subscription id; it must stay valid for every

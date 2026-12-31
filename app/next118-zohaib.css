@@ -1,0 +1,65 @@
+/* next118 zohaib — NEW public residuals after next117 (LOCAL ONLY).
+   Token scale 13/16/20/28, 8pt spacing, layered glass, 48px taps.
+   Scoped to public surfaces only; panels/storefront/OTP/POS untouched.
+   Measured before (probe-before.log, 390px):
+   - Docs/blog sticky header is 183px tall on phones (brand row +
+     two nav rows = 22% of the viewport, always on screen while
+     reading), and its 88px heading scroll-margin lands anchored
+     headings at top:176 under the header bottom:183 — the heading
+     a shared #link points at is hidden.
+   - Docs footer nav: five links squeezed in one row, Accessibility
+     stretched full-width alone on row two (358x48 orphan).
+   - Legal/support .inner-foot: Accessibility orphaned centred on
+     row two (terms), ragged 4+2 (support).
+   - Docs/legal bullet lists: 20px list padding (off the 8pt grid)
+     puts the dot left of the heading edge and text 20px in, so a
+     section has three different left edges. */
+
+/* --- Docs/blog phones: header scrolls away instead of eating a
+   fifth of the screen; anchored headings land clear at the top.
+   Desktop keeps the one-row sticky header. --- */
+@media(max-width:640px){
+  .header.sv-docs-header.sv-docs-header{position:static}
+  .sv-docs-main.sv-docs-main h2,
+  .sv-docs-main.sv-docs-main h3{scroll-margin-top:16px}
+}
+
+/* --- Docs footer phones: six site links as an even 3+3 grid of
+   glass pills (was 5 squeezed + 1 full-width orphan). Overrides
+   the next117 even-fill, which was meant for the header nav. --- */
+@media(max-width:640px){
+  .footer.sv-docs-footer.sv-docs-footer .sv-docs-nav{
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:8px;width:100%}
+  .footer.sv-docs-footer.sv-docs-footer .sv-docs-nav .sv-docs-link{
+    display:flex;align-items:center;justify-content:center;
+    text-align:center;min-height:48px;padding:8px;
+    font-size:13px;border-radius:16px;
+    background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(255,255,255,.68));
+    border:1px solid rgba(255,255,255,.85);
+    box-shadow:0 8px 24px rgba(120,100,40,.08),inset 0 1px 0 #fff}
+}
+
+/* --- Legal/support footer phones: links fill their rows evenly
+   (terms/privacy/refund/accessibility 3+2, support 3+3) instead
+   of an orphaned Accessibility centred alone. Same treatment as
+   the home footer legal row in next117. --- */
+@media(max-width:640px){
+  .auth-glass.inner-shell .inner-foot{
+    display:flex;flex-wrap:wrap;gap:0 8px;width:100%}
+  .auth-glass.inner-shell .inner-foot a{
+    flex:1 1 30%;display:inline-flex;align-items:center;
+    justify-content:center;text-align:center;min-height:48px;
+    font-size:13px;padding:8px 4px;white-space:nowrap}
+}
+
+/* --- Bullet lists on the 8pt grid: 16px list padding aligns the
+   dot with the heading/paragraph edge, text one step in. --- */
+.sv-docs-main.sv-docs-main ul,
+.auth-glass.inner-shell .legal-body ul{
+  padding-left:16px;margin:8px 0 16px}
+.sv-docs-main.sv-docs-main li,
+.auth-glass.inner-shell .legal-body li{
+  margin:0 0 8px;padding-left:8px}
+.sv-docs-main.sv-docs-main li:last-child,
+.auth-glass.inner-shell .legal-body li:last-child{margin-bottom:0}

@@ -1,9 +1,10 @@
-import {NextResponse} from 'next/server';import bcrypt from 'bcryptjs';import {z} from 'zod';
+import {NextResponse} from 'next/server';import {hashPassword,verifyPassword,needsRehash,DUMMY_PASSWORD_HASH} from '@/lib/password';import {z} from 'zod';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {createSession,issueOtp,proveOtp,consumeOtpProof,clearOtpBudget,logActivity,isOwnerEmail,ownerEmail,verifyBootstrapToken} from '@/lib/auth';
 import {authRateLimited,sameOriginOk,requestIp} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
+import {logEvent} from '@/lib/observability'; // next143
 import {ensureOwnerBootstrapColumn} from '@/lib/schema-lock';
 
 /**
@@ -33,7 +34,7 @@ const S=z.object({
  code:z.string().regex(/^\d{6}$/).optional(),
  bootstrapToken:z.string().min(1).max(500).optional(),
 });
-const DUMMY_HASH='$2b$12$5OLy3C1rcLZv0k/L3LeqNOEePm2RkRCKAVDQwypVnQ2OgMnYzFDJC';
+const DUMMY_HASH=DUMMY_PASSWORD_HASH; // next142 scrypt dummy, same KDF cost
 const invalid=()=>NextResponse.json({error:'Invalid owner email or password.'},{status:401});
 const mailFailed=()=>NextResponse.json({error:'The verification email could not be sent. Check SMTP settings and try again.',needsVerify:true},{status:502});
 
@@ -79,7 +80,7 @@ async function POSTHandler(req:Request){
   const password=p.data.password||'';
   if(password.length<8||Buffer.byteLength(password)>72)
    return NextResponse.json({error:'Set a password of 8+ characters.'},{status:400});
-  const passwordHash=await bcrypt.hash(password,12);
+  const passwordHash=await hashPassword(password);
   // Pending state: unverified + non-owner until the emailed code verifies.
   // Overwriting an unverified/non-owner row is safe here because the
   // bootstrap token holder is the operator; it also undoes any squat.
@@ -118,15 +119,15 @@ async function POSTHandler(req:Request){
    setupReason=`pinned purge=${purged.count}`;
    return 1;
   }).catch((e:any)=>{if(e?.code==='P2002'){setupReason='create-race';return 0}
-   console.error('[owner-login] bootstrap setup failed:',e?.name||'Error',e?.code||'',e instanceof Error?e.message:e);throw e});
-  if(!pinned){console.error('[owner-login] bootstrap setup not applied:',setupReason||'unknown');
+   logEvent('error','auth.owner_login.bootstrap_setup_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)});throw e});
+  if(!pinned){logEvent('error','auth.owner_login.bootstrap_setup_not_applied',{reason:setupReason||'unknown'});
    return NextResponse.json({error:'Owner setup is not available.'},{status:403});}
-  console.log('[owner-login] bootstrap setup:',setupReason);
+  logEvent('info','auth.owner_login.bootstrap_setup',{reason:setupReason});
   // Post-commit: the pin already landed. A log write failure must not
   // 500 as if setup failed (retry would re-pin/re-issue confusingly);
   // log exact server-side and still send the code.
   await logActivity(owner,'owner.setup','Owner bootstrap started, awaiting email verification')
-   .catch((e:any)=>console.error('[owner-login] bootstrap setup log failed:',e?.code||'',e instanceof Error?e.message:e));
+   .catch((e:any)=>logEvent('error','auth.owner_login.bootstrap_setup_log_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)}));
   return sendCode(owner);
  }
 
@@ -175,18 +176,17 @@ async function POSTHandler(req:Request){
    // Exact error server-side only (name+Prisma code+message): the client
    // answer stays the generic invalid below, no validity oracle, and
    // the code is not burned (tx rolled back) so retry can succeed.
-   console.error('[owner-login] bootstrap promotion failed, code not burned:',
-    e?.name||'Error',e?.code||'',e instanceof Error?e.message:e);
+   logEvent('error','auth.owner_login.bootstrap_promotion_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)});
    await clearOtpBudget(proof).catch(()=>{});
    return NextResponse.json({error:'Invalid or expired code.'},{status:400});
   }
   await clearOtpBudget(proof).catch(()=>{});
   if(!promotedCount){
-   console.error('[owner-login] bootstrap promotion not applied:',promoteReason||'unknown');
+   logEvent('error','auth.owner_login.bootstrap_promotion_not_applied',{reason:promoteReason||'unknown'});
    return NextResponse.json({error:'Invalid or expired code.'},{status:400});}
-  console.log('[owner-login] bootstrap complete:',promoteReason);
+  logEvent('info','auth.owner_login.bootstrap_complete',{reason:promoteReason});
   const verified=await prisma.user.findUnique({where:{id:user.id}}).catch((e:any)=>{
-   console.error('[owner-login] bootstrap post-commit read failed:',e?.code||'',e instanceof Error?e.message:e);return null});
+   logEvent('error','auth.owner_login.bootstrap_post_commit_read_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)});return null});
   if(!verified||verified.role!=='OWNER'||!verified.emailVerifiedAt||(verified as any).status!=='active')
    return NextResponse.json({error:'Owner setup finished. Sign in with your password.'},{status:409});
   // Post-commit (batch63): promotion + code consumption already
@@ -196,10 +196,9 @@ async function POSTHandler(req:Request){
   // Log exact server-side; session failure answers the honest 409
   // sign-in path (password login works), never ok without a session.
   await logActivity(owner,'owner.verify','Owner email verified; bootstrap complete, remove OWNER_BOOTSTRAP_TOKEN from env')
-   .catch((e:any)=>console.error('[owner-login] bootstrap verify log failed:',e?.code||'',e instanceof Error?e.message:e));
+   .catch((e:any)=>logEvent('error','auth.owner_login.bootstrap_verify_log_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)}));
   try{await createSession(verified)}
-  catch(e:any){console.error('[owner-login] bootstrap post-commit createSession failed:',
-    e?.name||'Error',e?.code||'',e instanceof Error?e.message:e);
+  catch(e:any){logEvent('error','auth.owner_login.bootstrap_session_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)});
    return NextResponse.json({error:'Owner setup finished. Sign in with your password.'},{status:409});}
   return NextResponse.json({ok:true,redirect:'/owner'});
  }
@@ -207,14 +206,14 @@ async function POSTHandler(req:Request){
  if(action==='resend'){
   // Only someone who knows the password (or holds the bootstrap token
   // while setup is pending) may trigger another code.
-  const okPw=!!user&&await bcrypt.compare(p.data.password||'',user.passwordHash);
+  const okPw=!!user&&await verifyPassword(p.data.password||'',user.passwordHash);
   const okToken=pendingBootstrap&&verifyBootstrapToken(p.data.bootstrapToken);
   if(!pendingBootstrap||!user||(!okPw&&!okToken))return invalid();
   return sendCode(owner);
  }
 
  // action === 'login': normal login for the verified OWNER account only.
- const ok=await bcrypt.compare(p.data.password||'',user?.passwordHash||DUMMY_HASH);
+ const ok=await verifyPassword(p.data.password||'',user?.passwordHash||DUMMY_HASH);
  if(!user||!ok)return invalid();
  if(!user.emailVerifiedAt){
   if(!pendingBootstrap)return invalid();
@@ -225,6 +224,7 @@ async function POSTHandler(req:Request){
   }catch{return mailFailed()}
  }
  if(user.role!=='OWNER'||(user as any).status!=='active')return invalid(); // role+verified+active
+ if(needsRehash(user.passwordHash))try{await prisma.user.updateMany({where:{id:user.id,passwordHash:user.passwordHash},data:{passwordHash:await hashPassword(p.data.password||'')}})}catch(e:any){logEvent('error','auth.owner_login.rehash_failed',{err:e?.code||''})}
  await createSession(user);
  return NextResponse.json({ok:true,redirect:'/owner'});
 }

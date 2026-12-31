@@ -1,0 +1,6 @@
+/* dec31-next129 shopper: share/chat link saaf (query kabhi nahi).
+   Lambi dukaan/product naam ya number mobile par card se bahar
+   na nikle — 8pt spacing, light glass, koi hscroll nahi. */
+.sv129-wrap-anywhere { overflow-wrap: anywhere; min-width: 0; }
+.sv129-share-fail { flex-basis: 100%; min-width: 0; }
+.sv129-share-fail input { box-sizing: border-box; max-width: 100%; }

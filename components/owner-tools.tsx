@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {useEffect,useRef,useState} from 'react';
+import {matchPanelSearch} from './panel-search'; // dec31-next119
 
 type Result={kind:string;label:string;sub:string;href:string};
 type Note={label:string;href:string;tone:string};
@@ -22,10 +23,15 @@ export function OwnerTools(){
  const [notesErr,setNotesErr]=useState(false);const [searchErr,setSearchErr]=useState(false);const searchSeq=useRef(0);
  const notesSeq=useRef(0);
  const inputRef=useRef<HTMLInputElement>(null);const rootRef=useRef<HTMLDivElement>(null);const bellRef=useRef<HTMLButtonElement>(null);const notesOpenRef=useRef(false);notesOpenRef.current=notesOpen;
+ const searchBtnRef=useRef<HTMLButtonElement>(null);const openRef=useRef(false);openRef.current=open;
+ // Closing search unmounted the focused input and focus fell to BODY.
+ const closeSearch=()=>{setOpen(false);requestAnimationFrame(()=>searchBtnRef.current?.focus({preventScroll:true}));};
  useEffect(()=>{
   const onKey=(e:KeyboardEvent)=>{
-   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setOpen(o=>!o);}
-   if(e.key==='Escape'){setOpen(false);if(notesOpenRef.current){setNotesOpen(false);bellRef.current?.focus();}}
+   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();
+     if(openRef.current)closeSearch();else setOpen(true);}
+   if(e.key==='Escape'){if(openRef.current)closeSearch();
+     if(notesOpenRef.current){setNotesOpen(false);bellRef.current?.focus();}}
   };
   window.addEventListener('keydown',onKey);return ()=>window.removeEventListener('keydown',onKey);
  },[]);
@@ -34,29 +40,42 @@ export function OwnerTools(){
   document.addEventListener('pointerdown',onDown);return ()=>document.removeEventListener('pointerdown',onDown);},[notesOpen]);
  const loadNotes=()=>{const seq=++notesSeq.current;
   fetch('/api/owner/notifications').then(async r=>{const d=await r.json().catch(()=>null);
-   if(!r.ok||d?.ok===false||!Array.isArray(d?.items))throw new Error('bad');return d;})
+   if(!r.ok||(d?.ok!==undefined&&d.ok!==true)||!Array.isArray(d?.items))throw new Error('bad');return d;})
   .then(d=>{if(seq!==notesSeq.current)return;
-   setNotes(d.items.filter((n:any)=>n&&typeof n.label==='string'&&typeof n.href==='string'));setNotesErr(false);})
+   // Duplicate alerts + a javascript: href rendered as real notes.
+   const seen=new Set<string>();
+   setNotes(d.items.filter((n:any)=>n&&typeof n.label==='string'&&n.label.trim()
+     &&typeof n.href==='string'&&/^\/owner(\/|\?|$)/.test(n.href)
+     &&!/[\u0000-\u0020\\]/.test(n.href)
+     &&!seen.has(n.label+'|'+n.href)&&seen.add(n.label+'|'+n.href))
+     .map((n:any)=>({label:n.label,href:n.href,
+       tone:['alert','warn','ok'].includes(n.tone)?n.tone:'ok'})));setNotesErr(false);})
   .catch(()=>{if(seq===notesSeq.current)setNotesErr(true);});};
  useEffect(()=>{loadNotes();},[]);
  useEffect(()=>{
   const query=q.trim();const seq=++searchSeq.current;
   // Drop the previous query's server results at once — Enter during the
   // debounce must not open a ghost result for what was typed before.
-  setResults(PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase())));setHi(0);
+  setResults(PAGES.filter(p=>matchPanelSearch(p.label,query)));setHi(0);
   if(query.length<2){setSearchErr(false);return;}
   const t=setTimeout(()=>{
    fetch(`/api/owner/search?q=${encodeURIComponent(query)}`).then(async r=>{const d=await r.json().catch(()=>null);
-     if(!r.ok||d?.ok===false||!Array.isArray(d?.results))throw new Error('bad');return d;})
+     if(!r.ok||(d?.ok!==undefined&&d.ok!==true)||!Array.isArray(d?.results))throw new Error('bad');return d;})
     .then(d=>{if(seq!==searchSeq.current)return; // a slow earlier reply must not overwrite newer typing
      setSearchErr(false);
-     const pages=PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase()));
+     const pages=PAGES.filter(p=>matchPanelSearch(p.label,query));
      const seen=new Set(pages.map(p=>p.href));
-     const extra=d.results.filter((r:any)=>r&&typeof r.label==='string'&&typeof r.href==='string'&&!seen.has(r.href)&&seen.add(r.href))
-       .map((r:any)=>({kind:String(r.kind||'Result'),label:r.label,sub:String(r.sub||''),href:r.href}));
+     // Real API kinds/hrefs only (next79): a ghost result pointing
+     // at /dashboard/… rendered as a store and Enter opened it.
+     const extra=d.results.filter((r:any)=>r&&typeof r.label==='string'&&r.label.trim()
+       &&['Store','User','Order','Product'].includes(r.kind)
+       &&typeof r.href==='string'&&/^\/owner(\/|\?|$)/.test(r.href)
+       &&!/[\u0000-\u0020\\]/.test(r.href)&&!seen.has(r.href)&&seen.add(r.href))
+       .map((r:any)=>({kind:typeof r.kind==='string'&&r.kind?r.kind:'Result',label:r.label,
+         sub:typeof r.sub==='string'?r.sub:'',href:r.href}));
      setResults([...pages,...extra]);setHi(0);})
     .catch(()=>{if(seq!==searchSeq.current)return;setSearchErr(true);
-     setResults(PAGES.filter(p=>p.label.toLowerCase().includes(query.toLowerCase())));setHi(0);});
+     setResults(PAGES.filter(p=>matchPanelSearch(p.label,query)));setHi(0);});
   },220);
   return ()=>clearTimeout(t);
  },[q]);
@@ -93,7 +112,7 @@ export function OwnerTools(){
    .ot-item b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
    .ot-item span.sub{display:block;font-size:12.5px;color:#7d8f66;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   `}</style>
-  <button type="button" className="ot-btn" onClick={()=>{setNotesOpen(false);setOpen(true);}} aria-label="Search stores">
+  <button type="button" ref={searchBtnRef} className="ot-btn" onClick={()=>{setNotesOpen(false);setOpen(true);}} aria-label="Search stores">
    Search stores <kbd>Ctrl K</kbd>
   </button>
   <button type="button" ref={bellRef} className="ot-btn ot-bell" aria-haspopup="menu" onClick={()=>{if(!notesOpen){loadNotes();setOpen(false);}setNotesOpen(o=>!o)}} aria-label={`Notifications${notes.length?`, ${notes.length}`:''}`} aria-expanded={notesOpen}>
@@ -107,11 +126,12 @@ export function OwnerTools(){
     :notes.map((n,i)=><Link key={i} href={n.href} className="ot-note" onClick={()=>setNotesOpen(false)}>
       <span className="ot-dot" style={{background:n.tone==='alert'?'#dc2626':n.tone==='warn'?'#d97706':'#65a30d'}}/>{n.label}</Link>)}
   </div>}
-  {open&&<div className="ot-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
+  {open&&<div className="ot-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)closeSearch()}}>
    <div className="ot-cmd" role="dialog" aria-modal="true" aria-label="Search stores">
-    <input ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} placeholder="Search stores, users, pages…"
+    <input dir="auto" ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} placeholder="Search stores, users, pages…"
      aria-label="Search stores"
      onKeyDown={e=>{
+      if(e.nativeEvent.isComposing||e.keyCode===229)return; // IME candidate key (next107, cf. next85)
       if(e.key==='ArrowDown'){e.preventDefault();setHi(h=>Math.min(results.length-1,h+1));}
       else if(e.key==='ArrowUp'){e.preventDefault();setHi(h=>Math.max(0,h-1));}
       else if(e.key==='Enter'){e.preventDefault();go(results[Math.min(hi,results.length-1)]);}

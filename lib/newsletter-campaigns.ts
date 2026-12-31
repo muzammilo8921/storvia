@@ -3,11 +3,14 @@ import { prisma } from './prisma';
 import { sendMail, mailReady } from './mailer';
 import { escapeHtml } from './utils';
 import { logActivity } from './auth';
+import { maskActivityDetailForStorage } from './activity'; // dec30-next98: claim detail carries free-text subject
 import { OWNER_CAMPAIGN_MAX_RECIPIENTS, OWNER_CAMPAIGN_MAX_PER_DAY } from './tenant';
 import { makeConsentToken } from './marketing-core';
 import { siteUrl } from './site-url';
 import { sanitizeEmailHtml, htmlToText, fillEmailVars } from './email-html';
 import { safePublicHttpUrl } from './url-guard';
+import { canonicalEmailIdentity, isPlusTagDomain } from './email-identity';
+import { maskedActorIdentity } from './whatsapp-otp-shared'; // dec31-next118: reserved phone-only actor masked
 
 /**
  * Owner newsletter campaigns (Agent 12).
@@ -105,7 +108,7 @@ export function newCampaign(input: Partial<Campaign>, createdBy: string): Campai
     body: input.body || '', html: sanitizeEmailHtml(input.html || ''), ctaLabel: input.ctaLabel?.trim() || '', ctaUrl: input.ctaUrl?.trim() || '',
     audience: (AUDIENCES.some(a => a.id === input.audience) ? input.audience : 'platform') as Audience,
     status: 'draft', scheduledAt: null, sentAt: null, createdAt: now, updatedAt: now,
-    recipients: 0, sent: 0, failed: 0, skipped: 0, lastError: '', createdBy, claimId: '', heartbeatAt: null, sentTo: [],
+    recipients: 0, sent: 0, failed: 0, skipped: 0, lastError: '', createdBy: maskedActorIdentity(createdBy), claimId: '', heartbeatAt: null, sentTo: [],
   };
 }
 
@@ -120,19 +123,26 @@ export async function platformSuppressedEmails(onlyEmails?: string[]): Promise<S
   const out = new Set<string>();
   const chunks: (string[] | null)[] = [];
   if (onlyEmails) {
-    const uniq = [...new Set(onlyEmails.map(normEmail).filter(e => e.includes('@')))];
+    // dec29-next57: canonical mailbox set (alias recipient matches a
+    // plain-stored platform unsubscribe); callers check canonical form.
+    const uniq = [...new Set(onlyEmails.map(canonicalEmailIdentity).filter(e => e.includes('@')))];
     for (let i = 0; i < uniq.length; i += 500) chunks.push(uniq.slice(i, i + 500));
     if (!chunks.length) return out;
   } else chunks.push(null);
   for (const chunk of chunks) {
     let cursor: string | undefined;
     for (;;) {
+      const domains = chunk ? [...new Set(chunk.map(e => e.slice(e.lastIndexOf('@') + 1))
+        .filter(isPlusTagDomain)
+        .flatMap(d => d === 'gmail.com' ? [d, 'googlemail.com'] : [d]))] : [];
       const rows = await prisma.subscriber.findMany({
         where: { storeId: null, status: { notIn: ['subscribed', 'pending'] },
-          ...(chunk ? { email: { in: [...chunk, ...chunk.map(e => e + '.')] } } : {}) }, // legacy dotted rows too
+          ...(chunk ? { OR: [{ email: { in: [...chunk, ...chunk.map(e => e + '.')] } },
+            ...domains.map(d => ({ email: { endsWith: '@' + d, mode: 'insensitive' as const } }))] } : {}) },
         select: { id: true, email: true }, orderBy: { id: 'asc' }, take: 5000,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
-      rows.forEach(x => out.add(normEmail(x.email)));
+      rows.forEach(x => { const c = canonicalEmailIdentity(x.email);
+        if (!chunk || chunk.includes(c)) out.add(c); });
       // Page chunked lookups too: duplicate platform rows per email
       // (storeId NULL defeats the unique index) can exceed one page,
       // and a truncated suppression list would mail suppressed people.
@@ -146,7 +156,11 @@ export async function platformSuppressedEmails(onlyEmails?: string[]): Promise<S
  *  subjects like 'Something new from {{store}}' — they must not go out raw). */
 export function fillCampaignSubject(subject: string, store = 'Storvia'): string {
   const vars: Record<string, string> = { store, name: '', subject: '' };
-  return subject.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_m, k) => vars[k.toLowerCase()] ?? '')
+  // dec30-next78: {{constructor}} put function text in the subject.
+  return subject.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_m, k) => {
+    const key = k.toLowerCase();
+    return Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : '';
+  })
     .replace(/\s+/g, ' ').trim() || subject;
 }
 
@@ -186,7 +200,7 @@ export async function resolveAudience(
     if (!fresh.length) return;
     const suppressed = await platformSuppressedEmails(fresh);
     for (const v of fresh) {
-      if (suppressed.has(v)) continue;
+      if (suppressed.has(canonicalEmailIdentity(v))) continue;
       emails.add(v);
       if (emails.size > cap) throw new AudienceTooLargeError(cap);
     }
@@ -319,7 +333,7 @@ export async function claimOwnerCampaignSlot(actor: string, detail: string, excl
       || (x.sentAt && new Date(x.sentAt) >= startOfUtcDay()))).length;
     if (Math.max(used, blobUsed) >= OWNER_CAMPAIGN_MAX_PER_DAY) return false;
     await tx.activityLog.create({ data: { actor, action: OWNER_CAMPAIGN_CLAIM_ACTION,
-      detail: String(detail).slice(0, 500) } });
+      detail: maskActivityDetailForStorage(OWNER_CAMPAIGN_CLAIM_ACTION, detail) } });
     return true;
   });
 }
@@ -332,7 +346,7 @@ export async function claimOwnerTestSlot(actor: string, detail: string): Promise
       where: { action: 'newsletter.campaign.test', createdAt: { gte: startOfUtcDay() } } });
     if (used >= 10) return false;
     await tx.activityLog.create({ data: { actor, action: 'newsletter.campaign.test',
-      detail: String(detail).slice(0, 500) } });
+      detail: maskActivityDetailForStorage('newsletter.campaign.test', detail) } });
     return true;
   });
 }
@@ -425,7 +439,7 @@ export async function sendCampaign(id: string, actor: string) {
     }
   }
   const c = claim.campaign;
-  const alreadySent = new Set((c.sentTo || []).map((e: string) => normEmail(e)));
+  const alreadySent = new Set((c.sentTo || []).map((e: string) => canonicalEmailIdentity(e)));
   let sent = c.sent || 0, failed = c.failed || 0, skipped = c.skipped || 0, queued = c.queued || 0, lastError = '';
   let suppressed = await platformSuppressedEmails(recipients);
   let sincePersist = 0, processed = 0, lastPersistAt = Date.now(), lostClaim = false;
@@ -446,9 +460,9 @@ export async function sendCampaign(id: string, actor: string) {
 
   for (const to of recipients) {
     if (lostClaim) break;
-    if (alreadySent.has(normEmail(to))) continue;
+    if (alreadySent.has(canonicalEmailIdentity(to))) continue;
     if (processed > 0 && processed % 100 === 0) suppressed = await platformSuppressedEmails(recipients);
-    if (suppressed.has(normEmail(to))) { skipped++; }
+    if (suppressed.has(canonicalEmailIdentity(to))) { skipped++; }
     else {
       const token = makeConsentToken('unsubscribe', '', to);
       const page = `${siteUrl()}/newsletter/unsubscribe?t=${token}`;
@@ -457,17 +471,17 @@ export async function sendCampaign(id: string, actor: string) {
         // failure. Idempotency key makes a resumed campaign unable to
         // mail the same recipient twice even if sentTo was lost.
         const r:any = await sendMail(to, fillCampaignSubject(c.subject), renderCampaignHtml(c, page), renderCampaignText(c, page), {
-          queue: true, kind: 'newsletter', idempotencyKey: `newsletter:${c.id}:${normEmail(to)}`,
+          queue: true, kind: 'newsletter', idempotencyKey: `newsletter:${c.id}:${canonicalEmailIdentity(to)}`,
           headers: {
             'List-Unsubscribe': `<${siteUrl()}/api/newsletter/unsubscribe?t=${token}>`,
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
           },
         });
         if (r?.dev) failed++;
-        else if (r?.sent) { sent++; alreadySent.add(normEmail(to)); }
+        else if (r?.sent) { sent++; alreadySent.add(canonicalEmailIdentity(to)); }
         // Queued = durably in the outbox for retry; count it honestly as
         // queued (not sent) but never re-mail on resume — outbox owns it.
-        else if (r?.queued) { queued++; alreadySent.add(normEmail(to)); }
+        else if (r?.queued) { queued++; alreadySent.add(canonicalEmailIdentity(to)); }
         else failed++;
       } catch (e: any) { failed++; lastError = String(e?.message || e).slice(0, 300); }
     }

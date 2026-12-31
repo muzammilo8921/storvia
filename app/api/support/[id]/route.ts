@@ -2,8 +2,10 @@ import {NextResponse} from 'next/server';
 import {readJsonCapped} from '@/lib/capped-body';
 import {getUser, isOwnerUser, logActivity} from '@/lib/auth';
 import {sharedRateLimited} from '@/lib/auth-guard';
-import {clean, ensureSupportTables, oneOf, publicTicket, TICKET_PRIORITIES, TICKET_STATUSES, ticketMessages, tickets} from '@/lib/support-tickets';
+import {clean, ensureSupportTables, oneOf, publicMessage, publicTicket, TICKET_PRIORITIES, TICKET_STATUSES, ticketMessages, tickets} from '@/lib/support-tickets';
+import {ownerEmail} from '@/lib/owner-role'; // dec31-next120: blank owner identity in customer DTO
 import {jsonRoute} from '@/lib/api-error';
+import {maskPhone} from '@/lib/whatsapp-otp-shared'; // dec31-next117
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +29,11 @@ async function GETHandler(_req: Request, {params}: {params: Promise<{id: string}
     where: {ticketId: r.ticket.id, ...(r.owner ? {} : {internal: false})},
     orderBy: {createdAt: 'asc'}, take: 500,
   });
-  return NextResponse.json({ticket: publicTicket(r.ticket, !!r.owner), messages, isOwner: !!r.owner});
+  // dec31-next120: raw rows leaked the owner's login email/authorId
+  // to the ticket customer (UI shows only "Storvia support").
+  return NextResponse.json({ticket: publicTicket(r.ticket, !!r.owner),
+    messages: messages.map((m: any) => publicMessage(m, !!r.owner, ownerEmail())),
+    isOwner: !!r.owner});
 }
 
 // POST /api/support/:id {body, internal?} — reply; customer reply reopens, owner reply -> pending
@@ -42,7 +48,10 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{id: string}
   const internal = !!r.owner && b.internal === true;
   const message = await ticketMessages().create({
     data: {
-      ticketId: r.ticket.id, authorId: r.user!.id, authorEmail: r.user!.email,
+      // dec31-next117: verified-email identity only (see support POST)
+      ticketId: r.ticket.id, authorId: r.user!.id,
+      authorEmail: (r.user as any).emailVerifiedAt ? r.user!.email
+        : ((r.user as any).phone ? maskPhone((r.user as any).phone) : ''),
       authorRole: r.owner ? 'OWNER' : ((r.user as any).role || 'USER'), body, internal,
     },
   });
@@ -62,7 +71,9 @@ async function POSTHandler(req: Request, {params}: {params: Promise<{id: string}
         where: {id: r.ticket.id}, data: {lastReplyAt: new Date()},
       });
   await logActivity(r.user!.email, internal ? 'support.ticket.note' : 'support.ticket.reply', r.ticket.id);
-  return NextResponse.json({ok: true, message, ticket: publicTicket(ticket, !!r.owner)});
+  return NextResponse.json({ok: true,
+    message: publicMessage(message, !!r.owner, ownerEmail()),
+    ticket: publicTicket(ticket, !!r.owner)});
 }
 
 // PATCH /api/support/:id — owner: status/priority/assignedTo/internalNote; customer: close/reopen own

@@ -6,9 +6,16 @@ import {createHash, randomBytes} from 'node:crypto';
 import {prisma} from './prisma';
 import {sendMail} from './mailer';
 import {escapeHtml} from './utils';
-import {addInterval, bundleAvailability, intervalLabel, isHttpsUrl, isPreorder, normalizeKind, round2} from './product-types';
+import {addInterval, bundleAvailability, intervalLabel, isHttpsUrl, isPreorder, normalizeKind, preorderEntitlementHeld, round2} from './product-types';
 import {siteUrl} from './site-url';
 import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
+import {ensureSchemaOnce} from './schema-lock';
+import {canonicalEmailIdentity, emailCandidateWhere, sameEmailIdentity} from './email-identity';
+import {resolveVariantByTitle} from './variants'; // dec29-next67
+import {findCandidate} from './candidate-scan'; // dec29-next68
+import {isProductLive} from './products'; // dec30-next93 lifecycle gate
+import {validateDomain, PLATFORM_DOMAIN} from './store-domains'; // dec30-next101 token-link origin binding
+import {emitWebhook, orderWebhookData} from './webhooks-out'; // dec31-next137
 
 /** Origin for emailed token links (download/subscription/track). Callers
  *  pass raw NEXT_PUBLIC_SITE_URL, the request origin, or a webhook
@@ -17,13 +24,23 @@ import {isLoopbackHost} from './url-guard'; // shared loopback set incl. mapped 
  *  (127/8, *.localhost, [::1]) rode verbatim into bearer-token links.
  *  Keep a legitimate custom-domain origin (checkout on the store's own
  *  domain), strip it to scheme+host, upgrade http in production, and
- *  fall back to the canonical siteUrl() for anything unusable. */
-export function safeEmailOrigin(raw?: string): string {
+ *  fall back to the canonical siteUrl() for anything unusable.
+ *  dec30-next101: the host must also BELONG to this store/platform —
+ *  payment success/IPN origin was bound that way (next92) but emailed
+ *  download/subscription-manage tokens accepted any public host, so
+ *  reaching the app via another tenant's verified domain, a store
+ *  subdomain or a preview/attached host minted buyer token links on
+ *  that foreign host. Allowed: canonical platform host (+www twin),
+ *  this store's verified/live custom domain (+www twin, revalidated
+ *  like payment origin), this store's slug subdomain. No store known
+ *  = canonical platform host only. Dev loopback stays for test sends. */
+export function safeEmailOrigin(raw?: string, store?: any): string {
   const fallback = siteUrl();
   if (!raw) return fallback;
   try {
     const u = new URL(raw);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return fallback;
+    if (u.username || u.password) return fallback;
     // Trailing dot (https://localhost.) dodged exact/suffix checks;
     // 0/8 strands token links like 0.0.0.0.
     const host = u.hostname.toLowerCase().replace(/\.+$/,'');
@@ -32,7 +49,31 @@ export function safeEmailOrigin(raw?: string): string {
     // Nonstandard prod port = non-canonical token-link origin (siteUrl
     // canonicalises the same shape); dev localhost ports untouched.
     if (process.env.NODE_ENV === 'production' && u.port) return fallback;
+    if (!(process.env.NODE_ENV !== 'production' && loopback)) {
+      const allowed = new Set<string>();
+      const addHost = (h: string) => {
+        const c = String(h || '').toLowerCase().replace(/\.+$/, '');
+        if (!c) return;
+        allowed.add(c);
+        allowed.add(c.startsWith('www.') ? c.slice(4) : 'www.' + c);
+      };
+      try { addHost(new URL(fallback).hostname); } catch {}
+      addHost(PLATFORM_DOMAIN);
+      const slug = String(store?.slug || '').trim().toLowerCase();
+      if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
+        allowed.add(`${slug}.${PLATFORM_DOMAIN}`);
+      let settings: any = store?.settings;
+      if (typeof settings === 'string') {
+        try { settings = JSON.parse(settings); } catch { settings = null; }
+      }
+      const cd = String(settings?.customDomain || '').trim().toLowerCase().replace(/\.+$/, '');
+      if (cd && validateDomain(cd).ok
+        && ['verified', 'live'].includes(String(settings?.domainStatus || '')))
+        addHost(cd);
+      if (!allowed.has(host)) return fallback;
+    }
     if (process.env.NODE_ENV === 'production' && u.protocol === 'http:') u.protocol = 'https:';
+    u.hostname = host; // canonical: no trailing-dot spelling in links
     return u.origin;
   } catch { return fallback; }
 }
@@ -69,15 +110,22 @@ export async function bundleComponents(storeId: string, bundleProductId: string)
       out.push({...it, title: prod?.title || 'Unavailable item', variantTitle: '',
         variantId: '', stock: 0, trackStock: true, backorder: 'deny',
         price: prod?.price || 0, kind: normalizeKind((prod as any)?.kind),
-        memberOnly: !!(prod as any)?.memberOnly, unavailable: true});
+        memberOnly: !!(prod as any)?.memberOnly, unavailable: true, live: false});
       continue;
     }
+    // dec30-next93: lifecycle flag for sell/display gates. Status alone
+    // let a HIDDEN or SCHEDULED (future publishAt) component sell inside
+    // a public bundle and leak its title, though direct buy refuses it
+    // (isProductLive). `unavailable` stays the withdrawn/stock meaning
+    // restock paths rely on; `live:false` blocks new sales only, so a
+    // component hidden AFTER a sale still restocks. Unlisted stays live
+    // (bundle-only items are a legit pattern).
     out.push({...it, title: prod.title, variantTitle: variant && prod.variants.length > 1 ? variant.title : '',
       variantId: variant?.id || '', stock: variant ? variant.stock : prod.stock,
       trackStock: variant ? (variant as any).trackStock !== false : true,
       backorder: variant ? String((variant as any).backorder || 'deny') : 'deny',
       price: variant ? variant.price : prod.price, kind: normalizeKind((prod as any).kind),
-      memberOnly: !!(prod as any).memberOnly, unavailable: false});
+      memberOnly: !!(prod as any).memberOnly, unavailable: false, live: isProductLive(prod as any)});
   }
   return out;
 }
@@ -99,7 +147,7 @@ export async function attachBundleAvailability(storeId: string, rows: any[]) {
     const compIds: string[] = Array.from(new Set<string>(items.map((i: any) => String(i.componentProductId))));
     const prods = compIds.length ? await prisma.product.findMany({
       where: {id: {in: compIds}, storeId},
-      select: {id: true, stock: true, status: true, variants: {select: {id: true, stock: true, trackStock: true, backorder: true, active: true}}}}) : [];
+      select: {id: true, stock: true, status: true, visibility: true, publishAt: true, variants: {select: {id: true, stock: true, trackStock: true, backorder: true, active: true}}}}) : [];
     const byId = new Map(prods.map(p => [p.id, p]));
     for (const b of bundles) {
       const comps = items.filter((i: any) => i.bundleProductId === b.id).map((i: any) => {
@@ -109,7 +157,9 @@ export async function attachBundleAvailability(storeId: string, rows: any[]) {
           : prod && prod.variants.length === 1 ? prod.variants[0] : null;
         // Same unavailable rule as bundleComponents: a missing/withdrawn
         // component makes the bundle unavailable, never invisible.
-        if (!prod || prod.status !== 'active' || !(Number(i.qty) > 0)
+        // dec30-next93: hidden/scheduled component too (discovery must
+        // not promise a bundle checkout now refuses).
+        if (!prod || !isProductLive(prod) || !(Number(i.qty) > 0)
           || (i.componentVariantId && (!variant || variant.active === false)))
           return {qty: Math.max(1, Number(i.qty) || 1), stock: 0, trackStock: true, backorder: 'deny'};
         return {qty: i.qty, stock: variant ? variant.stock : prod.stock,
@@ -143,6 +193,95 @@ export async function activeMembership(storeId: string, email: string) {
   return best;
 }
 
+/** Selling-plan free-trial claim (dec29-next66): one trial per
+ *  canonical mailbox + product + store, ever. Trial lines priced 0 on
+ *  every checkout with no prior-trial check, so the same mailbox (or
+ *  a Gmail alias spelling) re-ordered the trial free forever — qty up
+ *  to the per-item cap, cancel not even needed, and a membership-kind
+ *  trial stacked free intervals via total<=0 activation. Durable
+ *  claim (MembershipActivation pattern, self-healing DDL); legacy
+ *  trial subscriptions backfilled + still scanned by canonical
+ *  identity, since SQL cannot canonicalise alias spellings. A
+ *  cancelled/refunded trial order keeps the claim (benefit consumed);
+ *  only a checkout whose online payment session never started
+ *  releases it (releaseSellingPlanTrialClaims). */
+const ensureSellingPlanTrialClaim = () => ensureSchemaOnce('selling-plan-trial', [
+  `CREATE TABLE IF NOT EXISTS "SellingPlanTrialClaim" (
+    "id" TEXT NOT NULL PRIMARY KEY, "storeId" TEXT NOT NULL,
+    "productId" TEXT NOT NULL, "planId" TEXT NOT NULL DEFAULT '',
+    "email" TEXT NOT NULL, "orderId" TEXT NOT NULL DEFAULT '',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "SellingPlanTrialClaim_store_product_email_key"
+    ON "SellingPlanTrialClaim"("storeId","productId","email")`,
+  `INSERT INTO "SellingPlanTrialClaim" ("id","storeId","productId","planId","email","orderId")
+    SELECT md5(random()::text || clock_timestamp()::text || "id"), "storeId", "productId", "planId",
+      lower(trim("email")), "lastOrderId"
+    FROM "CustomerSubscription" WHERE "trialEndsAt" IS NOT NULL
+    ON CONFLICT ("storeId","productId","email") DO NOTHING`,
+]);
+
+/** Has this mailbox already consumed the free trial for this product?
+ *  Claim table first, then legacy trial subscriptions (alias spellings
+ *  fetched as candidates, decided by canonical identity). Throws on
+ *  DB failure — checkout must fail closed, never price a trial blind. */
+export async function sellingPlanTrialUsed(storeId: string, productId: string, email: string): Promise<boolean> {
+  const canon = canonicalEmailIdentity(email);
+  if (!canon || !canon.includes('@')) return true; // no mailbox = no trial
+  await ensureSellingPlanTrialClaim();
+  const rows: any[] = await db.$queryRawUnsafe(
+    `SELECT "orderId" FROM "SellingPlanTrialClaim" WHERE "storeId"=$1 AND "productId"=$2 AND "email"=$3`,
+    storeId, productId, canon);
+  if (rows.length) return true;
+  // dec29-next68: paged — take:200 truncation manufactured a fresh
+  // trial. Truncated scan = trial treated as used (fail closed).
+  const legacy = await findCandidate((skip, take) => db.customerSubscription.findMany({
+    where: {storeId, productId, trialEndsAt: {not: null},
+      OR: emailCandidateWhere(email)},
+    select: {email: true}, orderBy: {id: 'asc'}, skip, take}),
+    (s: any) => sameEmailIdentity(s.email, email));
+  return !!legacy.row || legacy.truncated;
+}
+
+/** Atomically claim the trial (client = prisma or checkout tx, so the
+ *  claim commits/rolls back with the order). True when this order
+ *  holds the claim (fresh insert, or the same order re-claiming);
+ *  false when another order already consumed it. */
+export async function claimSellingPlanTrial(client: any, args: {
+  storeId: string; productId: string; planId: string; email: string; orderId: string;
+}): Promise<boolean> {
+  const canon = canonicalEmailIdentity(args.email);
+  if (!canon || !canon.includes('@')) return false;
+  await ensureSellingPlanTrialClaim();
+  const inserted: any[] = await client.$queryRawUnsafe(
+    `INSERT INTO "SellingPlanTrialClaim" ("id","storeId","productId","planId","email","orderId")
+     VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT ("storeId","productId","email") DO NOTHING RETURNING "id"`,
+    randomBytes(16).toString('hex'), args.storeId, args.productId, args.planId, canon, args.orderId);
+  if (inserted.length) {
+    // Legacy trial subscription (pre-claim, alias spelling the SQL
+    // backfill could not canonicalise): the claim row now marks the
+    // benefit used, but THIS order does not get a second trial.
+    const legacy = await findCandidate((skip, take) => client.customerSubscription.findMany({
+      where: {storeId: args.storeId, productId: args.productId, trialEndsAt: {not: null},
+        OR: emailCandidateWhere(args.email)},
+      select: {email: true, lastOrderId: true}, orderBy: {id: 'asc'}, skip, take}),
+      (s: any) => s.lastOrderId !== args.orderId && sameEmailIdentity(s.email, args.email));
+    return !legacy.row && !legacy.truncated;
+  }
+  const rows: any[] = await client.$queryRawUnsafe(
+    `SELECT "orderId" FROM "SellingPlanTrialClaim" WHERE "storeId"=$1 AND "productId"=$2 AND "email"=$3`,
+    args.storeId, args.productId, canon);
+  return !!rows.length && rows[0].orderId === args.orderId && !!args.orderId;
+}
+
+/** Online payment session never started: the order is dead, so its
+ *  trial claim must not burn the mailbox's one trial. */
+export async function releaseSellingPlanTrialClaims(orderId: string) {
+  if (!orderId) return;
+  await ensureSellingPlanTrialClaim();
+  await db.$executeRawUnsafe(
+    `DELETE FROM "SellingPlanTrialClaim" WHERE "orderId"=$1`, orderId);
+}
+
 /** Checkout-time records: subscriptions + preorder reservations.
  *  Grants/membership activation happen in activatePurchases once paid
  *  (or immediately for digitalDelivery='immediate' / free orders). */
@@ -150,20 +289,34 @@ export async function recordCheckoutPurchases(args: {
   store: any; order: any; lines: any[]; paid: boolean; origin: string; currency: string;
 }) {
   const {store, order, lines, paid} = args;
-  const origin = safeEmailOrigin(args.origin);
+  const origin = safeEmailOrigin(args.origin, store); // dec30-next101
   const email = normEmail(order.email);
   for (const l of lines) {
     if (l.sellingPlanId && l.plan) {
       const exists = await db.customerSubscription.findFirst({where: {storeId: store.id, lastOrderId: order.id, planId: l.plan.id}});
       if (!exists) {
         const token = newToken();
-        const trialDays = Math.max(0, Math.floor(l.plan.trialDays || 0));
+        // dec29-next66: trial only when checkout priced it as a trial
+        // (trialApplied) AND this order holds the one-time claim.
+        // Checkout claims inside its tx; claiming here too covers any
+        // other caller — a repeat mailbox gets a paid subscription
+        // (cyclesDone 1), never a second free trial.
+        let trialDays = Math.max(0, Math.floor(l.plan.trialDays || 0));
+        if (trialDays > 0 && (l.trialApplied === false
+          || !(await claimSellingPlanTrial(db, {storeId: store.id, productId: l.productId,
+            planId: l.plan.id, email, orderId: order.id}))))
+          trialDays = 0;
         const now = new Date();
         const sub = await db.customerSubscription.create({data: {
           storeId: store.id, customerId: order.customerId || '', email,
           productId: l.productId, variantId: l.variantId || '', planId: l.plan.id,
           quantity: l.quantity, unitPrice: l.planUnitPrice ?? l.price, currency: args.currency,
-          status: !paid && order.paymentStatus === 'awaiting_payment' ? 'pending_payment'
+          // dec30-next107: a preorder balance still outstanding means
+          // only the deposit was charged — the subscription stays
+          // pending until the seller fulfils the reservation, even
+          // when the deposit itself is paid / the total reads 0.
+          status: (l.preorder && (l.preorder.balance || 0) > 0)
+            || (!paid && order.paymentStatus === 'awaiting_payment') ? 'pending_payment'
             : trialDays > 0 ? 'trialing' : 'active',
           cyclesDone: trialDays > 0 ? 0 : 1, minCycles: l.plan.minCycles || 0,
           maxCycles: l.plan.maxCycles ?? null, interval: l.plan.interval,
@@ -190,15 +343,91 @@ export async function recordCheckoutPurchases(args: {
   await activatePurchases(order.id, {paid, origin});
 }
 
+/** Membership activation ledger: one extension per (order, plan), ever.
+ *  The old guard was only `existing.orderId !== order.id`, so with two
+ *  membership orders A then B, replaying A (status bounce
+ *  delivered->shipped->delivered, webhook redelivery, staff fulfilment
+ *  re-save) extended endsAt again — alternating A/B minted free
+ *  intervals forever. Claim + extension commit in ONE transaction;
+ *  the claim stores the endsAt it granted so a cancelled-then-
+ *  reactivated order restores exactly that, never a fresh interval.
+ *  Self-healing DDL (support-tickets pattern); legacy memberships are
+ *  backfilled from their recorded orderId so their replay is claimed. */
+const ensureMembershipActivation = () => ensureSchemaOnce('membership-activation', [
+  `CREATE TABLE IF NOT EXISTS "MembershipActivation" (
+    "id" TEXT NOT NULL PRIMARY KEY, "storeId" TEXT NOT NULL,
+    "orderId" TEXT NOT NULL, "planId" TEXT NOT NULL, "email" TEXT NOT NULL,
+    "endsAt" TIMESTAMP(3), "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "MembershipActivation_order_plan_key"
+    ON "MembershipActivation"("orderId","planId")`,
+  `INSERT INTO "MembershipActivation" ("id","storeId","orderId","planId","email","endsAt")
+    SELECT md5(random()::text || clock_timestamp()::text || "id"), "storeId", "orderId", "planId", "email", "endsAt"
+    FROM "Membership" WHERE "orderId" <> '' ON CONFLICT ("orderId","planId") DO NOTHING`,
+]);
+
+/** Extend (first activation) or restore (replay after revoke) a
+ *  membership for this order+plan. Returns the granted endsAt when a
+ *  NEW interval was granted (caller mails), else null. Throws on DB
+ *  failure — never extend unclaimed. */
+async function activateMembership(args: {
+  storeId: string; orderId: string; customerId: string; email: string;
+  plan: { id: string; interval: string; intervalCount: number };
+}): Promise<Date | null> {
+  await ensureMembershipActivation();
+  const { storeId, orderId, email, plan } = args;
+  return prisma.$transaction(async (tx: any) => {
+    const claimed: any[] = await tx.$queryRawUnsafe(
+      `INSERT INTO "MembershipActivation" ("id","storeId","orderId","planId","email")
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT ("orderId","planId") DO NOTHING RETURNING "id"`,
+      randomBytes(16).toString('hex'), storeId, orderId, plan.id, email);
+    const existing = await tx.membership.findUnique({
+      where: { storeId_email_planId: { storeId, email, planId: plan.id } } });
+    if (!claimed.length) {
+      // Replay: never extend. Restore only a revoked/missing membership
+      // to the endsAt this order originally granted (cancel->reactivate).
+      if (existing && existing.status === 'active') return null;
+      const rows: any[] = await tx.$queryRawUnsafe(
+        `SELECT "endsAt" FROM "MembershipActivation" WHERE "orderId"=$1 AND "planId"=$2`,
+        orderId, plan.id);
+      const granted = rows[0]?.endsAt ? new Date(rows[0].endsAt) : null;
+      if (!granted || granted <= new Date()) return null;
+      await tx.membership.upsert({
+        where: { storeId_email_planId: { storeId, email, planId: plan.id } },
+        update: { status: 'active', endsAt: granted, orderId, customerId: args.customerId },
+        create: { storeId, customerId: args.customerId, email, planId: plan.id,
+          status: 'active', startsAt: new Date(), endsAt: granted, orderId },
+      });
+      return null; // restored, not a new grant: no "active until" mail
+    }
+    const base = existing && existing.status === 'active' && existing.endsAt > new Date()
+      ? existing.endsAt : new Date();
+    const endsAt = addInterval(base, plan.interval, plan.intervalCount);
+    await tx.membership.upsert({
+      where: { storeId_email_planId: { storeId, email, planId: plan.id } },
+      update: { status: 'active', endsAt, orderId, customerId: args.customerId },
+      create: { storeId, customerId: args.customerId, email, planId: plan.id,
+        status: 'active', startsAt: new Date(), endsAt, orderId },
+    });
+    await tx.$executeRawUnsafe(
+      `UPDATE "MembershipActivation" SET "endsAt"=$1 WHERE "orderId"=$2 AND "planId"=$3`,
+      endsAt, orderId, plan.id);
+    return endsAt;
+  });
+}
+
 /** Paid-order activation (webhook / seller confirms / COD delivered):
  *  issue download grants, start/extend memberships, activate pending
  *  subscriptions. Idempotent — safe to call on every status change. */
-export async function activatePurchases(orderId: string, opts: {paid: boolean; origin?: string}) {
+export async function activatePurchases(orderId: string, opts: {paid: boolean; origin?: string;
+  /** dec30-next107: seller fulfilled this product's preorder
+   *  reservation (balance collected) — only that product's held
+   *  entitlement may activate before its release date. */
+  preorderFulfilledProductId?: string}) {
   const order = await prisma.order.findUnique({where: {id: orderId}, include: {items: true}});
   if (!order || ['cancelled', 'refunded', 'returned'].includes(order.status)) return {grants: 0};
   const store = await prisma.store.findUnique({where: {id: order.storeId}});
   if (!store) return {grants: 0};
-  const origin = safeEmailOrigin(opts.origin || process.env.NEXT_PUBLIC_SITE_URL || '');
+  const origin = safeEmailOrigin(opts.origin || process.env.NEXT_PUBLIC_SITE_URL || '', store); // dec30-next101
   const email = normEmail(order.email);
   let grants = 0;
   for (const item of order.items) {
@@ -206,9 +435,20 @@ export async function activatePurchases(orderId: string, opts: {paid: boolean; o
     const prod: any = await prisma.product.findFirst({where: {id: item.productId, storeId: store.id}, include: {variants: true}});
     if (!prod) continue;
     const kind = normalizeKind(prod.kind);
-    const deliverNow = opts.paid || prod.digitalDelivery === 'immediate' || order.total <= 0;
+    // dec30-next107: deposit-paid / zero-total / immediate must not
+    // deliver a preorder whose balance is still outstanding — the
+    // buyer paid the deposit only, not the product. Held until the
+    // release date passes or the seller fulfils the reservation.
+    const held = preorderEntitlementHeld(prod)
+      && opts.preorderFulfilledProductId !== prod.id;
+    const deliverNow = !held
+      && (opts.paid || prod.digitalDelivery === 'immediate' || order.total <= 0);
     if (kind === 'digital' && deliverNow) {
-      const variant = prod.variants.find((v: any) => v.title === item.variant) || null;
+      // dec29-next67: unknown variant identity grants only UNSCOPED
+      // assets — the old `asset.variantId && variant && mismatch` skip
+      // granted every variant's files when the title no longer resolved
+      // (renamed/deleted variant, legacy '' on a multi-variant product).
+      const variant :any = resolveVariantByTitle(prod.variants, item.variant);
       // No silent catches: []/null on DB error meant a paid order got
       // no grants while webhook/seller-confirm reported success (and
       // the webhook never retried). Throw — callers warn/retry, grant
@@ -220,7 +460,7 @@ export async function activatePurchases(orderId: string, opts: {paid: boolean; o
           downloadLimit: single.downloadLimit > 0 ? single.downloadLimit : null,
           expiryDays: single.expiryDays > 0 ? single.expiryDays : null});
       for (const asset of assets) {
-        if (asset.variantId && variant && asset.variantId !== variant.id) continue;
+        if (asset.variantId && asset.variantId !== variant?.id) continue; // dec29-next67
         const token = newToken();
         try {
           await db.downloadGrant.create({data: {
@@ -247,25 +487,14 @@ export async function activatePurchases(orderId: string, opts: {paid: boolean; o
     if (kind === 'membership' && prod.membershipPlanId && deliverNow) {
       const plan = await db.membershipPlan.findFirst({where: {id: prod.membershipPlanId, storeId: store.id}});
       if (plan) {
-        // No catch-to-null: a failed read read as 'no membership', so
-        // the upsert below recomputed endsAt from now — cutting a
-        // longer paid membership short (or re-extending on retry).
-        const existing = await db.membership.findUnique({
-          where: {storeId_email_planId: {storeId: store.id, email, planId: plan.id}}});
-        if (!existing || existing.orderId !== order.id) {
-          const base = existing && existing.status === 'active' && existing.endsAt > new Date()
-            ? existing.endsAt : new Date();
-          const endsAt = addInterval(base, plan.interval, plan.intervalCount);
-          await db.membership.upsert({
-            where: {storeId_email_planId: {storeId: store.id, email, planId: plan.id}},
-            update: {status: 'active', endsAt, orderId: order.id, customerId: order.customerId || ''},
-            create: {storeId: store.id, customerId: order.customerId || '', email, planId: plan.id,
-              status: 'active', startsAt: new Date(), endsAt, orderId: order.id},
-          });
-          await mail(email, `Membership active — ${store.name}`,
-            `${plan.name} is active until ${endsAt.toISOString().slice(0, 10)}.` +
-            `${plan.discountPercent ? `\nMember discount: ${plan.discountPercent}% at checkout.` : ''}`, store.id);
-        }
+        // Ledger-claimed extension (see activateMembership): replaying
+        // this order after a later renewal must not extend again.
+        const endsAt = await activateMembership({
+          storeId: store.id, orderId: order.id, customerId: order.customerId || '',
+          email, plan });
+        if (endsAt) await mail(email, `Membership active — ${store.name}`,
+          `${plan.name} is active until ${endsAt.toISOString().slice(0, 10)}.` +
+          `${plan.discountPercent ? `\nMember discount: ${plan.discountPercent}% at checkout.` : ''}`, store.id);
       }
     }
   }
@@ -273,9 +502,19 @@ export async function activatePurchases(orderId: string, opts: {paid: boolean; o
     const pending = await db.customerSubscription.findMany({
       where: {storeId: store.id, lastOrderId: order.id, status: 'pending_payment'}}); // throw, not []: paid subs must not stay pending_payment silently
     for (const sub of pending) {
+      // dec30-next107: deposit payment alone must not start a
+      // balance-outstanding preorder subscription either.
+      if (opts.preorderFulfilledProductId !== sub.productId) {
+        const subProd: any = await prisma.product.findFirst(
+          {where: {id: sub.productId, storeId: store.id},
+           select: {preorderReleaseAt: true, preorderDepositPercent: true}});
+        if (subProd && preorderEntitlementHeld(subProd)) continue;
+      }
       const plan = await db.sellingPlan.findFirst({where: {id: sub.planId, storeId: store.id}});
       const trialDays = Math.max(0, Math.floor(plan?.trialDays || 0));
-      await db.customerSubscription.update({where: {id: sub.id}, data: {
+      // dec29-next69: pin pending_payment — the unconditional update by
+      // id resurrected a sub cancelled between the find and this write.
+      await db.customerSubscription.updateMany({where: {id: sub.id, status: 'pending_payment'}, data: {
         status: trialDays > 0 ? 'trialing' : 'active',
         ...(trialDays > 0 ? {trialEndsAt: new Date(Date.now() + trialDays * 86400_000),
           nextRenewalAt: new Date(Date.now() + trialDays * 86400_000)} : {}),
@@ -315,11 +554,15 @@ export async function revokePurchases(orderId: string) {
     {where: {orderItemId: {in: itemIds}, revokedAt: null}, data: {revokedAt: new Date()}}));
   await leg('subscriptions', () => db.customerSubscription.updateMany(
     {where: {storeId: order.storeId, lastOrderId: orderId,
-      status: {in: ['pending_payment', 'trialing', 'active', 'paused']}}, data: {status: 'cancelled'}}));
+      // dec29-next69: on_hold was missed — a refunded order left a
+      // resumable sub behind (seller resume revived it).
+      status: {in: ['pending_payment', 'trialing', 'active', 'paused', 'on_hold']}}, data: {status: 'cancelled'}}));
   await leg('memberships', () => db.membership.updateMany(
     {where: {storeId: order.storeId, orderId, status: 'active'}, data: {status: 'cancelled'}}));
+  // dec29-next69: released was missed — a refunded order kept a live
+  // balance-due reservation the seller could still fulfil against.
   await leg('preorders', () => db.preorderReservation.updateMany(
-    {where: {orderId, status: 'reserved'}, data: {status: 'cancelled'}}));
+    {where: {orderId, status: {in: ['reserved', 'released']}}, data: {status: 'cancelled'}}));
   if (failures.length)
     throw new Error(`Revoke incomplete (${failures.join(', ')}). Retry by saving the status again.`);
 }
@@ -330,15 +573,40 @@ export async function claimDownload(storeId: string, token: string) {
   const grant = await db.downloadGrant.findUnique({where: {tokenHash: hashToken(token)}}).catch(() => null);
   if (!grant || grant.storeId !== storeId || grant.revokedAt) return null;
   if (grant.expiresAt && grant.expiresAt < new Date()) return null;
-  const asset = await db.digitalAsset.findFirst({where: {id: grant.assetId, storeId, active: true}})
+  const digitalAsset = await db.digitalAsset.findFirst({where: {id: grant.assetId, storeId, active: true}});
+  const asset = digitalAsset
     || await db.digitalFile.findFirst({where: {id: grant.assetId, storeId}}).catch(() => null);
   if (!asset) return null;
+  const isFile = !digitalAsset; // dec31-next122: DigitalFile also serves via account library
   // https only, no loopback/userinfo (legacy rows predate the create
   // gate), checked before the claim consumes a download.
   if (!isHttpsUrl(asset.url)) return null;
   // Expiry pinned in the claim itself: the read-check above races a
   // grant expiring (or being shortened) before the decrement lands.
   const notExpired = {OR: [{expiresAt: null}, {expiresAt: {gt: new Date()}}]};
+  // dec31-next122: a DigitalFile's limit is ONE budget across the
+  // emailed token and the account library (separate grant rows:
+  // assetId=file.id vs assetId=''). Each path counted only itself, so
+  // the seller's limit was silently 2x. Claim under the same advisory
+  // lock as claimAccountDownload and total both counters.
+  if (isFile && grant.downloadsLeft != null) {
+    return prisma.$transaction(async (tx: any) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'download-claim:' + grant.orderItemId + ':' + grant.assetId}))`;
+      const [fresh, accountGrant] = await Promise.all([
+        tx.downloadGrant.findUnique({where: {id: grant.id}}),
+        tx.downloadGrant.findFirst({where: {orderItemId: grant.orderItemId, assetId: ''}}),
+      ]);
+      if (!fresh || fresh.revokedAt || fresh.downloadsLeft == null || fresh.downloadsLeft <= 0
+        || (fresh.expiresAt && fresh.expiresAt <= new Date())) return null;
+      const limit = Number(asset.downloadLimit) || 0;
+      const totalUsed = fresh.downloadsUsed + (accountGrant?.downloadsUsed || 0);
+      if (limit > 0 && totalUsed >= limit) return null;
+      const r = await tx.downloadGrant.updateMany({
+        where: {id: grant.id, revokedAt: null, downloadsLeft: {gt: 0}, ...notExpired},
+        data: {downloadsLeft: {decrement: 1}, downloadsUsed: {increment: 1}, lastDownloadAt: new Date()}});
+      return r.count ? {url: asset.url, name: asset.name} : null;
+    });
+  }
   if (grant.downloadsLeft != null) {
     const r = await db.downloadGrant.updateMany({
       where: {id: grant.id, revokedAt: null, downloadsLeft: {gt: 0}, ...notExpired},
@@ -354,11 +622,43 @@ export async function claimDownload(storeId: string, token: string) {
   return {url: asset.url, name: asset.name};
 }
 
+/** dec31-next122: account-library claim for a DigitalFile, sharing ONE
+ * limit budget with the emailed-token grant (see claimDownload).
+ * Advisory lock per order item + file serialises both paths; the
+ * total is account downloadsUsed + token downloadsUsed. Expiry and
+ * delivery eligibility are the caller's checks (downloadState /
+ * downloadDeliveryAllowed); revocation of either row blocks. */
+export async function claimAccountDownload(args: {
+  storeId: string; customerId: string; productId: string;
+  orderItemId: string; orderId: string; email: string;
+  file: {id: string; downloadLimit: number};
+}): Promise<'ok' | 'revoked' | 'limit'> {
+  return prisma.$transaction(async (tx: any) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'download-claim:' + args.orderItemId + ':' + args.file.id}))`;
+    const tokenGrant = await tx.downloadGrant.findFirst(
+      {where: {orderItemId: args.orderItemId, assetId: args.file.id}});
+    const accountGrant = await tx.downloadGrant.upsert({
+      where: {orderItemId_assetId: {orderItemId: args.orderItemId, assetId: ''}},
+      update: {},
+      create: {storeId: args.storeId, customerId: args.customerId,
+        productId: args.productId, orderItemId: args.orderItemId,
+        orderId: args.orderId, email: args.email}});
+    if (accountGrant.revokedAt || tokenGrant?.revokedAt) return 'revoked' as const;
+    const limit = Number(args.file.downloadLimit) || 0;
+    const totalUsed = accountGrant.downloadsUsed + (tokenGrant?.downloadsUsed || 0);
+    if (limit > 0 && totalUsed >= limit) return 'limit' as const;
+    const r = await tx.downloadGrant.updateMany({
+      where: {id: accountGrant.id, revokedAt: null},
+      data: {downloadsUsed: {increment: 1}, lastDownloadAt: new Date()}});
+    return r.count ? 'ok' as const : 'revoked' as const;
+  });
+}
+
 /** Renewal + preorder-release + membership-expiry sweep (cron + dashboard
  *  "run now"). Manual renewal: creates a pending order per cycle; the
  *  buyer pays by COD/bank/online link — no auto-charge is claimed. */
 export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: string, deadlineMs = 50_000) { // batch64
-  if (origin) origin = safeEmailOrigin(origin);
+  const rawOrigin = origin; // dec30-next101: bound per store below
   // storeId set = seller dashboard "run now": ONLY that store. Unscoped
   // is cron/owner only — a store admin must never trigger renewal
   // orders/mail/expiry in other tenants.
@@ -385,15 +685,30 @@ export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: st
     }
     const store = await prisma.store.findUnique({where: {id: sub.storeId}});
     const prod: any = await prisma.product.findFirst({where: {id: sub.productId, storeId: sub.storeId}, include: {variants: true}});
+    const kind = prod ? normalizeKind(prod.kind) : 'physical';
+    const variant = prod ? (sub.variantId
+      ? prod.variants.find((v: any) => v.id === sub.variantId) : prod.variants[0]) : undefined;
+    const comps = prod && kind === 'bundle' ? await bundleComponents(sub.storeId, prod.id) : [];
+    // dec30-next93: renewal is a new sale, so it re-runs the lifecycle
+    // gate direct checkout runs. Status alone renewed hidden/scheduled/
+    // corrupt-visibility and memberOnly (non-member) products, inactive
+    // variants, and deleted variants (fell back to product stock +
+    // variant-less order); a bundle with a withdrawn/hidden component
+    // stock-retried + mailed daily instead of holding. Hold (seller
+    // resume exists), never order/stock/mail. Unlisted still renews.
+    const variantGone = !!prod && (sub.variantId
+      ? (!variant || variant.active === false)
+      : (prod.variants.length > 1 || (!!variant && variant.active === false)));
+    const memberBlocked = !!prod?.memberOnly
+      && !(await activeMembership(sub.storeId, sub.email).catch(() => null));
     // Suspended/closed store: no renewal order, stock move or mail.
-    if (!store || store.status !== 'active' || !prod || prod.status !== 'active') {
+    if (!store || store.status !== 'active' || !prod || !isProductLive(prod)
+      || variantGone || memberBlocked
+      || comps.some((c: any) => c.unavailable || c.live === false)) {
       await db.customerSubscription.updateMany({where: {id: sub.id, status: sub.status, nextRenewalAt: sub.nextRenewalAt}, data: {status: 'on_hold'}})
         .catch((e: any) => { failed++; console.error('[subscriptions] on-hold stamp failed:', sub.id, e?.code || '', e instanceof Error ? e.message : e); });
       continue;
     }
-    const kind = normalizeKind(prod.kind);
-    const variant = sub.variantId ? prod.variants.find((v: any) => v.id === sub.variantId) : prod.variants[0];
-    const comps = kind === 'bundle' ? await bundleComponents(sub.storeId, prod.id) : [];
     const cycle = sub.cyclesDone + 1;
     const number = 'SV-' + Date.now().toString(36).toUpperCase() + randomBytes(3).toString('hex').toUpperCase();
     const last = sub.lastOrderId ? await prisma.order.findUnique({where: {id: sub.lastOrderId}}) : null;
@@ -445,10 +760,19 @@ export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: st
         return created;
       });
       renewed++;
+      // dec31-next137: a renewal cycle is a real new order — it
+      // previously emitted no order.created webhook (checkout/v1/
+      // exchange parity), so integrations never saw renewal revenue.
+      // After commit only: the cycle-claim P2002 / CAS loser throws
+      // inside the tx and never reaches here (emit exactly once).
+      emitWebhook(sub.storeId, 'order.created', orderWebhookData({
+        ...order, items: [{productId: prod.id, title: prod.title,
+          variant: prod.variants.length > 1 ? (variant?.title || '') : '',
+          price: sub.unitPrice, quantity: sub.quantity}]})).catch(() => {});
       await mail(sub.email, `Subscription renewal ${order.number} — ${store.name}`,
         `${prod.title} renewal order ${order.number}: ${sub.currency} ${order.total}. ` +
         `Pay with the store's payment methods${last?.paymentMethod === 'cod' || !last ? ' (cash on delivery)' : ''}.` +
-        `${origin ? `\nTrack: ${origin}/s/${store.slug}/track` : ''}`, store.id);
+        `${rawOrigin ? `\nTrack: ${safeEmailOrigin(rawOrigin, store)}/s/${store.slug}/track` : ''}`, store.id);
     } catch (e: any) {
       if (String(e?.message || '').startsWith('STOCK:')) {
         skippedStock++;
@@ -473,6 +797,10 @@ export async function runProductTypeSweeps(limit = 50, origin = '', storeId?: st
     const store = await prisma.store.findUnique({where: {id: r.storeId}});
     const prod = await prisma.product.findFirst({where: {id: r.productId, storeId: r.storeId}});
     if (!store || store.status !== 'active') continue; // suspended: hold, don't release/mail
+    // dec30-next93: archived/deleted product must not release + mail
+    // "balance due" for a withdrawn item. Hold reserved (seller can
+    // refund/cancel); hidden-after-sellout still releases (deposit paid).
+    if (!prod || prod.status !== 'active') continue;
     // Pin reserved: a seller cancel landing mid-sweep must not be
     // overwritten to released (and mailed as released).
     const rel = await db.preorderReservation.updateMany(

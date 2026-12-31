@@ -45,8 +45,8 @@ const bool=(v:any,fb:boolean,corrupt=fb)=>typeof v==='boolean'?v
 // maxQuantityPerItem:[99] lifted the cap past the corrupt guard.
 const int=(v:any,fb:number,min:number,max:number,corrupt=fb)=>{
  if(v===undefined||v===null||v==='')return fb;
- const p=parseStrictNumber(v);if(p===null)return corrupt;
- return Math.min(max,Math.max(min,Math.floor(p)))};
+ const p=parseStrictNumber(v);if(p===null||p<0||!Number.isInteger(p))return corrupt; // dec29-next59 negative + dec29-next61 fractional: maxItemsPerOrder:0.5 floored to 0=UNLIMITED
+ return Math.min(max,Math.max(min,p))};
 
 export function normalizeCheckoutSettings(raw:unknown):CheckoutSettings{
  const o=(raw&&typeof raw==='object'&&!Array.isArray(raw))?raw as Record<string,any>:{};
@@ -110,8 +110,24 @@ export function validateCheckoutSettings(s:CheckoutSettings):string|null{
  return null;
 }
 export type CheckoutSubmission={phone?:string;paymentMethod?:string;company?:string;note?:string;cartNote?:string;discountCode?:string;
- discountCodes?:string[];giftCardCode?:string;giftCardCodes?:string[];termsAccepted?:boolean;items?:{quantity:number}[];
+ discountCodes?:string[];giftCardCode?:string;giftCardCodes?:string[];termsAccepted?:boolean;
+ items?:{productId?:string;variantId?:string;sellingPlanId?:string;quantity:number}[];
  tipPercent?:number;tipCustomMinor?:number;giftWrap?:boolean;giftMessage?:string};
+/** dec29-next65: true when any one item (product+variant, selling plan
+ *  ignored) totals over `cap` across ALL lines — duplicate-line and
+ *  plan/no-plan splits must not bypass the per-item cap. Lines without
+ *  a productId aggregate together (fail closed, never per-line). */
+export function perItemCapExceeded(
+ items:{productId?:string;variantId?:string|null;quantity:number}[],cap:number):boolean{
+ const totals=new Map<string,number>();
+ for(const i of items||[]){
+  const k=`${i.productId||''}:${i.variantId||''}`;
+  const total=(totals.get(k)||0)+(Number(i.quantity)||0);
+  if(total>cap)return true;
+  totals.set(k,total);
+ }
+ return false;
+}
 /** Server-side enforcement; returns an error message or null. Mirrored in the form. */
 export function validateCheckoutSubmission(s:CheckoutSettings,d:CheckoutSubmission):string|null{
  const phone=(d.phone||'').trim();
@@ -147,7 +163,14 @@ export function validateCheckoutSubmission(s:CheckoutSettings,d:CheckoutSubmissi
  if(!s.allowGiftCards&&((d.giftCardCode||'').trim()||(d.giftCardCodes||[]).some(c=>(c||'').trim())))return 'Gift cards are not accepted at this store.';
  if(s.termsRequired&&d.termsAccepted!==true)return 'Please accept the terms to place your order.';
  const items=d.items||[];
- if(items.some(i=>i.quantity>s.maxQuantityPerItem))return `Maximum ${s.maxQuantityPerItem} of any one item per order.`;
+ // dec29-next65: aggregate per item before the cap — checking each LINE
+ // let a shopper split one item over duplicate lines (2+2 under a cap
+ // of 2, 99+99 under the hard cap; plan vs one-time lines of the same
+ // variant are the same item). v1 orders already merged first; the
+ // storefront validator did not. Checkout re-checks on resolved lines
+ // (omitted variantId resolves to the default variant there).
+ if(perItemCapExceeded(items,s.maxQuantityPerItem))
+  return `Maximum ${s.maxQuantityPerItem} of any one item per order.`;
  if(s.maxItemsPerOrder>0&&items.reduce((a,i)=>a+i.quantity,0)>s.maxItemsPerOrder)
   return `Maximum ${s.maxItemsPerOrder} items per order at this store.`;
  // Stale-settings guard: a checkout page opened before the seller turned a

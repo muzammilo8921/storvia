@@ -5,6 +5,8 @@ import {getUser, logActivity} from '@/lib/auth';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {clean, createTicketWithMessage, ensureSupportTables, oneOf, publicTicket, TICKET_CATEGORIES, TICKET_PRIORITIES, tickets} from '@/lib/support-tickets';
 import {jsonRoute} from '@/lib/api-error';import {clientIp} from '@/lib/rate-limit';
+import {liveStaffRole} from '@/lib/staff-roles';
+import {maskPhone} from '@/lib/whatsapp-otp-shared'; // dec31-next117
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +40,9 @@ async function POSTHandler(req: Request) {
     if (subject.length<3||body.length<5) return NextResponse.json({error:'Add a subject and describe the issue.'},{status:400});
     await ensureSupportTables();
     const ticket=await createTicketWithMessage(
-      {userId:null,userEmail:email,userName:clean(b0.name,80),storeId:null,storeSlug:clean(b0.storeSlug,80).toLowerCase(),subject,category:oneOf(b0.category,TICKET_CATEGORIES,'other'),priority:'normal'},
+      // dec30-next85: guest-claimed storeSlug is unverified affiliation —
+      // never stored as the ticket's store (guest can state it in body).
+      {userId:null,userEmail:email,userName:clean(b0.name,80),storeId:null,storeSlug:'',subject,category:oneOf(b0.category,TICKET_CATEGORIES,'other'),priority:'normal'},
       (t:any)=>({ticketId:t.id,authorId:'',authorEmail:email,authorRole:'GUEST',body}));
     return NextResponse.json({ok:true,ticket:{id:ticket.id,subject:ticket.subject,status:ticket.status}},{status:201});
   }
@@ -50,22 +54,37 @@ async function POSTHandler(req: Request) {
     return NextResponse.json({error: 'Add a subject and describe the issue.'}, {status: 400});
   await ensureSupportTables();
   // Only attach a store the user actually owns / staffs.
+  // dec29-next73: status:'active' alone attached tickets for
+  // suspendedAt/corrupt-role staff rows requireStore denies (next72) —
+  // the owner saw the ticket as coming from their store's staff.
   let storeId: string | null = null, storeSlug = '';
   const slug = clean(b.storeSlug, 80).toLowerCase();
   if (slug) {
     const store = await prisma.store.findFirst({
-      where: {slug, OR: [{ownerId: user.id}, {staff: {some: {email: user.email, status: 'active'}}}]},
-      select: {id: true, slug: true},
+      where: {slug},
+      select: {id: true, slug: true, ownerId: true,
+        staff: {where: {email: (user as any).emailVerifiedAt ? user.email : '\u0000unverified'}, // next115: verified-email invites only
+          select: {role: true, status: true, suspendedAt: true, inviteExpiresAt: true}, take: 1}},
     });
-    if (store) { storeId = store.id; storeSlug = store.slug; }
+    if (store && (store.ownerId === user.id
+      || liveStaffRole((store as any).staff?.[0], {activeOnly: true}))) {
+      storeId = store.id; storeSlug = store.slug;
+    }
   }
+  // dec31-next117: ticket identity is the VERIFIED email only. The
+  // unverified given email claimed at WhatsApp signup made tickets
+  // look like they came from the victim; the reserved phone-only
+  // address embeds the full phone shown in owner support. Masked
+  // phone identifies the account without either leak.
+  const ticketEmail = (user as any).emailVerifiedAt ? user.email
+    : ((user as any).phone ? maskPhone((user as any).phone) : '');
   const ticket = await createTicketWithMessage({
-      userId: user.id, userEmail: user.email, userName: (user as any).name || '',
+      userId: user.id, userEmail: ticketEmail, userName: (user as any).name || '',
       storeId, storeSlug, subject,
       category: oneOf(b.category, TICKET_CATEGORIES, 'other'),
       priority: oneOf(b.priority, TICKET_PRIORITIES, 'normal'),
     },
-    (t: any) => ({ticketId: t.id, authorId: user.id, authorEmail: user.email, authorRole: (user as any).role || 'USER', body}));
+    (t: any) => ({ticketId: t.id, authorId: user.id, authorEmail: ticketEmail, authorRole: (user as any).role || 'USER', body}));
   await logActivity(user.email, 'support.ticket.create', `${ticket.id} ${subject}`);
   return NextResponse.json({ok: true, ticket: publicTicket(ticket, false)}, {status: 201});
 }

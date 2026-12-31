@@ -3,6 +3,8 @@
 import { productImageError } from '@/lib/product-images';
 import { parseOptions, parseMedia, normalizeOptions, normalizeMedia, type ProductOption, type ProductMedia } from '@/lib/product-options';
 import { formatVariants as formatVariantLines, MAX_VARIANTS, barcodeError } from '@/lib/variants';
+import { isOnValue } from '@/lib/validation'; // dec30-next83
+import { matchPanelSearch } from '@/lib/text-fold'; // dec31-next119
 export type { ProductOption, ProductMedia };
 export type ProductVariant = { id?: string; title: string; price: number; stock: number; sku?: string; barcode?: string; weightKg?: number;
   compareAt?: number | null; image?: string; optionValues?: string; trackStock?: boolean;
@@ -111,8 +113,10 @@ export const emptyProductForm = (): ProductForm => ({
   weightKg: '', requiresShipping: true, options: [], media: [],
   digitalName: '', digitalUrl: '', digitalLimit: '5', digitalExpiry: '0',
 });
+// dec30-next83: requiresShipping:' TRUE ' read false = digital/no
+// shipping charge on the next form save; canonical on-spelling counts.
 const formBool=(v:unknown,d:boolean)=>v===undefined||v===null||v===''?d
-  :v===true||v==='true'||v===1||v==='1';
+  :isOnValue(v);
 export function productToForm(p: ProductLike): ProductForm {
   return {
     title: p.title || '', slug: p.slug || '', description: p.description || '',
@@ -289,10 +293,9 @@ export function productStats(items: ProductLike[]) {
 }
 export type ProductFilter = { q: string; status: string; collectionId: string; stock: string; sort: string };
 export function filterProducts(items: ProductLike[], f: ProductFilter): ProductLike[] {
-  const q = f.q.trim().toLowerCase();
   const out = items.filter((p) =>
-    (!q || [p.title, p.sku, p.slug, p.collection?.title, p.tags, p.vendor, p.productType, p.shortDescription,
-      ...(p.variants || []).flatMap((v) => [v.title, v.sku || '', v.barcode || ''])].some((v) => (v || '').toLowerCase().includes(q))) &&
+    matchPanelSearch([p.title, p.sku, p.slug, p.collection?.title, p.tags, p.vendor, p.productType, p.shortDescription,
+      ...(p.variants || []).flatMap((v) => [v.title, v.sku || '', v.barcode || ''])].join(' '), f.q) &&
     (f.status === 'all' || p.status === f.status) &&
     (f.collectionId === 'all' || (f.collectionId === 'none' ? !p.collectionId && !p.collection : (p.collectionId || p.collection?.id) === f.collectionId)) &&
     (f.stock === 'all' || (f.stock === 'out' ? p.stock <= 0 : f.stock === 'low' ? p.stock > 0 && p.stock <= LOW_STOCK : p.stock > LOW_STOCK)));
@@ -302,5 +305,7 @@ export function filterProducts(items: ProductLike[], f: ProductFilter): ProductL
     'price-asc': (a, b) => a.price - b.price, 'price-desc': (a, b) => b.price - a.price,
     'stock-asc': (a, b) => a.stock - b.stock, 'stock-desc': (a, b) => b.stock - a.stock,
   };
-  return [...out].sort(by[f.sort] || by.newest);
+  // dec30-next78: by['constructor'] is a function comparator (NaN order);
+  // unknown sorts fall back to newest.
+  return [...out].sort(Object.prototype.hasOwnProperty.call(by, f.sort) ? by[f.sort] : by.newest);
 }

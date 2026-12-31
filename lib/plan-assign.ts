@@ -36,9 +36,9 @@ export async function assignPlanToStore(opts:{
  storeId?:string;slug?:string;plan:string;actor:string;notify?:boolean;
 }):Promise<AssignResult|AssignError>{
  const store=opts.storeId
-  ?await prisma.store.findUnique({where:{id:opts.storeId},include:{owner:{select:{email:true,name:true}},_count:{select:{products:true}}}})
+  ?await prisma.store.findUnique({where:{id:opts.storeId},include:{owner:{select:{email:true,name:true,emailVerifiedAt:true}},_count:{select:{products:true}}}})
   :opts.slug
-   ?await prisma.store.findUnique({where:{slug:opts.slug.trim().toLowerCase()},include:{owner:{select:{email:true,name:true}},_count:{select:{products:true}}}})
+   ?await prisma.store.findUnique({where:{slug:opts.slug.trim().toLowerCase()},include:{owner:{select:{email:true,name:true,emailVerifiedAt:true}},_count:{select:{products:true}}}})
    :null;
  if(!store)return{ok:false,status:404,error:'Store not found.'};
  const r=await resolvePlan(opts.plan);
@@ -78,7 +78,7 @@ export async function assignPlanToStore(opts:{
    `${store.slug} (${store.owner.email}): ${previousPlan} -> ${plan.name} (${money(plan.price)}/mo, owner override)`);
  }
  let notified=false;
- if(changed&&opts.notify!==false){
+ if(changed&&opts.notify!==false&&(store.owner as any).emailVerifiedAt){ // next116 verified inbox only
   try{
    const mail=await sendMail(store.owner.email,`Your Storvia store "${store.name}" is now on the ${plan.name} plan`,
     `<div style="font-family:sans-serif"><h2>Plan updated</h2><p>Hi ${escapeHtml(store.owner.name||'')},</p>`+

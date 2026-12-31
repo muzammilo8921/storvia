@@ -54,7 +54,38 @@ export function CsvImport({ slug, kind, template }: {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok || d.ok === false) throw new Error(humanError({status:r.status,server:d.error,action:previewOnly?'Preview import':'Import',dataSafe:'Nothing was imported or changed.'}));
+    // ok:"false" preview showed junk counts; ok:"false"+created read
+    // "Imported: 2 created" and cleared the file — require ok:true.
+    if (!r.ok || d.ok !== true) throw new Error(r.ok
+      ? `${previewOnly?'Preview':'Import'} didn't go through — it could not be confirmed. Check before importing again, a second import may duplicate rows.`
+      : humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:previewOnly?'Preview import':'Import',dataSafe:'Nothing was imported or changed.'}));
+    if (previewOnly) { // corrupt preview fields crashed the render
+      // Preview identity (next79): a ghost source / 999-row counts
+      // rendered as this file's preview with Confirm enabled.
+      const intOk=(v:any)=>typeof v==='number'&&Number.isInteger(v)&&v>=0;
+      const unitCount=kind==='products'?d.products:kind==='orders'?d.orders:d.customers;
+      if(!['storvia','shopify','woocommerce'].includes(d.source)
+        ||!intOk(d.wouldCreate)||!intOk(d.wouldUpdate)||!intOk(d.wouldSkip)
+        ||!intOk(unitCount)||d.wouldCreate+d.wouldUpdate>unitCount)
+        throw new Error("Preview didn't go through — it could not be confirmed. Check before importing again, a second import may duplicate rows.");
+      const num=(v:any)=>typeof v==='number'&&Number.isFinite(v)?v:0;
+      const strs=(v:any)=>Array.isArray(v)?v.filter((x:any)=>typeof x==='string'):[];
+      return {...d,source:typeof d.source==='string'?d.source:'',products:num(d.products),
+       variants:num(d.variants),images:num(d.images),orders:num(d.orders),items:num(d.items),
+       grandTotal:num(d.grandTotal),customers:num(d.customers),wouldCreate:num(d.wouldCreate),
+       wouldUpdate:num(d.wouldUpdate),wouldSkip:num(d.wouldSkip),
+       totalRows:num(d.totalRows),mergedDuplicateRows:num(d.mergedDuplicateRows),newCollections:strs(d.newCollections),
+       warnings:strs(d.warnings),errors:strs(d.errors),
+       sample:(Array.isArray(d.sample)?d.sample:[]).filter((x:any)=>x&&typeof x==='object')
+        .map((x:any)=>({title:typeof x.title==='string'?x.title:undefined,
+         number:typeof x.number==='string'||typeof x.number==='number'?x.number:undefined,
+         name:typeof x.name==='string'?x.name:undefined,email:typeof x.email==='string'?x.email:undefined,
+         variants:typeof x.variants==='number'?x.variants:undefined,
+         images:typeof x.images==='number'?x.images:undefined,
+         items:typeof x.items==='number'?x.items:undefined,
+         currency:typeof x.currency==='string'?x.currency:'',total:num(x.total),
+         exists:x.exists===true,savedAs:typeof x.savedAs==='string'?x.savedAs:undefined}))};
+    }
     return d;
   }
   async function onFile(file: File) {
@@ -66,6 +97,10 @@ export function CsvImport({ slug, kind, template }: {
       setErrAt('file'); setErr('That is not a CSV file - export a .csv and try again.'); return; }
     if (file.size > 2_000_000) { setMsg(''); setResultNotes([]);
       setErrAt('file'); setErr('CSV is too large (max 2 MB). Split it into smaller files.'); return; }
+    // A 0-byte CSV went to the server and came back as a generic
+    // preview failure; name it here, before any request.
+    if (file.size === 0) { setMsg(''); setResultNotes([]);
+      setErrAt('file'); setErr('That CSV file is empty - export it again and try again.'); return; }
     lock.current = true;
     setBusy(true); setMsg(''); setErr(''); setPreview(null); setStale(false);
     setResultNotes([]); setFileName(file.name);
@@ -99,13 +134,24 @@ export function CsvImport({ slug, kind, template }: {
     setBusy(true); setErr('');
     try {
       const d = await post(false);
-      if (typeof d.created !== 'number' || (kind !== 'orders' && typeof d.updated !== 'number'))
-        throw new Error('Import could not be confirmed — check before importing again, a second import may duplicate rows.');
-      setMsg(`Imported${d.source ? ` (${SOURCE_LABEL[d.source] || d.source})` : ''}: ${d.created} created` +
+      // Confirm identity (next79): created:2.5/updated:-1/skipped:999
+      // under a ghost source read "Imported" and cleared the file.
+      const intOk=(v:any)=>typeof v==='number'&&Number.isInteger(v)&&v>=0;
+      const cap=Math.max(preview?.totalRows||0,
+        kind==='products'?preview?.products||0:kind==='orders'?preview?.orders||0:preview?.customers||0);
+      if (!intOk(d.created) || !intOk(d.updated)
+        || (d.skipped!==undefined&&!intOk(d.skipped))
+        || (d.duplicates!==undefined&&!intOk(d.duplicates))
+        || d.source!==preview?.source
+        || (cap>0&&d.created+d.updated+(d.skipped||0)>cap))
+        throw new Error("Import didn't go through — it could not be confirmed. Check before importing again, a second import may duplicate rows.");
+      const src=typeof d.source==='string'?d.source:'';
+      setMsg(`Imported${src ? ` (${SOURCE_LABEL[src] || src})` : ''}: ${d.created} created` +
         (kind === 'orders' ? '' : `, ${d.updated} updated`) +
-        (d.skipped ? `, ${d.skipped} skipped` : '') +
-        (d.duplicates ? `, ${d.duplicates} duplicate row(s) merged` : '') + '.');
-      setResultNotes([...(d.errors||[]).map((x:string)=>'Skipped: '+x), ...(d.warnings||[])]);
+        (Number.isFinite(d.skipped)&&d.skipped ? `, ${d.skipped} skipped` : '') +
+        (Number.isFinite(d.duplicates)&&d.duplicates ? `, ${d.duplicates} duplicate row(s) merged` : '') + '.');
+      setResultNotes([...(Array.isArray(d.errors)?d.errors:[]).filter((x:any)=>typeof x==='string').map((x:string)=>'Skipped: '+x),
+        ...(Array.isArray(d.warnings)?d.warnings:[]).filter((x:any)=>typeof x==='string')]);
       setPreview(null); setCsv(''); setFileName(''); router.refresh();
     } catch (e: any) { setErrAt('confirm'); setErr(e?.message && e.message.includes("didn't go through") ? e.message : NETWORK_ERROR('Import')); }
     finally { lock.current = false; setBusy(false); }
@@ -149,7 +195,10 @@ export function CsvImport({ slug, kind, template }: {
         {template && <button type="button" className="btn small secondary" style={{minHeight:44}} onClick={downloadTemplate}>Template</button>}
         <input ref={fileRef} type="file" accept=".csv,text/csv" hidden
           aria-label={`Upload ${kind} CSV (Storvia, Shopify or WooCommerce)`}
-          onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
+          onChange={e => { const f = e.target.files?.[0];
+            // Clear on every pick: a rejected file left in the hidden
+            // input meant re-choosing it fired no change (dead button).
+            e.target.value = ''; if (f) onFile(f); }} />
       </span>
       {err && errAt === 'file' && <span role="alert" style={{ color: '#991b1b', fontSize: 13, fontWeight: 600 }}>{err}</span>}
       {preview && (

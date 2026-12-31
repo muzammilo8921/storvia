@@ -5,7 +5,9 @@ import {prisma} from '@/lib/prisma';import {money} from '@/lib/utils';
 import {OwnerProductStatus} from '@/components/owner-products';
 import {parseOwnerProductFilters,ownerProductWhere,ownerProductOrderBy,productSales,ownerProductStats,LOW_STOCK} from '@/lib/owner-products';
 export const dynamic='force-dynamic';
+export const metadata={title:'All products'}; // dec30-next99 own tab title (was layout default)
 import {PanelPagination} from '@/components/panel-pagination';import {parsePerPage} from '@/components/panel-pagination-util';
+import {panelDate} from '@/components/panel-date';
 const PAGE=50;
 export default async function Page({searchParams}:{searchParams:Promise<any>}){
  const sp=await searchParams;
@@ -50,7 +52,7 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
   </div>
   <form method="get" className="card sv-filter-row" style={{marginTop:18}}><input type="hidden" name="per" value={perPage}/>
    <input id="op-q" className="input" name="q" defaultValue={f.q} placeholder="Search…" aria-label="Search products"/>
-   <CustomSelect aria-label="Status" id="op-status" className="input" name="status" defaultValue={f.status}><option value="">All statuses</option><option value="active">active</option><option value="draft">draft</option><option value="archived">archived</option></CustomSelect>
+   <CustomSelect aria-label="Status" id="op-status" className="input" name="status" defaultValue={f.status}><option value="">All statuses</option><option value="active">Active</option><option value="draft">Draft</option><option value="archived">Archived</option></CustomSelect>
    <CustomSelect aria-label="Store" id="op-store" className="input" name="store" defaultValue={f.store}><option value="">All stores</option>{stores.map(s=><option key={s.slug} value={s.slug}>{s.name}</option>)}</CustomSelect>
    <CustomSelect aria-label="Stock" id="op-stock" className="input" name="stock" defaultValue={f.stock}><option value="">Any stock</option><option value="out">Out of stock</option><option value="low">Low (1–{LOW_STOCK})</option><option value="in">In stock</option><option value="featured">Featured</option></CustomSelect>
    <CustomSelect aria-label="Sort" id="op-sort" className="input" name="sort" defaultValue={f.sort}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="price-high">Price high → low</option><option value="price-low">Price low → high</option><option value="stock-low">Stock low → high</option><option value="title">Title A–Z</option></CustomSelect>
@@ -77,12 +79,12 @@ export default async function Page({searchParams}:{searchParams:Promise<any>}){
       <span aria-hidden className="op-thumb-empty"/>}
      <span><Link href={`/s/${p.store.slug}/product/${p.id}`} target="_blank" rel="noopener noreferrer" style={{fontWeight:700}}>{p.title}</Link>{p.featured?<span className="op-featured" title="Featured" aria-label="Featured"> ★</span>:''}
       <div className="muted">{[p.sku,p.collection?.title,p.variants.length?`${p.variants.length} variants`:''].filter(Boolean).join(' · ')||'—'}</div></span></div></td>
-    <td><Link href={`/s/${p.store.slug}`} target="_blank" rel="noopener noreferrer" style={{fontWeight:600}}>{p.store.name}</Link><div className="muted">{p.store.owner.email}</div></td>
-    <td>{money(p.price)}{p.compareAt&&p.compareAt>p.price?<div className="muted"><s>{money(p.compareAt)}</s></div>:null}</td>
-    <td>{stockBadge(p.stock,p.status)}</td>
-    <td>{s?`${s.units}`:'0'}{s?<div className="muted">{money(s.revenue)}</div>:null}</td>
+    <td data-label="Store"><Link href={`/s/${p.store.slug}`} target="_blank" rel="noopener noreferrer" style={{fontWeight:600}}>{p.store.name}</Link><div className="muted">{p.store.owner.email}</div></td>
+    <td data-label="Price">{money(p.price)}{p.compareAt&&p.compareAt>p.price?<div className="muted"><s>{money(p.compareAt)}</s></div>:null}</td>
+    <td data-label="Stock">{stockBadge(p.stock,p.status)}</td>
+    <td data-label="Sold">{s?`${s.units}`:'0'}{s?<div className="muted">{money(s.revenue)}</div>:null}</td>
     <td><OwnerProductStatus id={p.id} status={p.status} title={p.title}/></td>
-    <td>{p.createdAt.toLocaleDateString()}</td></tr>})}</tbody></table>}
+    <td data-label="Added">{panelDate(p.createdAt,'Asia/Karachi')}</td></tr>})}</tbody></table>}
    <PanelPagination page={page} perPage={perPage} total={total} label="Products pages"
     hrefTemplate={`/owner/products${qs({})}${qs({})?'&':'?'}page={page}&per={per}`}/>
   </div>

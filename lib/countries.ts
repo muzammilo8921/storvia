@@ -306,7 +306,11 @@ const LEGACY:Record<string,string>={Rs:'PKR','$':'USD','€':'EUR','£':'GBP','�
 // stored CLF/CHE/UYI/CUC still displays (and validates) as CLP/CHF/UYU/CUP
 // instead of falling out of the currency dropdown entirely.
 const CODE_ALIASES:Record<string,string>={CLF:'CLP',CHE:'CHF',UYI:'UYU',CUC:'CUP',SLL:'SLE',ANG:'XCG',SVC:'USD',ZWL:'ZWG',HRK:'EUR'};
-export const currencyCodeOf=(v?:string|null)=>{const raw=String(v||'').trim();return LEGACY[raw]||CODE_ALIASES[raw.toUpperCase()]||raw.toUpperCase()};
+// dec30-next78: own-property only — LEGACY['constructor'] is the Object
+// constructor, so a proto-name currency validated and currencyCodeOf
+// returned a function as the ISO code. Unknown names read as unknown.
+const own=(o:Record<string,string>,k:string)=>Object.prototype.hasOwnProperty.call(o,k)?o[k]:undefined;
+export const currencyCodeOf=(v?:string|null)=>{const raw=String(v||'').trim();return own(LEGACY,raw)||own(CODE_ALIASES,raw.toUpperCase())||raw.toUpperCase()};
 function symbolOf(code:string):string{
  if(code==='PKR')return 'Rs';
  try{
@@ -334,12 +338,12 @@ export function allCurrencies():CurrencyInfo[]{
 }
 export const isValidCurrency=(v?:string|null)=>{
  const raw=String(v||'').trim();
- return raw in LEGACY||raw.toUpperCase() in CODE_ALIASES||allCurrencies().some(c=>c.code===raw.toUpperCase());
+ return own(LEGACY,raw)!==undefined||own(CODE_ALIASES,raw.toUpperCase())!==undefined||allCurrencies().some(c=>c.code===raw.toUpperCase());
 };
 /** Display symbol for a stored currency token ('PKR'->'Rs', 'USD'->'$'). */
 export const currencySymbol=(v?:string|null)=>{
  const raw=String(v||'').trim();
  if(!raw)return 'Rs';
- if(raw in LEGACY)return raw;
+ if(own(LEGACY,raw)!==undefined)return raw;
  return /^[A-Za-z]{3}$/.test(raw)?symbolOf(raw.toUpperCase()):raw;
 };

@@ -3,6 +3,8 @@
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {prisma} from './prisma';
 import {checkRateLimit,clientIp} from './rate-limit';
+import {logEvent} from './observability'; // next143
+import {maskedActorIdentity} from './whatsapp-otp-shared'; // dec31-next118: reserved phone-only actor masked (display only; stored createdBy stays the revoke identity key)
 
 export const API_SCOPES=['read:products','read:orders','read:customers','write:orders','write:products'] as const;
 export type ApiScope=typeof API_SCOPES[number];
@@ -30,7 +32,7 @@ export async function authenticateApiKey(req:Request,slug?:string):Promise<{ctx:
  let key:any;
  try{key=await (prisma as any).apiKey.findUnique({where:{keyHash:hashApiKey(raw)},
   include:{store:{include:{owner:{select:{status:true}}}}}})}
- catch(e:any){console.error('[api-keys] lookup failed:',e?.code||'',e instanceof Error?e.message:e);
+ catch(e:any){logEvent('error','api_keys.lookup_failed',{err:e?.code||'',message:e instanceof Error?e.message:String(e)});
   // DB failure is not "invalid key": it told integrations to rotate a
   // good key and burned the per-IP failed-auth flood bucket.
   return{error:'API key check failed. Try again in a moment.',status:503}}
@@ -59,7 +61,7 @@ export async function authenticateApiKey(req:Request,slug?:string):Promise<{ctx:
 }
 export const hasScope=(ctx:ApiKeyCtx,s:ApiScope)=>ctx.scopes.includes(s);
 export function apiKeyDto(k:any){return{id:k.id,name:k.name,prefix:k.prefix,scopes:parseScopes(k.scopes),
- createdBy:k.createdBy,lastUsedAt:k.lastUsedAt,expiresAt:k.expiresAt,revokedAt:k.revokedAt,createdAt:k.createdAt}}
+ createdBy:maskedActorIdentity(k.createdBy),lastUsedAt:k.lastUsedAt,expiresAt:k.expiresAt,revokedAt:k.revokedAt,createdAt:k.createdAt}}
 
 /* ---- API v1 response DTOs (allowlist, never raw Prisma rows) ----
    Raw rows leaked spendable/internal fields to any scoped key:

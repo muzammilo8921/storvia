@@ -44,7 +44,8 @@ const RESOURCE_KIND: Record<string, EmptyKind> = {
   subscribers: 'subscribers', posts: 'posts', reviews: 'reviews', staff: 'staff',
 };
 export function emptyKindForResource(resource: string): EmptyKind {
-  return RESOURCE_KIND[resource] ?? 'generic';
+  // dec30-next78: RESOURCE_KIND['constructor'] is a function kind.
+  return Object.prototype.hasOwnProperty.call(RESOURCE_KIND, resource) ? RESOURCE_KIND[resource] : 'generic';
 }
 
 export interface ResolvedEmpty extends EmptyPreset { filtered: boolean }
@@ -58,7 +59,8 @@ export function resolveEmptyState(
   kind: EmptyKind | string = 'generic',
   opts: { filtered?: boolean; title?: string; description?: string; icon?: string } = {},
 ): ResolvedEmpty {
-  const preset = EMPTY_PRESETS[kind as EmptyKind] ?? EMPTY_PRESETS.generic;
+  const preset = Object.prototype.hasOwnProperty.call(EMPTY_PRESETS, kind)
+    ? EMPTY_PRESETS[kind as EmptyKind] : EMPTY_PRESETS.generic;
   if (opts.filtered) {
     return {
       icon: opts.icon ?? 'search',

@@ -1,0 +1,8 @@
+/* dec31-next137 adaa: Inventory Price/Value/KPI money labels
+   ("Rs 52,980 (+2 unknown)", "Price unknown") wrap instead of
+   clipping or pushing the table sideways on mobile. */
+.inv-money137 {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-width: 0;
+}

@@ -21,7 +21,8 @@ export function taxRegionTextIssues(text:string):string[]{
   if(seen.has(key))issues.push(`Duplicate region "${region}" — saving will be rejected until one line is removed.`);
   seen.set(key,region);
  }
- return issues;
+ /* Same bad line twice warned twice, identical (next92 probe). */
+ return [...new Set(issues)];
 }
 
 const fmt=(n:number)=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -32,13 +33,19 @@ const fmt=(n:number)=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumF
  * taxRegionRates, shippingFee, currency). Renders nothing when tax is off.
  */
 export function TaxPreview({s}:{s:any}){
- if(!s?.taxEnabled)return null;
- const currency=typeof s.currency==='string'&&s.currency?s.currency:'Rs';
- const regionText=s.taxRegionRatesText??'';
+ if(s?.taxEnabled!==true)return null; // "FALSE" previewed tax as on
+ const currency=typeof s.currency==='string'&&s.currency.trim()?s.currency.trim().slice(0,12):'Rs';
+ const regionText=typeof s.taxRegionRatesText==='string'?s.taxRegionRatesText:'';
  const issues=taxRegionTextIssues(regionText);
  const typed=parseRegionRatesText(regionText);
  // Before the seller types, regionText is unset and saved rates live on s.
- const rates:{region:string;rate:number}[]=s.taxRegionRatesText==null?(Array.isArray(s.taxRegionRates)?s.taxRegionRates:[]):typed;
+ const rawRates:{region:string;rate:number}[]=s.taxRegionRatesText==null?(Array.isArray(s.taxRegionRates)?s.taxRegionRates:[]):typed;
+ // Corrupt rows (null / object region) crashed the preview.
+ const seenR=new Set<string>();
+ const rates=rawRates.filter(r=>r&&typeof r==='object'&&typeof r.region==='string'&&r.region.trim()
+   &&Number.isFinite(Number(r.rate))&&!seenR.has(r.region.trim().toLowerCase())
+   &&(seenR.add(r.region.trim().toLowerCase()),true))
+   .map(r=>({region:r.region.trim(),rate:Math.min(100,Math.max(0,Number(r.rate)))}));
  const settings={...s,taxRegionRates:rates};
  const shipping=Math.max(0,Number(s.shippingFee)||0);
  const base=computeTax(settings,{taxable:1000,shipping});
@@ -46,8 +53,10 @@ export function TaxPreview({s}:{s:any}){
  const row=(label:string,value:string,bold=false)=>(
   <div style={{display:'flex',justifyContent:'space-between',gap:16,padding:'3px 0',fontWeight:bold?700:400}}>
    <span>{label}</span><span>{value}</span></div>);
- return <div role="status" aria-live="polite" style={{
-   marginTop:14,padding:'14px 16px',borderRadius:16,fontSize:13.5,lineHeight:1.5,
+ /* No aria-live: preview recomputes per keystroke, so a screen
+    reader announced the whole preview on every digit typed. */
+ return <div style={{
+   marginTop:14,padding:'14px 16px',borderRadius:16,fontSize:13,lineHeight:1.5,
    background:'rgba(255,255,255,.55)',border:'1px solid rgba(132,204,22,.45)',
    boxShadow:'0 8px 24px rgba(101,163,13,.10)',backdropFilter:'blur(10px)'}}>
   <b>Tax preview</b> <span className="muted">— example order of {currency} 1,000

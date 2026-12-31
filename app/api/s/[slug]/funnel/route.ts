@@ -6,6 +6,7 @@ import { clientIp } from '@/lib/rate-limit';
 import { sharedRateLimited } from '@/lib/auth-guard';
 import { isFunnelStep, recordFunnelEvent } from '@/lib/analytics-funnel';
 import {jsonRoute} from '@/lib/api-error';
+import {isStorefrontClosed,STOREFRONT_CLOSED_SELECT} from '@/lib/tenant'; // dec31-next112
 import {liveProductWhere} from '@/lib/products';
 import {verifyOrderProof} from '@/lib/order-proof';
 
@@ -18,6 +19,13 @@ export const dynamic = 'force-dynamic';
  *  with the signed order proof checkout issued, once per order. */
 async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
+  // dec30-next96: canonical slug shape (slugify/rename: lowercase,
+  // single hyphens, <=60) BEFORE minting any limiter bucket. Rotating
+  // garbage/long slugs otherwise minted an in-memory bucket + a DB
+  // RateLimitBucket row per slug and filled the limiter map (see
+  // lib/rate-limit). Same 404 as an unknown store: no oracle.
+  if (slug.length > 60 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
+    return NextResponse.json({ error: 'Store not found.' }, { status: 404 });
   const ip = clientIp(req.headers);
   if (!rateLimit(`funnel:${ip}:${slug}`, 120, 60_000))
     return NextResponse.json({ ok: false }, { status: 429 });
@@ -30,9 +38,9 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   if (!body || !isFunnelStep(body.step))
     return NextResponse.json({ error: 'Invalid step.' }, { status: 400 });
   const store = await prisma.store.findUnique({
-    where: { slug }, select: { id: true, status: true },
+    where: { slug }, select: { id: true, ...STOREFRONT_CLOSED_SELECT },
   });
-  if (!store || store.status !== 'active')
+  if (!store || isStorefrontClosed(store)) // dec31-next112
     return NextResponse.json({ error: 'Store not found.' }, { status: 404 });
   let productId: string | undefined;
   if ((body.step === 'product_view' || body.step === 'add_to_cart') && typeof body.productId === 'string') {

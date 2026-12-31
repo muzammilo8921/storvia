@@ -1,15 +1,19 @@
 'use client';
 import CustomSelect from './custom-select';
+import {timedFetch,isTimeoutErr} from '@/lib/timed-fetch';
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import type {OwnerTheme} from '@/lib/owner-themes';
 import {themeImage} from '@/lib/theme-images';
+import {THEME_PRESETS} from '@/lib/themes';
+import {parseColor} from '@/lib/theme-editor';
+import {matchSearch,digitsOnly,pasteTrimmed} from '@/lib/text-fold';
 import {toast} from './toast';
 import {useConfirm} from './modal-drawer';
 
 export type OwnerThemeStore = {id:string;name:string;slug:string;plan:string;status:string;ownerEmail:string;preset:string};
 const FONTS=['Inter, system-ui, sans-serif',"'Segoe UI', sans-serif",'Georgia, serif','Verdana, sans-serif',"'Trebuchet MS', sans-serif",'Arial, sans-serif'];
-const isHex=(v:any)=>/^#[0-9a-fA-F]{6}$/.test(String(v||''));
+const isHex=(v:any)=>!!parseColor(String(v||''));
 const lum=(h:string)=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
 const contrast=(a:string,b:string)=>{if(!isHex(a)||!isHex(b))return 0;const[x,y]=[lum(a),lum(b)].sort((m,n)=>n-m);return (x+.05)/(y+.05)};
 /* Wrong-type name/desc/usage crashed owner themes ERROR 500
@@ -69,7 +73,9 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
   const router=useRouter();
   /* NaN/-2 store counts rendered literally (next45 probe). */
   /* totalStores:true printed "1" (Number(true)). */
-  const countOrDash=(v:any)=>typeof v!=='boolean'&&v!=null&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0?String(Math.round(Number(v))):'—';
+  /* 1e21 stores printed "1e+21" as fact (next71 probe) — cap
+     like owner plan counts (next59/60). */
+  const countOrDash=(v:any)=>typeof v!=='boolean'&&v!=null&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0?String(Math.min(Math.round(Number(v)),10000000)):'—';
   const totalStores=countOrDash(totalStoresRaw),customised=countOrDash(customisedRaw);
   const confirmRaw=useConfirm();
   /* busy is set only after a confirm, so a double-tap on Reset/
@@ -104,12 +110,12 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
     const isDef=yes(t.isDefault)&&!seenDefault; /* " TRUE "/'1' read Disabled/not-default (next50) */
     if(isDef)seenDefault=true;
     const th=t.theme;const hex=(x:any,fb:string)=>isHex(x)?x:fb;
-    return {...t,key:t.key.trim(),name:txt(t.name).trim()?txt(t.name):t.key.trim(),desc:txt(t.desc),
+    return {...t,key:t.key.trim(),name:txt(t.name).trim()?txt(t.name).trim().slice(0,80):t.key.trim(),desc:txt(t.desc).trim().slice(0,200), /* 300-char name printed whole (next72) */
     enabled:yes(t.enabled),
     isDefault:isDef,
     builtin:yes(t.builtin),
-    usage:typeof t.usage!=='boolean'&&Number.isFinite(Number(t.usage))?Math.max(0,Math.round(Number(t.usage))):0,
-    version:typeof t.version!=='boolean'&&Number.isFinite(Number(t.version))?Math.max(1,Math.round(Number(t.version))):1,
+    usage:typeof t.usage!=='boolean'&&Number.isFinite(Number(t.usage))?Math.min(10000000,Math.max(0,Math.round(Number(t.usage)))):0,
+    version:typeof t.version!=='boolean'&&Number.isFinite(Number(t.version))?Math.min(100000,Math.max(1,Math.round(Number(t.version)))):1,
     theme:{...th,primary:hex(th.primary,'#111827'),accent:hex(th.accent,'#0058a3'),
      background:hex(th.background,'#ffffff'),text:hex(th.text,'#111111'),
      font:txt(th.font).trim()?txt(th.font):FONTS[0],
@@ -127,7 +133,7 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
   const [editing,setEditing]=useState<string|null>(null); // key, 'new', or null
   const [form,setForm]=useState<any>(blank);
   const [assignStore,setAssignStore]=useState<Record<string,string>>({});
-  const [pw,setPw]=useState('');const [showPw,setShowPw]=useState(false);
+  const [pw,setPw]=useState('');const [showPw,setShowPw]=useState(false);const [capsOn,setCapsOn]=useState(false);
   const [q,setQ]=useState('');const [selected,setSelected]=useState<string>('');const [filter,setFilter]=useState<'all'|'enabled'|'custom'|'default'|'used'>('all');
   const editorRef=useRef<HTMLDivElement>(null);const nameRef=useRef<HTMLInputElement>(null);const pwRef=useRef<HTMLInputElement>(null);
   const searchRef=useRef<HTMLInputElement>(null);
@@ -186,9 +192,12 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
     }
     setBusy(label);setMsg('');setErr('');
     try{
-      const r=await fetch('/api/owner/themes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...payload,...(sensitive?{password:pw}:{})})});
+      const r=await timedFetch('/api/owner/themes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...payload,...(sensitive?{password:pw}:{})})});
       const d=await r.json().catch(()=>({}));
-      if(!r.ok||!d.ok)throw new Error(txt(d.error)||'Request failed.');
+      /* ok:"false" is truthy: Duplicate read as done under an
+         invented 300-char server message (next62 probe). Real
+         boolean ok only, error capped, success in our own words. */
+      if(!r.ok||d?.ok!==true)throw Object.assign(new Error(txt(d?.error).trim().slice(0,200)||'Request failed.'),{status:r.status});
       /* Ok with no theme list read "Saved." over a stale catalog —
          the next Activate/Delete could act on a gone theme. */
       /* Empty/all-invalid list wiped the catalog to "0 of 0 shown"
@@ -203,17 +212,186 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
          and keep the old catalog + open editor. */
       const freshKey=(action==='duplicate'||action==='create')
        ?cleaned.find(t=>!themes.some(x=>x.key===t.key))?.key:undefined;
-      const verified=cleaned.length>0&&cleaned.some(t=>t.isDefault)
+      /* Activate echo defaulting a DISABLED theme read "now the
+         default" with Customize on it (next66 probe); update echo
+         name right but desc/colours stale read "Saved." and closed
+         the editor (next54 name guard, one layer deeper). */
+      const upd=action==='update'?cleaned.find(t=>t.key===payload.key):null;
+      const srcTheme=action==='duplicate'?themes.find(t=>t.key===payload.key):null;
+      const inp=payload.input||{};const inTh=inp.theme||{};
+      /* Duplicate echo flipping the default to another theme read
+         "Duplicated as…" with Customize moved (next67 probe);
+         next66 only checked the default on Activate. The default
+         must stay enabled, and only Activate may move it. */
+      const prevDefault=themes.find(t=>t.isDefault)?.key;
+      /* Echo list quietly dropping/adding a theme (toggle/reset/
+         Activate returning a catalog missing one theme) replaced
+         the catalog under a success banner — the key set may only
+         change by the one theme this action adds or deletes. */
+      const oldKeys=new Set(themes.map(t=>t.key));
+      const newKeys=cleaned.map(t=>t.key);
+      const keySetOk=action==='delete'
+       ?cleaned.length===themes.length-1
+        &&newKeys.every(k=>oldKeys.has(k)&&k!==payload.key)
+       :(action==='duplicate'||action==='create')
+       ?cleaned.length===themes.length+1
+        &&[...oldKeys].every(k=>newKeys.includes(k))
+       :cleaned.length===themes.length
+        &&newKeys.every(k=>oldKeys.has(k));
+      /* Toggle echo disabling Minimal correctly but also renaming
+         + disabling Bold replaced the catalog under "Theme
+         disabled" (next74 probe) — themes this action did not
+         touch must come back unchanged (name/desc/enabled/
+         built-in/design/preset; only Activate may move default,
+         only the target may change on update/reset/toggle). */
+      const othersOk=cleaned.every(t=>{
+       if(freshKey&&t.key===freshKey)return true;
+       const prev=themes.find(x=>x.key===t.key);if(!prev)return false;
+       const isTarget=t.key===payload.key;
+       if(isTarget&&['update','reset'].includes(action))return true;
+       return t.name===prev.name&&t.desc===prev.desc
+        &&t.builtin===prev.builtin
+        &&(t.enabled===prev.enabled||(isTarget&&action==='toggle'))
+        &&(t.isDefault===prev.isDefault||action==='setDefault')
+        &&['primary','accent','background','text','font','headerStyle','cardStyle','preset','heroImage']
+          .every(k=>String((t.theme as any)[k]??'')===String((prev.theme as any)[k]??''))
+        /* Usage/version/hero flips on an untouched theme read
+           "Theme disabled" with Bold at 5000 stores (next75
+           probe; next74 compared name/design only). */
+        &&t.usage===prev.usage&&t.version===prev.version
+        &&Number(t.theme.radius)===Number(prev.theme.radius);});
+      /* List perfect but action:"delete" + status:"pending" +
+         pending:true on a Duplicate read "Duplicated as…" and
+         the copy appeared (next83 probe) — present top-level
+         action/state must be this action, finished. */
+      /* List perfect but error + success:false + deleted read
+         "Duplicated as…" and the copy appeared (next84). */
+      const aliasBad=(typeof d?.error==='string'&&!!d.error.trim())
+       ||d?.success===false||d?.failed===true||d?.deleted===true
+       ||(d?.action!=null&&(typeof d.action!=='string'
+         ||d.action.trim()!==action))
+       ||(d?.pending!=null&&d.pending!==false)
+       ||(d?.confirming!=null&&d.confirming!==false)
+       ||(d?.status!=null&&(typeof d.status!=='string'
+         ||['pending','confirming','failed','cancelled','canceled',
+          'expired','disputed','refunded'].includes(d.status.trim().toLowerCase())));
+      const verified=!aliasBad&&cleaned.length>0&&keySetOk&&othersOk&&cleaned.some(t=>t.isDefault)
+       &&cleaned.find(t=>t.isDefault)?.enabled===true
+       &&(action==='setDefault'||!prevDefault
+        ||cleaned.find(t=>t.isDefault)?.key===prevDefault)
        &&(action!=='setDefault'||cleaned.find(t=>t.isDefault)?.key===payload.key)
        &&(action!=='delete'||!cleaned.some(t=>t.key===payload.key))
        &&(action!=='toggle'||cleaned.find(t=>t.key===payload.key)?.enabled===payload.enabled)
-       &&(action!=='reset'||cleaned.some(t=>t.key===payload.key))
+       /* Reset echo still carrying edited name/colours read
+          "restored to its original design" (next73 probe) — a
+          reset echoes the built-in preset exactly, enabled. */
+       &&(action!=='reset'||(()=>{const preset=THEME_PRESETS.find(p=>p.key===payload.key);
+         const got=cleaned.find(t=>t.key===payload.key);
+         return !!preset&&!!got&&got.builtin===true&&got.enabled===true
+          &&got.name.trim()===preset.name&&got.desc.trim()===preset.desc.trim()
+          &&['primary','accent','background','text'].every(k=>
+           String(got.theme[k]).toLowerCase()===String((preset.theme as any)[k]).toLowerCase())
+          &&got.theme.font===(preset.theme as any).font
+          &&got.theme.headerStyle===(preset.theme as any).headerStyle
+          &&got.theme.cardStyle===(preset.theme as any).cardStyle
+          &&Number(got.theme.radius)===Number((preset.theme as any).radius)
+          &&got.theme.preset===String(payload.key).toLowerCase()
+          /* Reset echo with a swapped hero image, usage 5000 and
+             version 999 read "restored to its original design"
+             (next78 probe) — a reset restores the preset art and
+             moves neither usage nor version backwards/forwards
+             beyond the prior row. */
+          &&String((got.theme as any).heroImage??'')
+           ===String((preset.theme as any).heroImage??'')
+          &&got.usage===themes.find(t=>t.key===payload.key)?.usage
+          &&got.version===(themes.find(t=>t.key===payload.key)?.version??0)+1;})())
        /* Update echo still carrying the OLD name read "Saved."
           while the catalog kept the old name (next54 probe) —
           the renamed theme must come back renamed. */
-       &&(action!=='update'||cleaned.find(t=>t.key===payload.key)?.name.trim()
-         ===txt(payload.input?.name).trim())
-       &&(!['duplicate','create'].includes(action)||!!freshKey);
+       /* Name/desc longer than the catalog caps (80/200) echoed
+          sliced read "could not refresh" though the save landed
+          (next77 probe) — compare capped, like the server. */
+       &&(action!=='update'||(!!upd&&upd.name.trim()===txt(inp.name).trim().slice(0,80)
+        &&upd.desc.trim()===txt(inp.desc).trim().slice(0,200)
+        &&['primary','accent','background','text'].every(k=>
+         String(upd.theme[k]).toLowerCase()===String(inTh[k]||'').toLowerCase())
+        &&upd.theme.font===txt(inTh.font)
+        &&upd.theme.headerStyle===txt(inTh.headerStyle).trim().toLowerCase()
+        &&upd.theme.cardStyle===txt(inTh.cardStyle).trim().toLowerCase()
+        /* Radius 12.5 echoed rounded to 13 read stale (next77). */
+        &&Number(upd.theme.radius)===Math.min(Math.max(Math.round(Number(inTh.radius)),0),40)
+        /* Server theme.preset is always the theme's own key; an
+           echo naming another preset lays the storefront out as
+           that theme under "Saved." (next70 shape). */
+        &&upd.theme.preset===String(payload.key).trim().toLowerCase()
+        /* Update echo usage/hero flip read "Saved." (next75 shape)
+           — editing a design moves neither. Version may bump. */
+        &&upd.usage===themes.find(t=>t.key===payload.key)?.usage
+        &&String((upd.theme as any).heroImage??'')
+         ===String((themes.find(t=>t.key===payload.key)?.theme as any)?.heroImage??'')
+        /* Update echo flipping the Active built-in to a custom
+           theme at version 999 read "Saved." — it became
+           deletable and sellers saw a phantom update (next79
+           probe). Editing a design moves neither builtin/
+           enabled/default, and version steps by one (server). */
+        &&upd.builtin===themes.find(t=>t.key===payload.key)?.builtin
+        &&upd.enabled===themes.find(t=>t.key===payload.key)?.enabled
+        &&upd.isDefault===themes.find(t=>t.key===payload.key)?.isDefault
+        &&upd.version===(themes.find(t=>t.key===payload.key)?.version??0)+1))
+       &&(action!=='create'||(!!freshKey
+        &&cleaned.find(t=>t.key===freshKey)?.name.trim()===txt(inp.name).trim().slice(0,80)
+        &&cleaned.find(t=>t.key===freshKey)?.desc.trim()===txt(inp.desc).trim().slice(0,200)
+        &&['primary','accent','background','text'].every(k=>
+         String(cleaned.find(t=>t.key===freshKey)?.theme[k]).toLowerCase()===String(inTh[k]||'').toLowerCase())
+        /* Create echo colours right but font/header/radius swapped
+           read "created" over a different design (next69 shape,
+           duplicate twin below). */
+        &&cleaned.find(t=>t.key===freshKey)?.theme.font===txt(inTh.font)
+        &&cleaned.find(t=>t.key===freshKey)?.theme.headerStyle===txt(inTh.headerStyle).trim().toLowerCase()
+        &&cleaned.find(t=>t.key===freshKey)?.theme.cardStyle===txt(inTh.cardStyle).trim().toLowerCase()
+        &&Number(cleaned.find(t=>t.key===freshKey)?.theme.radius)
+         ===Math.min(Math.max(Math.round(Number(inTh.radius)),0),40)
+        /* New theme echoed with another theme's preset, disabled,
+           or as a built-in read "created" though sellers could
+           not pick it / got another layout (next70 probe). */
+        &&cleaned.find(t=>t.key===freshKey)?.theme.preset===String(freshKey).toLowerCase()
+        &&cleaned.find(t=>t.key===freshKey)?.enabled===true
+        &&cleaned.find(t=>t.key===freshKey)?.builtin===false))
+       /* Duplicate echo adding a copy of a DIFFERENT theme
+          ("Minimal copy" for a Studio duplicate) read
+          "Duplicated as Minimal copy" (next68 probe) — the copy
+          must be this theme's copy: name, desc and colours. */
+       &&(action!=='duplicate'||(!!freshKey&&!!srcTheme
+        &&cleaned.find(t=>t.key===freshKey)?.name.trim()===`${srcTheme.name} copy`.slice(0,60).trim()
+        &&cleaned.find(t=>t.key===freshKey)?.desc.trim()===srcTheme.desc.trim()
+        &&['primary','accent','background','text'].every(k=>
+         String(cleaned.find(t=>t.key===freshKey)?.theme[k]).toLowerCase()===String(srcTheme.theme[k]).toLowerCase())
+        /* Copy name/desc/colours right but font/header/card/radius
+           swapped read "Duplicated as Studio copy" over a different
+           design (next69 probe). */
+        &&cleaned.find(t=>t.key===freshKey)?.theme.font===srcTheme.theme.font
+        &&cleaned.find(t=>t.key===freshKey)?.theme.headerStyle===srcTheme.theme.headerStyle
+        &&cleaned.find(t=>t.key===freshKey)?.theme.cardStyle===srcTheme.theme.cardStyle
+        &&Number(cleaned.find(t=>t.key===freshKey)?.theme.radius)===Number(srcTheme.theme.radius)
+        /* Copy name/design right but preset naming Minimal (its
+           layout) or the copy disabled read "Duplicated as Studio
+           copy" though sellers got another layout / could not
+           pick it at all (next70 probes). Server preset is the
+           copy's own key; a new copy is enabled, not built-in. */
+        &&cleaned.find(t=>t.key===freshKey)?.theme.preset===String(freshKey).toLowerCase()
+        &&cleaned.find(t=>t.key===freshKey)?.enabled===true
+        &&cleaned.find(t=>t.key===freshKey)?.builtin===false
+        &&String((cleaned.find(t=>t.key===freshKey)?.theme as any)?.heroImage??'')
+         ===String((srcTheme.theme as any).heroImage??'')))
+       /* New copy/create echoed already used by 5000 stores read
+          "Duplicated" and could never be deleted (next71 probe)
+          — a theme that just appeared has no stores yet. */
+       &&(!['duplicate','create'].includes(action)
+        ||(!!freshKey&&cleaned.find(t=>t.key===freshKey)?.usage===0
+         /* New copy echoed at version 999 read "Duplicated as
+            Studio copy · Default V999" (next76 probe) — a theme
+            that just appeared is version 1 (server sets it). */
+         &&cleaned.find(t=>t.key===freshKey)?.version===1));
       if(!verified){const m='Done — but the theme list could not refresh and may be out of date. Reload before acting on a theme again.';
        setErr(m);toast.warning(m);return;}
       setThemes(cleaned);
@@ -223,7 +401,16 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
          the owner tapped Duplicate again. Select the new key and
          clear the filter/search hiding it. */
       if(freshKey){setSelected(freshKey);setQ('');setFilter('all');}
-      setMsg(txt(d.message)||'Saved.');
+      const freshName=freshKey?cleaned.find(t=>t.key===freshKey)?.name.slice(0,80):'';
+      const selName=cleaned.find(t=>t.key===payload.key)?.name.slice(0,80)||'Theme';
+      const ownMsg=action==='duplicate'?`Duplicated as \u201c${freshName}\u201d.`
+       :action==='create'?`Theme \u201c${freshName}\u201d created.`
+       :action==='update'?'Saved. Active stores keep their snapshot; sellers see \u201cUpdate available\u201d and update themselves.'
+       :action==='delete'?'Custom theme deleted.'
+       :action==='toggle'?(payload.enabled?'Theme enabled for stores.':'Theme disabled \u2014 hidden from pickers; existing stores are unchanged.')
+       :action==='setDefault'?`\u201c${selName}\u201d is now the default theme for new stores.`
+       :action==='reset'?'Built-in theme restored to its original design.':'Saved.';
+      setMsg(ownMsg);
       /* Activate unmounts the tapped button (Customize takes its
          place): land on Customize, not <body>. */
       if(action==='setDefault')setTimeout(()=>{
@@ -245,8 +432,16 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
       if(sensitive){setPw('');setShowPw(false);}router.refresh();
       // Toast as well as the inline banner: actions start from cards far
       // down the grid, where the banner at the top is off-screen.
-      toast.success(txt(d.message)||'Saved.');
-    }catch(e:any){setErr(e.message||'Request failed.');toast.error(e.message||'Request failed.')}finally{setBusy('')}
+      toast.success(ownMsg);
+    }catch(e:any){/* Network drop (next88): "Failed to fetch" raw, and
+       the change may have landed — confirm nothing, name the check. */
+      /* 403 expired session read bare "Owner only." (next96). */
+      const m=(isTimeoutErr(e)||e instanceof TypeError||/failed to fetch|load failed|network/i.test(String(e?.message||'')))
+       ?'Connection lost — that change could not be confirmed. Reload and check the catalogue before acting on it again.'
+       :e?.status===403?'Session expired — nothing was changed. Sign in again, then retry.'
+       :e?.status===429?'Too many tries — nothing was changed. Wait a few minutes, then retry.'
+       :(e.message||'Request failed.');
+      setErr(m);toast.error(m);router.refresh();}finally{setBusy('')}
   }
   const startEdit=async(t?:OwnerTheme)=>{
     /* + New / Customize during an in-flight Save: the save then
@@ -275,7 +470,10 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
   const setT=(k:string,v:any)=>setForm((f:any)=>({...f,theme:{...f.theme,[k]:v}}));
   /* Active first: Studio sat last below the fold, so Customize was
      hidden until the owner scrolled the sidebar (seller list fixed). */
-  const shown=themes.filter(t=>(t.name+' '+t.key+' '+t.desc).toLowerCase().replace(/\s+/g,' ').includes(q.trim().toLowerCase().replace(/\s+/g,' '))&&(filter==='all'||(filter==='enabled'&&t.enabled)||(filter==='custom'&&!t.builtin)||(filter==='default'&&t.isDefault)||(filter==='used'&&t.usage>0)))
+  /* Whole-phrase search: "luxe dark", "tags yellow", "dark-luxe"
+     found nothing though the theme exists (next90 probe) — every
+     word must match somewhere, folded like plan-assign. */
+  const shown=themes.filter(t=>matchSearch(t.name+' '+t.key+' '+t.desc,q)&&(filter==='all'||(filter==='enabled'&&t.enabled)||(filter==='custom'&&!t.builtin)||(filter==='default'&&t.isDefault)||(filter==='used'&&t.usage>0)))
    .sort((a,b)=>(b.isDefault?1:0)-(a.isDefault?1:0));
 
   /* Two custom themes can share a name: Activate/Duplicate/Delete
@@ -295,10 +493,10 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
   const color=(k:string,label:string)=><div><label>{label}</label><div className="row" style={{gap:6}}>
     {/* Invalid hex typed beside it made the picker fall back to
      black, reading as the chosen colour (editor guards this). */}
-    <input type="color" aria-label={`${label} colour picker`} value={isHex(form.theme[k])?form.theme[k]:'#ffffff'} onChange={e=>setT(k,e.target.value)} style={{width:46,height:44,minHeight:44,border:0,background:'none',padding:0}}/>
-    <input className="input" aria-label={`${label} colour hex`} style={{flex:1}} value={form.theme[k]} onChange={e=>setT(k,e.target.value)}/></div></div>;
+    <input type="color" aria-label={`${label} colour picker`} value={parseColor(form.theme[k])||'#ffffff'} onChange={e=>setT(k,e.target.value)} style={{width:46,height:44,minHeight:44,border:0,background:'none',padding:0}}/>
+    <input className="input" aria-label={`${label} colour hex`} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} style={{flex:1}} value={form.theme[k]} onChange={e=>setT(k,e.target.value)} onBlur={e=>{const p=parseColor(e.target.value);if(p&&p!==e.target.value)setT(k,p);}}/></div></div>;
 
-  return <div>
+  return <div dir="ltr">
     <style>{`.ot-glass{background:linear-gradient(160deg,rgba(255,255,255,.82),rgba(219,234,254,.55));backdrop-filter:blur(14px);border:1px solid rgba(59,130,246,.25);border-radius:18px;box-shadow:0 14px 34px rgba(15,23,42,.10)}
     .ot-btn{min-height:44px;border:1px solid rgba(15,23,42,.16);background:rgba(255,255,255,.75);border-radius:10px;padding:7px 12px;font-weight:650;cursor:pointer;font-size:13px}
     .ot-btn:hover{background:#fff}.ot-btn:disabled{opacity:.5;cursor:wait}.ot-danger{color:#b91c1c;border-color:rgba(185,28,28,.35)}
@@ -315,7 +513,8 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
     .ot-chip[aria-pressed="true"]{background:linear-gradient(90deg,#2563eb,#38bdf8);color:#fff;border-color:transparent;box-shadow:0 8px 20px rgba(37,99,235,.3)}
     .ot-swatch{width:26px;height:26px;border-radius:9px;border:2px solid rgba(255,255,255,.9);box-shadow:0 3px 9px rgba(15,23,42,.18);transition:transform .18s ease}
     .ot-swatch:hover{transform:scale(1.18) rotate(-4deg)}
-    @media (prefers-reduced-motion:reduce){.ot-card{animation:none}.ot-card:hover,.ot-btn:hover,.ot-chip:hover{transform:none}}`}</style>
+    @media (prefers-reduced-motion:reduce){.ot-card{animation:none}.ot-card:hover,.ot-btn:hover,.ot-chip:hover{transform:none}}
+    @media print{.ot-btn,.ot-chip,input,select{display:none!important}.ot-card{animation:none;box-shadow:none}}`}</style>
     <div className="grid grid3 ot-stats" style={{marginTop:18}}>
       <div className="card ot-glass"><p className="muted">Themes in catalog</p><div className="price">{themes.length}</div><p className="muted">{themes.filter(t=>t.enabled).length} enabled · {themes.filter(t=>!t.builtin).length} custom</p></div>
       <div className="card ot-glass"><p className="muted">Stores</p><div className="price">{totalStores}</div><p className="muted">{customised} with no preset (fully customised)</p></div>
@@ -324,7 +523,7 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
     {msg&&<p role="status" aria-live="polite" className="card" style={{marginTop:14,borderColor:'#86efac',background:'#f0fdf4'}}>{msg}</p>}
     {err&&<p role="alert" className="card" style={{marginTop:14,borderColor:'#fca5a5',background:'#fef2f2',color:'#991b1b'}}>{err}</p>}
     <div className="row" style={{marginTop:18,gap:10,flexWrap:'wrap'}}>
-      <input ref={searchRef} className="input" style={{maxWidth:'min(320px,100%)',flex:'1 1 200px',minWidth:0}} aria-label="Search themes" placeholder="Search themes…" value={q} onChange={e=>setQ(e.target.value)}/>
+      <input ref={searchRef} className="input" type="search" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search" style={{maxWidth:'min(320px,100%)',flex:'1 1 200px',minWidth:0}} aria-label="Search themes" placeholder="Search themes…" value={q} onChange={e=>setQ(e.target.value)}/>
       {(['all','enabled','custom','default','used'] as const).map(f=><button key={f} className="ot-chip" aria-pressed={filter===f} onClick={()=>setFilter(f)}>{f[0].toUpperCase()+f.slice(1)}</button>)}
       <span className="muted" style={{fontSize:12.5}}>{shown.length} of {themes.length} shown</span>
       {/* Searching/filtering away from the Active theme left no
@@ -334,23 +533,44 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
         onClick={()=>{setQ('');setFilter('all');
          setTimeout(()=>searchRef.current?.focus(),50);}}>Clear</button>}
       <span style={{display:'flex',gap:8,flex:'1 1 260px',maxWidth:'min(340px,100%)',minWidth:0}}>
-      <input ref={pwRef} className="input" type={showPw?'text':'password'} autoComplete="current-password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="Password to confirm changes" aria-label="Your password to confirm theme changes" style={{flex:1,minWidth:0,minHeight:44,margin:0,fontSize:16}}/>
+      <input ref={pwRef} className="input" type={showPw?'text':'password'} autoComplete="current-password" enterKeyHint="go" value={pw} onChange={e=>setPw(e.target.value)} onPaste={e=>pasteTrimmed(e,pw,setPw)} onKeyDown={e=>{if(e.key!=='Enter'||e.nativeEvent.isComposing||e.keyCode===229)return;e.preventDefault();
+        /* Enter here did nothing at all (next91 probe) — the owner
+           could not tell if the password was accepted. It confirms
+           the next tap, so say that instead of silence. */
+        if(pw){setErr('');setMsg('Password ready — tap Activate, Save or Delete to use it.');}
+        else{setMsg('');setErr('Enter your password to confirm changes.');}}} onKeyUp={e=>setCapsOn(!!e.getModifierState?.('CapsLock')||(/^[a-zA-Z]$/.test(e.key)&&(e.key===e.key.toUpperCase())!==e.shiftKey))} onBlur={()=>setCapsOn(false)} placeholder="Password to confirm changes" aria-label="Your password to confirm theme changes" style={{flex:1,minWidth:0,minHeight:44,margin:0,fontSize:16}}/>
       <button type="button" className="ot-btn" aria-pressed={showPw} aria-label={showPw?'Hide password':'Show password'} onClick={()=>setShowPw(v=>!v)} style={{minHeight:44,minWidth:64,flex:'none',borderRadius:12,fontWeight:700}}>{showPw?'Hide':'Show'}</button></span>
       <button className="btn ot-gold" onClick={()=>startEdit()}>+ New custom theme</button>
+      {capsOn&&<p role="status" style={{margin:0,fontWeight:700}}>Caps Lock is on — passwords are case-sensitive.</p>}
     </div>
 
     {editing&&<div ref={editorRef} className="card ot-glass" style={{marginTop:16,scrollMarginTop:90}}>
+      {/* Form stayed editable during Save: typing "Studio Two" while
+          "Studio One" was saving, then the save landed and closed
+          the editor — the newer edit vanished with no word (next85
+          probe shape; Cancel was already disabled for this). */}
+      <fieldset disabled={!!busy} style={{border:0,margin:0,padding:0,minWidth:0}}>
       <h2 style={{marginTop:0}}>{editing==='new'?'New custom theme':`Edit ${form.name||'theme'} — the Active theme`}</h2>
       <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(280px,100%),1fr))',gap:18}}>
         <div style={{display:'grid',gap:10}}>
-          <div><label htmlFor="ot-name">Theme name</label><input ref={nameRef} id="ot-name" className="input" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="e.g. Ocean Breeze"/></div>
-          <div><label htmlFor="ot-desc">Description</label><input id="ot-desc" className="input" value={form.desc} onChange={e=>setForm({...form,desc:e.target.value})} placeholder="Who is this theme for?"/></div>
+          <div><label htmlFor="ot-name">Theme name</label><input ref={nameRef} id="ot-name" className="input" autoComplete="off" maxLength={80} enterKeyHint="go" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} onKeyDown={e=>{if(e.key!=='Enter'||e.nativeEvent.isComposing||e.keyCode===229)return;e.preventDefault();
+            /* Enter in the name/description did nothing (next91
+               probe) though Save is the one clear next step. */
+            if(!busy&&badHex.length===0&&String(form.name||'').trim().length>=2&&!badRadius)
+             act(editing==='new'?'create':'update',editing==='new'?{input:form}:{key:editing,input:form},'save');
+            else setErr(badHex.length?'Enter #rrggbb colours before saving.':String(form.name||'').trim().length<2?'Name needs at least 2 characters.':'Radius must be 0–40.');}} placeholder="e.g. Ocean Breeze"/></div>
+          <div><label htmlFor="ot-desc">Description</label><input id="ot-desc" className="input" autoComplete="off" maxLength={200} enterKeyHint="go" value={form.desc} onChange={e=>setForm({...form,desc:e.target.value})} onKeyDown={e=>{if(e.key!=='Enter'||e.nativeEvent.isComposing||e.keyCode===229)return;e.preventDefault();
+            /* Enter in the name/description did nothing (next91
+               probe) though Save is the one clear next step. */
+            if(!busy&&badHex.length===0&&String(form.name||'').trim().length>=2&&!badRadius)
+             act(editing==='new'?'create':'update',editing==='new'?{input:form}:{key:editing,input:form},'save');
+            else setErr(badHex.length?'Enter #rrggbb colours before saving.':String(form.name||'').trim().length<2?'Name needs at least 2 characters.':'Radius must be 0–40.');}} placeholder="Who is this theme for?"/></div>
           <div className="grid" style={{gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:10}}>{color('primary','Primary')}{color('accent','Accent')}{color('background','Background')}{color('text','Text')}</div>
           <div><label>Font</label><CustomSelect className="input" aria-label="Font" value={form.theme.font} onChange={e=>setT('font',e.target.value)}>{[...new Set([form.theme.font,...FONTS])].map(f=><option key={f} value={f}>{String(f).split(',')[0].replace(/'/g,'')}</option>)}</CustomSelect></div>
           <div className="grid" style={{gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:10}}>
             <div><label>Header</label><CustomSelect className="input" aria-label="Header style" value={form.theme.headerStyle} onChange={e=>setT('headerStyle',e.target.value)}><option value="classic">Classic</option><option value="dark">Dark</option><option value="centered">Centered</option><option value="minimal">Minimal</option></CustomSelect></div>
             <div><label>Cards</label><CustomSelect className="input" aria-label="Card style" value={form.theme.cardStyle} onChange={e=>setT('cardStyle',e.target.value)}><option value="soft">Soft</option><option value="sharp">Sharp</option><option value="round">Round</option><option value="flat">Flat (Minimal)</option></CustomSelect></div>
-            <div><label htmlFor="ot-radius">Radius</label><input id="ot-radius" className="input" type="number" min={0} max={40} aria-label="Corner radius, 0 to 40" value={form.theme.radius} onChange={e=>setT('radius',e.target.value===''?'':Number(e.target.value))}/></div>
+            <div><label htmlFor="ot-radius">Radius</label><input id="ot-radius" className="input" type="text" inputMode="numeric" autoComplete="off" onWheel={e=>e.currentTarget.blur()} aria-label="Corner radius, 0 to 40" value={form.theme.radius} onChange={e=>{const v=digitsOnly(e.target.value);setT('radius',v===''?'':Number(v))}}/></div>
           </div>
           <div className="row" style={{gap:8}}>
             {badHex.length>0&&<p style={{color:'#b91c1c',fontSize:12.5,margin:0}}>Enter #rrggbb for: {badHex.join(', ')}</p>}
@@ -369,6 +589,7 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
             (no hero art, wrong sample) while its card showed Studio. */}
         <Preview t={{...form.theme,preset:editing==='new'?undefined:form.theme.preset}}/></div>
       </div>
+      </fieldset>
     </div>}
 
     {(()=>{const sel=shown.find(t=>t.key===selected)||shown.find(t=>t.isDefault)||shown[0];return shown.length>0&&sel&&<div style={{display:'grid',gridTemplateColumns:'minmax(0,344px) minmax(0,1fr)',gap:16,marginTop:18,alignItems:'start'}} className="ot-themes-wrap">
@@ -397,17 +618,17 @@ export function OwnerThemes({initialThemes,stores,totalStores:totalStoresRaw,cus
         </div>
         <Preview t={sel.theme}/>
         <div className="row" style={{gap:6,flexWrap:'wrap',marginTop:12}}>
-          <span className="pill">{sel.builtin?'built-in':'custom'}</span>
-          <span className="pill">{sel.enabled?'enabled':'disabled'}</span>
+          <span className="pill">{sel.builtin?'Built-in':'Custom'}</span>
+          <span className="pill">{sel.enabled?'Enabled':'Disabled'}</span>
           <span className="pill">{sel.usage} store{sel.usage===1?'':'s'}</span>
-          <span className="pill">default v{sel.version||1}</span>
+          <span className="pill">{sel.isDefault?`Default · v${sel.version||1}`:`Version ${sel.version||1}`}</span>
           {(['primary','accent','background','text'] as const).map(k=><span key={k} className="ot-swatch" title={`${k}: ${sel.theme[k]}`} style={{background:sel.theme[k]}}/>)}
         </div>
         <div className="row" style={{gap:6,flexWrap:'wrap',marginTop:12}}>
           <button className="ot-btn" disabled={!!busy} aria-label={`Duplicate ${sel.name}${nameTag(sel)}`} onClick={()=>act('duplicate',{key:sel.key},'dup'+sel.key)}>Duplicate</button>
           <button className="ot-btn" disabled={!!busy||(sel.enabled&&sel.isDefault)} aria-label={`${sel.enabled?'Disable':'Enable'} ${sel.name}${nameTag(sel)}`} title={sel.enabled&&sel.isDefault?'The active theme cannot be disabled — activate another first':undefined} onClick={()=>act('toggle',{key:sel.key,enabled:!sel.enabled},'tog'+sel.key)}>{sel.enabled?'Disable':'Enable'}</button>
-          {sel.builtin&&<button className="ot-btn" disabled={!!busy} aria-label={`Reset ${sel.name}${nameTag(sel)} to built-in defaults`} onClick={async()=>{if(await confirm({title:`Reset “${sel.name}” to its built-in defaults?`,description:'Any edits you made to this built-in theme will be discarded. Stores already using it keep their current look until the theme is applied again.',confirmLabel:'Reset theme',danger:true}))act('reset',{key:sel.key},'res'+sel.key)}}>Reset</button>}
-          {!sel.builtin&&<button className="ot-btn ot-danger" disabled={!!busy||sel.isDefault||sel.usage>0} aria-label={`Delete custom theme ${sel.name}${nameTag(sel)}`} title={sel.isDefault?'The Active theme cannot be deleted — activate another first':sel.usage>0?`Used by ${sel.usage} store${sel.usage===1?'':'s'} — cannot delete`:undefined} onClick={async()=>{if(await confirm({title:`Delete custom theme “${sel.name}”?`,description:'This theme disappears from the catalog and pickers. This cannot be undone.',confirmLabel:'Delete theme',danger:true}))act('delete',{key:sel.key},'del'+sel.key)}}>Delete</button>}
+          {sel.builtin&&<button className="ot-btn" disabled={!!busy} aria-label={`Reset ${sel.name}${nameTag(sel)} to built-in defaults`} onClick={async()=>{if(!pw){act('reset',{key:sel.key},'res'+sel.key);return;}if(await confirm({title:`Reset “${sel.name}” to its built-in defaults?`,description:'Any edits you made to this built-in theme will be discarded. Stores already using it keep their current look until the theme is applied again.',confirmLabel:'Reset theme',danger:true}))act('reset',{key:sel.key},'res'+sel.key)}}>Reset</button>}
+          {!sel.builtin&&<button className="ot-btn ot-danger" disabled={!!busy||sel.isDefault||sel.usage>0} aria-label={`Delete custom theme ${sel.name}${nameTag(sel)}`} title={sel.isDefault?'The Active theme cannot be deleted — activate another first':sel.usage>0?`Used by ${sel.usage} store${sel.usage===1?'':'s'} — cannot delete`:undefined} onClick={async()=>{if(!pw){act('delete',{key:sel.key},'del'+sel.key);return;}if(await confirm({title:`Delete custom theme “${sel.name}”?`,description:'This theme disappears from the catalog and pickers. This cannot be undone.',confirmLabel:'Delete theme',danger:true}))act('delete',{key:sel.key},'del'+sel.key)}}>Delete</button>}
         </div>
         {/* Disabled Delete/Disable reasons were title-only — phones
             have no hover, so the dead button explained nothing. */}

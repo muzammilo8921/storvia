@@ -25,7 +25,12 @@ function storeSlugOf(raw:string){
 export function GuestSupportForm(){
  const [f,setF]=useState({name:'',email:'',category:'other',subject:'',body:'',storeSlug:'',website:''});
  const [msg,setMsg]=useState('');const [ok,setOk]=useState(false);const [busy,setBusy]=useState(false);
- const set=(k:string)=>(e:any)=>setF({...f,[k]:e.target.value});
+ // dec31-next119 (Zohaib public/mobile): validation message sits below
+ // Details, off screen when focus jumps to the bad field — mark that
+ // field aria-invalid (red ring in next119-zohaib.css) and describe
+ // it by the message, so the problem is visible where focus lands.
+ const [badField,setBadField]=useState('');
+ const set=(k:string)=>(e:any)=>{setF({...f,[k]:e.target.value});if(badField==='guest-'+k)setBadField('');};
  async function submit(e:any){e.preventDefault();if(busy)return;
   // Inline checks instead of the browser popup; typed text stays
   // in the form until the ticket actually sends.
@@ -39,28 +44,31 @@ export function GuestSupportForm(){
    const fid=!f.name.trim()?'guest-name'
     :!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())?'guest-email'
     :f.subject.trim().length<3?'guest-subject':'guest-body';
-   document.getElementById(fid)?.focus();return;}
-  setBusy(true);setMsg('');
+   setBadField(fid);document.getElementById(fid)?.focus();return;}
+  setBusy(true);setMsg('');setBadField('');
   try{
    const r=await fetch('/api/support',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...f,name:f.name.trim(),email:f.email.trim(),subject:f.subject.trim(),body:f.body.trim(),storeSlug:storeSlugOf(f.storeSlug)})});
-   await r.json().catch(()=>({})); // never show the raw server error
-   setOk(r.ok);
-   setMsg(r.ok?'Ticket sent. The reply will come to your email — check spam too.'
+   const d=await r.json().catch(()=>({})); // never show the raw server error
+   // dec30-next79: ok:false par bhi "Ticket sent" + form saaf ho jata tha
+   const sent=r.ok&&d?.ok===true;
+   setOk(sent);
+   setMsg(sent?'Ticket sent. The reply will come to your email — check spam too.'
+    :r.ok?'Ticket sent or not is not certain — check your email (spam too) before sending again. Your text is still here.'
     :r.status===429?'Too many tries. Wait a bit and send again — your text is still here.'
     :(r.status===400||r.status===422)?'Something looks off — check the email and subject, then send again. Your text is still here.'
     :'Ticket not sent yet. Try again in a bit — your text is still here.');
-   if(r.ok)setF({name:'',email:'',category:'other',subject:'',body:'',storeSlug:'',website:''});
-  }catch{setOk(false);setMsg('Connection problem — ticket not sent. Your text is still here, try again.')}
+   if(sent)setF({name:'',email:'',category:'other',subject:'',body:'',storeSlug:'',website:''});
+  }catch{setOk(false);setMsg('Connection problem — ticket may or may not have sent. Check your email (spam too) before sending again; your text is still here.')}
   setBusy(false);}
  return <form className="guest-form" onSubmit={submit} noValidate>
   <div className="guest-grid">
    <div>
     <label htmlFor="guest-name">Your name</label>
-    <input id="guest-name" className="input" required autoComplete="name" placeholder="Your name" value={f.name} onChange={set('name')}/>
+    <input id="guest-name" aria-invalid={badField==='guest-name'||undefined} aria-describedby={badField==='guest-name'?'guest-msg':undefined} name="name" className="input" required autoComplete="name" autoCapitalize="words" autoCorrect="off" spellCheck={false} enterKeyHint="next" placeholder="Your name" value={f.name} onChange={set('name')}/>
    </div>
    <div>
     <label htmlFor="guest-email">Email (reply goes here)</label>
-    <input id="guest-email" className="input" required type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" placeholder="name@gmail.com" value={f.email} onChange={set('email')}/>
+    <input id="guest-email" aria-invalid={badField==='guest-email'||undefined} aria-describedby={badField==='guest-email'?'guest-msg':undefined} className="input" required type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" enterKeyHint="next" placeholder="name@gmail.com" value={f.email} onChange={set('email')}/>
    </div>
    <div>
     <label htmlFor="guest-category">What is it about?</label>
@@ -70,17 +78,21 @@ export function GuestSupportForm(){
    </div>
    <div>
     <label htmlFor="guest-store">Store link <span style={{textTransform:'none',letterSpacing:0,fontWeight:650}}>(if you have one, optional)</span></label>
-    <input id="guest-store" className="input" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="your-store" value={f.storeSlug} onChange={set('storeSlug')}/>
+    <input id="guest-store" className="input" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next" placeholder="your-store" value={f.storeSlug} onChange={set('storeSlug')}/>
    </div>
   </div>
   <label htmlFor="guest-subject">Subject</label>
-  <input id="guest-subject" className="input" required minLength={3} maxLength={160} placeholder="What do you need help with?" value={f.subject} onChange={set('subject')}/>
+  <input id="guest-subject" aria-invalid={badField==='guest-subject'||undefined} aria-describedby={badField==='guest-subject'?'guest-msg':undefined} className="input" required minLength={3} maxLength={160} enterKeyHint="next" placeholder="What do you need help with?" value={f.subject} onChange={set('subject')}/>
+  {/* dec31-next124: a long paste truncated silently at 160 — count
+      appears only near the limit so the form stays minimal. */}
+  {f.subject.length>120&&<p className="guest-count" aria-hidden="true">{f.subject.length}/160</p>}
   <label htmlFor="guest-body">Details</label>
   <textarea id="guest-body" className="input" required minLength={5} maxLength={5000} rows={5}
-   aria-describedby="guest-body-hint" placeholder="Describe the problem — add the order number if you have one" value={f.body} onChange={set('body')}/>
+   aria-invalid={badField==='guest-body'||undefined} aria-describedby={badField==='guest-body'?'guest-body-hint guest-msg':'guest-body-hint'} placeholder="Describe the problem — add the order number if you have one" value={f.body} onChange={set('body')}/>
+  {f.body.length>4500&&<p className="guest-count" aria-hidden="true">{f.body.length}/5000</p>}
   <p className="field-hint" id="guest-body-hint">Never send your password or login code — Storvia never asks.</p>
   <input tabIndex={-1} autoComplete="off" aria-hidden="true" style={{display:'none'}} value={f.website} onChange={set('website')}/>
-  {msg&&<p className={`guest-msg ${ok?'ok':'err'}`} role={ok?'status':'alert'}>{msg}</p>}
+  {msg&&<p id="guest-msg" className={`guest-msg ${ok?'ok':'err'}`} role={ok?'status':'alert'}>{msg}</p>}
   <button className="btn" disabled={busy}>{busy?'Sending…':'Send ticket'}</button>
  </form>;
 }

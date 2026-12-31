@@ -22,7 +22,7 @@ export default function FaqPage() {
   // Signed-in nav/footer resolve client-side (useSignedIn), not hardcoded.
   return <div className="sv-home" id="top">
     <HomeNav user={false} base="/" />
-    <FaqSection headingAs="h1" />
+    <main><FaqSection headingAs="h1" /></main>
     <HomeFooter user={false} base="/" />
   </div>;
 }

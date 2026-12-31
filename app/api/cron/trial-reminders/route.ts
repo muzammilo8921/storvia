@@ -30,7 +30,7 @@ async function GETHandler(req:Request){
    console.error('[trial-reminders] deadline exceeded before page scan');break}
   const stores=await prisma.store.findMany({
    where:{status:'active'},
-   include:{owner:{select:{email:true,name:true}}},
+   include:{owner:{select:{email:true,name:true,emailVerifiedAt:true} as any}},
    orderBy:{id:'asc'},take:200,
    ...(cursor?{cursor:{id:cursor},skip:1}:{})});
   if(!stores.length)break;
@@ -95,8 +95,12 @@ async function GETHandler(req:Request){
    :access.level==='paused'
    ?`Your store "${store.name}" is paused. Your data is safe for 90 days. Choose a plan to go live again: ${link}`
    :`${access.banner||'Your free month is ending.'} Choose a plan: ${link}`;
-  const mail=await sendMail(store.owner.email,`Storvia: ${store.name}`,
-   `<div style="font-family:sans-serif"><p>${escapeHtml(text)}</p></div>`,text).catch(()=>null);
+  // dec31-next117: verified inbox only — an unverified given email
+  // (WhatsApp signup) must not receive billing mail; reserved
+  // .invalid never (mailer also refuses centrally). Claim row above
+  // still dedupes the day; sent flag stays false honestly.
+  const mail=(store.owner as any).emailVerifiedAt?await sendMail((store.owner as any).email,`Storvia: ${store.name}`,
+   `<div style="font-family:sans-serif"><p>${escapeHtml(text)}</p></div>`,text).catch(()=>null):null;
   await (prisma as any).auditLog.updateMany({where:{id:claim.id},
    data:{detail:JSON.stringify({day:today,sent:!!(mail as any)?.sent,daysLeft:access.daysLeft,graceDaysLeft:access.graceDaysLeft})}})
    .catch((e:any)=>{failed++;

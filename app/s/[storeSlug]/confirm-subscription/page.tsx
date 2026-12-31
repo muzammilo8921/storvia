@@ -5,6 +5,8 @@ import { privatePageMetadata } from '@/lib/seo';
 export const metadata = privatePageMetadata('Subscription confirm karein');
 export default async function Page({ params }: { params: Promise<{ storeSlug: string }> }) {
   const { storeSlug } = await params;
-  return <MarketingConsent roman mode="confirm" apiUrl={`/api/s/${storeSlug}/subscribe/confirm`}
-    backHref={`/s/${storeSlug}`} backLabel="Store par wapas jayein" />;
+  // dec30-next86: slug raw (space/backslash) consent guard se reject ho kar link murda tha
+  const enc=encodeURIComponent(storeSlug);
+  return <MarketingConsent roman mode="confirm" apiUrl={`/api/s/${enc}/subscribe/confirm`}
+    backHref={`/s/${enc}`} backLabel="Store par wapas jayein" />;
 }

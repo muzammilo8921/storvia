@@ -31,11 +31,17 @@ export type OrderCsvRow = {
 const money = (v: string) => {
   const cleaned = String(v).trim().replace(/,/g, '')
     .replace(/^(?:rs\.?|pkr|usd|\$|€|£)\s*/i, '').replace(/\s*(?:rs\.?|pkr|usd)$/i, '');
-  return /^-?\d+(?:\.\d+)?$/.test(cleaned) ? Number(cleaned) : NaN;
+  if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) return NaN;
+  const n = Number(cleaned);
+  // dec29-next60: overflow (Infinity) / underflow (nonzero -> 0 = free
+  // product / zeroed order total) cells are corrupt, callers error.
+  return Number.isFinite(n) && !(n === 0 && /[1-9]/.test(cleaned)) ? n : NaN;
 };
 // Strict whole quantity: parseInt("2abc")===2 / parseInt("2.9")===2 must
 // not silently become a stock-moving quantity.
-const qtyInt = (v: string) => (/^\d+$/.test(String(v).trim()) ? parseInt(String(v).trim(), 10) : NaN);
+const qtyInt = (v: string) => { const s = String(v).trim();
+  if (!/^\d+$/.test(s)) return NaN;
+  const n = parseInt(s, 10); return Number.isFinite(n) ? n : NaN; }; // dec29-next60 overflow
 export const ORDER_IMPORT_MAX_ITEMS_PER_ORDER = 500;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const ORDER_IMPORT_STATUSES = ['pending', 'confirmed', 'ready_for_pickup', 'shipped',

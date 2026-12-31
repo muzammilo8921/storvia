@@ -273,4 +273,63 @@
    pushed the preview pane sideways on a phone. */
 .mainHead p{overflow-wrap:anywhere}
 .layoutCta{overflow-wrap:anywhere;max-width:100%;box-sizing:border-box}
+/* next136: hero second button is an outline pill live; preset
+   .layoutCta fills (studio !important) turned it into a second
+   filled button with dark text on blue. */
+.layout .layoutCta.layoutCtaSec{background:transparent!important}
 .desc{overflow-wrap:anywhere}
+
+/* next89 print probe: Ctrl+P printed Import/Make Live/Customize/
+   Delete buttons + the password field (20 buttons, 1 input). Print
+   the theme list + preview, not the controls. */
+@media print{
+ .activate,.customize,.activateBig,.customizeBig,.importBtn,
+ .previewBtn,.deleteBtn,.browseBtn,.rowBtns,.pwLabel,.back{display:none!important}
+ .wrap{display:block}
+ .side{position:static;max-height:none;overflow:visible;backdrop-filter:none}
+ .main{backdrop-filter:none}
+ .wrap input,.pwBox{display:none!important}
+}
+
+/* next148 jan: LayoutPreview footer bottom bar mirrors live
+   .sv-f-bottom (next147/148) — contact+legal+social flow as one
+   wrapping set under a hairline divider on a phone, copyright on
+   its own last row; centered presets keep a centered bar. Compact
+   preview type stays (this is a picture, not tap targets).
+   Desktop untouched (wrapper display:contents). */
+.layout :global(.sv-th-bottom){display:contents}
+@media(max-width:760px){
+ .layout :global(.sv-th-bottom){display:flex;flex-wrap:wrap;align-items:center;
+  gap:8px 16px;margin-top:14px;padding-top:10px;
+  border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+ .layout :global(.sv-th-contact),.layout :global(.sv-th-legal),
+ .layout :global(.sv-th-social){display:contents!important}
+ .layout :global(.sv-th-copy){margin:0!important;flex:1 1 100%}
+ .layout[data-preset=elegant] :global(.sv-th-bottom),
+ .layout[data-preset=luxe] :global(.sv-th-bottom),
+ .layout[data-preset=rose] :global(.sv-th-bottom),
+ .layout[data-preset=zero] :global(.sv-th-bottom){justify-content:center}
+ .layout[data-preset=elegant] :global(.sv-th-copy),
+ .layout[data-preset=luxe] :global(.sv-th-copy),
+ .layout[data-preset=rose] :global(.sv-th-copy),
+ .layout[data-preset=zero] :global(.sv-th-copy){text-align:center}
+}
+/* next148 jan: Market/Studio/Pulse preview footers were unreadable
+   — globals.css has .theme-* .footer rules for only six presets,
+   so these three fell to inline primary background with the
+   layout's dark body text on top (Market #17202a on #131a22,
+   Studio #111 on #0058a3), while shoppers get the designed
+   footer from themes-distinct. Mirror the live footer colours
+   here; seller text colour still wins for body text (inline),
+   headings keep the preset colour exactly as live (!important
+   there too). */
+.layout[data-preset=market] :global(.footer){background:var(--sv-foot-bg,#131a22)!important;
+ color:#c3ccd6;border-top:6px solid #f26d21}
+.layout[data-preset=market] :global(.footer) b{color:var(--sv-foot-head,#ffb02e)!important}
+.layout[data-preset=studio] :global(.footer){background:var(--sv-foot-bg,#f5f5f5)!important;
+ color:#484848;border-top:4px solid #ffdb00}
+.layout[data-preset=studio] :global(.footer) b{color:var(--sv-foot-head,#111)!important}
+.layout[data-preset=zero] :global(.footer){background:var(--sv-foot-bg,#040504)!important;
+ color:#aebfa0;border-top:1px solid #2b3a22}
+.layout[data-preset=zero] :global(.footer) b{color:var(--sv-foot-head,#bef264)!important;
+ text-transform:uppercase;letter-spacing:.14em}

@@ -8,12 +8,30 @@ import { useRouter } from 'next/navigation';
 import { useConfirm } from './modal-drawer';
 import { useUnsavedGuard } from './use-unsaved-guard';
 import { SaveStatus } from './save-status';
+import { panelLabel } from './panel-label';
 import type { OrderTimelineEvent } from '@/lib/order-detail';
+import { panelDateTime } from './panel-date';
 
-export function OrderTimeline({ slug, orderId, status, tags, events, canManageDraft }: {
+export function OrderTimeline({ slug, orderId, status, tags: rawTags, events: rawEvents, canManageDraft }: {
   slug: string; orderId: string; status: string; tags: string[];
   events: OrderTimelineEvent[]; canManageDraft: boolean;
 }) {
+  // Corrupt props (tags as text, null/object event rows, junk dates)
+  // crashed the order page or printed Invalid Date / [object Object].
+  // dec30-next93: 'vip' twice as two pills; same event listed twice.
+  const tags = (() => { const seen = new Set<string>(); const out: string[] = [];
+    for (const t of (Array.isArray(rawTags) ? rawTags : []))
+      if (typeof t === 'string' && t.trim() && !seen.has(t.trim().toLowerCase())) { seen.add(t.trim().toLowerCase()); out.push(t.trim()); }
+    return out; })();
+  const seenEv = new Set<string>();
+  const events = (Array.isArray(rawEvents) ? rawEvents : []).filter(
+    (e: any) => e && typeof e === 'object' && typeof e.body === 'string' && e.body)
+    .map((e: any) => { const t = new Date(e.at).getTime();
+      return { id: typeof e.id === 'string' && e.id ? e.id : e.body,
+        kind: typeof e.kind === 'string' && e.kind ? e.kind : 'note', body: e.body,
+        at: Number.isFinite(t) && new Date(t).getFullYear() < 2100 ? e.at : '',
+        actor: typeof e.actor === 'string' ? e.actor : undefined }; })
+    .filter((e) => !seenEv.has(e.id) && seenEv.add(e.id));
   const router = useRouter();
   const confirm = useConfirm();
   const [note, setNote] = useState('');
@@ -36,12 +54,16 @@ export function OrderTimeline({ slug, orderId, status, tags, events, canManageDr
     actLock.current = true;
     setBusy(action); setErrs((e) => ({ ...e, [action]: '' }));
     try {
-      const r = await fetch(`/api/dashboard/${slug}/orders-actions`, {
+      const r = await fetch(`/api/dashboard/${encodeURIComponent(slug)}/orders-actions`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, orderId, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok || d.ok === false) { setErrs((e) => ({ ...e, [action]: humanError({status:r.status,server:d.error,action:'Order update',dataSafe:'The order was not changed.'}) })); return false; }
+      // ok:'false' (string) / empty 200 read as success: note cleared,
+      // tags claimed saved, draft-delete navigated away (next71).
+      if (!r.ok || d?.ok !== true) { setErrs((e) => ({ ...e, [action]: r.ok
+        ? 'That change could not be confirmed — your typing is kept. Refresh to see the current state before trying again.'
+        : humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Order update',dataSafe:'The order was not changed.'}) })); return false; }
       void okMsg; // result is visible in place (tags pills / timeline / status)
       // Tags typed during the save were overwritten by the sent text.
       if (action === 'tags-set') setTagText((cur) => cur === String(extra.tags || '')
@@ -69,7 +91,7 @@ export function OrderTimeline({ slug, orderId, status, tags, events, canManageDr
               confirmLabel: 'Delete draft', cancelLabel: 'Keep draft' })
               .finally(() => { confirmLock.current = false; });
             if (ok && await act('draft-delete', {}, 'Draft deleted.'))
-              router.push(`/dashboard/${slug}/orders`);
+              router.push(`/dashboard/${encodeURIComponent(slug)}/orders`);
           }}>Delete draft</button>
           <span className="muted" style={{ fontSize: 13 }}>Stock is taken on convert.</span>
         </div>
@@ -110,9 +132,9 @@ export function OrderTimeline({ slug, orderId, status, tags, events, canManageDr
               <li key={e.id} className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
                 <span aria-hidden style={{ width: 10, height: 10, borderRadius: 999, marginTop: 6, flex: '0 0 auto',
                   background: e.kind === 'note' ? '#a3e635' : e.kind === 'status' ? '#6d28d9' : '#d1d5db' }} />
-                <span><b style={{ textTransform: 'capitalize' }}>{e.kind}</b> · {e.body}
+                <span><b>{panelLabel(e.kind)}</b> · {e.body}
                   <br /><span className="muted" style={{ fontSize: 12 }}>
-                    {new Date(e.at).toLocaleString()}{e.actor ? ` · ${e.actor}` : ''}</span></span>
+                    {e.at ? panelDateTime(e.at, undefined, '') : ''}{e.actor ? ` · ${e.actor}` : ''}</span></span>
               </li>
             ))}
           </ol>}

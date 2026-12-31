@@ -1,0 +1,16 @@
+/* next129 Zohaib — public pages + mobile visual QA (LOCAL ONLY).
+   COORDINATOR: import AFTER app/next127-zohaib.css in app/layout.tsx
+   (layout/globals not edited in this slice).
+   Defect: FAQ search count line rendered 16px/25.6px — same size as
+   questions/answers, 51px for a 2-line count and 102px (4 lines) at
+   390px for a long partial query — because next114's intended 13px
+   rule (.sv-home #faq [data-faq-count]) is out-specified by its own
+   later .container>p 16px rule. Restore the small fixed type scale
+   (13/20) for this status line only; 8-pt margins kept. Long
+   unbroken query words wrap inside the line, never sideways. */
+.sv-home #faq .container > p[data-faq-count] {
+  font-size: 13px;
+  line-height: 20px;
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+}

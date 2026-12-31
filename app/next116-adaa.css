@@ -1,0 +1,128 @@
+/* next116 Adaa — design-token residuals after next115 (LOCAL).
+   1) Panel sidebars (.ssb seller / .osb owner, inline <style> in the
+      sidebar components): type 28/20/16/13, 8pt spacing, 48px rows.
+      Layout/collapsed-rail/mobile bottom-nav behaviour untouched —
+      collapsed state excluded, hover-expanded rail re-tokenised.
+   2) Modal/drawer portal (body-level, outside .dash .main): title 20,
+      body/desc 16, buttons/inputs on tokens, 8pt padding, radius 24.
+      Colours/--sv-* theme vars untouched, so storefront modals keep
+      their theme; only type/spacing/radius move.
+   3) WhatsApp gateway presentation finish (next115 wa-*): state
+      accent edge, Missing alert, last-test colour, provider row.
+   Inline 11–15px panel hints were swept in source this round
+   (115 spots → 13, numbers → 28, body labels → 16).
+   Imported after next115-adaa.css in app/layout.tsx. */
+
+/* ===== sidebars: shared rhythm (expanded only) ===== */
+.dash.dash .ssb.ssb:not(.ssb-collapsed),.dash.dash .osb.osb:not(.osb-collapsed){
+  padding:var(--sp-3) var(--sp-2);border-radius:var(--r-3)}
+.dash.dash .ssb.ssb .ssb-logo,.dash.dash .osb.osb .osb-logo{
+  font-size:var(--fs-2);gap:var(--sp-1);min-height:48px;padding:0 var(--sp-1)}
+.dash.dash .ssb.ssb .ssb-store,.dash.dash .osb.osb .osb-badge-owner{
+  margin:var(--sp-2) 0 var(--sp-1);padding:var(--sp-2);border-radius:var(--r-2)}
+.dash.dash .ssb.ssb .ssb-store b{font-size:var(--fs-3);line-height:1.25}
+.dash.dash .ssb.ssb .ssb-store span,.dash.dash .osb.osb .osb-badge-owner span{
+  font-size:var(--fs-4);margin-top:var(--sp-1);overflow-wrap:anywhere}
+.dash.dash .osb.osb .osb-badge-owner b{font-size:var(--fs-4);letter-spacing:.08em}
+.dash.dash .ssb.ssb .ssb-chips{gap:var(--sp-1);margin-top:var(--sp-1)}
+.dash.dash .ssb.ssb .ssb-chip{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.dash.dash .ssb.ssb .ssb-search,.dash.dash .osb.osb .osb-search{
+  font-size:var(--fs-3);min-height:48px;margin:var(--sp-2) 0 0;
+  padding:var(--sp-1) var(--sp-2)}
+.dash.dash .ssb.ssb .ssb-search-hint,.dash.dash .osb.osb .osb-search-hint{
+  font-size:var(--fs-4);margin:var(--sp-1) var(--sp-2) 0}
+.dash.dash .ssb.ssb .ssb-search-hint kbd,.dash.dash .osb.osb .osb-search-hint kbd{
+  font-size:var(--fs-4);padding:0 var(--sp-1);border-radius:8px}
+.dash.dash .ssb.ssb:not(.ssb-collapsed) h4,.dash.dash .osb.osb:not(.osb-collapsed) h4{
+  font-size:var(--fs-4);letter-spacing:.08em;margin:var(--sp-3) var(--sp-2) var(--sp-1)}
+.dash.dash .ssb.ssb nav,.dash.dash .osb.osb nav{gap:var(--sp-1)}
+.dash.dash .ssb.ssb:not(.ssb-collapsed) nav a,
+.dash.dash .ssb.ssb:not(.ssb-collapsed) .ssb-foot a,
+.dash.dash .osb.osb:not(.osb-collapsed) nav a,
+.dash.dash .osb.osb:not(.osb-collapsed) .osb-foot a,
+.dash.dash .osb.osb:not(.osb-collapsed) .osb-foot>button:not(.osb-toggle){
+  font-size:var(--fs-3);gap:var(--sp-1);min-height:48px;padding:var(--sp-1) var(--sp-2)}
+.dash.dash .ssb.ssb:not(.ssb-collapsed) .ssb-count,
+.dash.dash .osb.osb:not(.osb-collapsed) .osb-count,
+.dash.dash .osb.osb:not(.osb-collapsed) .osb-count-alert{
+  font-size:var(--fs-4);line-height:1.25;min-width:32px;text-align:center;
+  padding:var(--sp-1) var(--sp-2)}
+.dash.dash .ssb.ssb .ssb-empty,.dash.dash .osb.osb .osb-empty{
+  font-size:var(--fs-4);margin:var(--sp-2)}
+.dash.dash .ssb.ssb .ssb-foot,.dash.dash .osb.osb .osb-foot{
+  margin-top:var(--sp-3);padding-top:var(--sp-2);gap:var(--sp-1)}
+.dash.dash .ssb.ssb:not(.ssb-collapsed) .ssb-toggle,
+.dash.dash .osb.osb:not(.osb-collapsed) .osb-toggle{
+  font-size:var(--fs-4);min-height:48px;margin-top:var(--sp-1);padding:var(--sp-1)}
+.dash.dash .ssb.ssb:not(.ssb-collapsed) .ssb-foot button:not(.ssb-toggle){
+  font-size:var(--fs-3);min-height:48px;margin-top:var(--sp-1);padding:var(--sp-1) var(--sp-2)}
+/* hover/focus-expanded collapsed rail: same tokens, rail mechanics kept */
+@media(hover:hover) and (min-width:821px){
+  .dash.dash .ssb.ssb-collapsed:hover,.dash.dash .ssb.ssb-collapsed:focus-within,
+  .dash.dash .osb.osb-collapsed:hover,.dash.dash .osb.osb-collapsed:focus-within{
+    padding:var(--sp-3) var(--sp-2)}
+  .dash.dash .ssb.ssb-collapsed:hover nav a,.dash.dash .ssb.ssb-collapsed:focus-within nav a,
+  .dash.dash .ssb.ssb-collapsed:hover .ssb-foot a,.dash.dash .ssb.ssb-collapsed:focus-within .ssb-foot a,
+  .dash.dash .osb.osb-collapsed:hover nav a,.dash.dash .osb.osb-collapsed:focus-within nav a,
+  .dash.dash .osb.osb-collapsed:hover .osb-foot a,.dash.dash .osb.osb-collapsed:focus-within .osb-foot a{
+    font-size:var(--fs-3);gap:var(--sp-1);min-height:48px;padding:var(--sp-1) var(--sp-2)}
+  .dash.dash .ssb.ssb-collapsed:hover h4,.dash.dash .ssb.ssb-collapsed:focus-within h4,
+  .dash.dash .osb.osb-collapsed:hover h4,.dash.dash .osb.osb-collapsed:focus-within h4{
+    font-size:var(--fs-4);letter-spacing:.08em;margin:var(--sp-3) var(--sp-2) var(--sp-1)}
+  .dash.dash .ssb.ssb-collapsed:hover .ssb-count,.dash.dash .ssb.ssb-collapsed:focus-within .ssb-count{
+    font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+  .dash.dash .ssb.ssb-collapsed:hover .ssb-toggle,.dash.dash .ssb.ssb-collapsed:focus-within .ssb-toggle,
+  .dash.dash .osb.osb-collapsed:hover .osb-toggle,.dash.dash .osb.osb-collapsed:focus-within .osb-toggle{
+    font-size:var(--fs-4);padding:var(--sp-1)}
+}
+
+/* ===== modal/drawer portal: type + 8pt only, theme colours kept ===== */
+[class*="modal-drawer_modalWrap__"][class*="modal-drawer_modalWrap__"]{padding:var(--sp-2)}
+[class*="modal-drawer_modal__"][class*="modal-drawer_modal__"]{border-radius:var(--r-3)}
+[class*="modal-drawer_right__"][class*="modal-drawer_right__"]{border-start-start-radius:var(--r-3);border-end-start-radius:var(--r-3)}
+[class*="modal-drawer_left__"][class*="modal-drawer_left__"]{border-start-end-radius:var(--r-3);border-end-end-radius:var(--r-3)}
+[class*="modal-drawer_bottom__"][class*="modal-drawer_bottom__"]{border-radius:var(--r-3) var(--r-3) 0 0}
+[class*="modal-drawer_head__"][class*="modal-drawer_head__"]{gap:var(--sp-2);padding:var(--sp-3) var(--sp-3) 0}
+[class*="modal-drawer_title__"][class*="modal-drawer_title__"]{font-size:var(--fs-2);line-height:1.25;overflow-wrap:anywhere}
+[class*="modal-drawer_desc__"][class*="modal-drawer_desc__"]{font-size:var(--fs-3);line-height:1.6;margin:var(--sp-1) 0 0}
+[class*="modal-drawer_close__"][class*="modal-drawer_close__"]{font-size:var(--fs-3);width:48px;height:48px}
+[class*="modal-drawer_body__"][class*="modal-drawer_body__"]{font-size:var(--fs-3);line-height:1.6;
+  padding:var(--sp-2) var(--sp-3) var(--sp-3)}
+[class*="modal-drawer_foot__"][class*="modal-drawer_foot__"]{gap:var(--sp-1);padding:0 var(--sp-3) var(--sp-3)}
+[class*="modal-drawer_btn__"][class*="modal-drawer_btn__"]{font-size:var(--fs-3);gap:var(--sp-1);
+  min-height:48px;padding:var(--sp-1) var(--sp-2)}
+[class*="modal-drawer_input__"][class*="modal-drawer_input__"]{font-size:var(--fs-3);min-height:48px;
+  padding:var(--sp-1) var(--sp-2);border-radius:var(--r-2);margin-top:var(--sp-2)}
+[class*="modal-drawer_grab__"][class*="modal-drawer_grab__"]{margin:var(--sp-1) auto 0}
+@media(max-width:640px){
+  [class*="modal-drawer_modal__"][class*="modal-drawer_modal__"]{border-radius:var(--r-3) var(--r-3) 0 0}
+  [class*="modal-drawer_head__"][class*="modal-drawer_head__"]{padding:var(--sp-2) max(var(--sp-2),env(safe-area-inset-right,0px)) 0 max(var(--sp-2),env(safe-area-inset-left,0px))}
+  [class*="modal-drawer_title__"][class*="modal-drawer_title__"]{font-size:var(--fs-2)}
+  [class*="modal-drawer_body__"][class*="modal-drawer_body__"]{padding-left:max(var(--sp-2),env(safe-area-inset-left,0px));
+    padding-right:max(var(--sp-2),env(safe-area-inset-right,0px))}
+  [class*="modal-drawer_foot__"][class*="modal-drawer_foot__"]{padding-left:max(var(--sp-2),env(safe-area-inset-left,0px));
+    padding-right:max(var(--sp-2),env(safe-area-inset-right,0px));
+    padding-bottom:calc(var(--sp-2) + env(safe-area-inset-bottom,0px))}
+  [class*="modal-drawer_close__"][class*="modal-drawer_close__"]{width:48px;height:48px}
+}
+
+/* ===== WhatsApp gateway finish (presentation only) ===== */
+.dash.dash .main.main .wa-gateway[data-state="on"]{
+  box-shadow:inset 8px 0 0 rgba(34,197,94,.55),var(--depth-1)}
+.dash.dash .main.main .wa-gateway[data-state="off"]{
+  box-shadow:inset 8px 0 0 rgba(239,68,68,.45),var(--depth-1)}
+.dash.dash .main.main .wa-missing{font-size:var(--fs-4);font-weight:650;color:#b91c1c;
+  margin:var(--sp-2) 0 0;padding:var(--sp-1) var(--sp-2);border-radius:var(--r-2);
+  background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25);
+  overflow-wrap:anywhere}
+.dash.dash .main.main .wa-lasttest[data-ok="yes"]{color:#15803d;font-weight:650}
+.dash.dash .main.main .wa-lasttest[data-ok="no"]{color:#b91c1c;font-weight:650}
+.dash.dash .main.main .wa-provider-label{display:block;margin:var(--sp-2) 0 var(--sp-1)}
+.dash.dash .main.main .wa-provider{width:100%;max-width:100%;min-height:48px}
+.dash.dash .main.main .wa-test-hint{font-size:var(--fs-4);margin:var(--sp-1) 0 0}
+.dash.dash .main.main .wa-saved span:first-child{
+  background:var(--glass-3);box-shadow:var(--depth-2)}
+@media(max-width:640px){
+  .dash.dash .main.main .wa-gateway[data-state]{box-shadow:inset 0 8px 0 rgba(239,68,68,.45),var(--depth-1)}
+  .dash.dash .main.main .wa-gateway[data-state="on"]{box-shadow:inset 0 8px 0 rgba(34,197,94,.55),var(--depth-1)}
+}

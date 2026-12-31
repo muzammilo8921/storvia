@@ -11,6 +11,8 @@ import {storeLanguageSettings} from '@/lib/i18n';
 import {jsonRoute} from '@/lib/api-error';
 import {updateStoreSettingsCas,presentPatch} from '@/lib/store-settings-cas';
 import {parseStrictNumber,isOnValue,isOffValue} from '@/lib/validation';
+import {passwordReauthError} from '@/lib/password-reauth'; // dec31-next123
+import {bankDestinationChanged} from '@/lib/payment-destination-reauth';
 
 // Wrong-type booleans on SAVE: codEnabled:"false" persisted COD ON
 // (!!patch), orderConfirmation:"false" persisted mail ON, corrupt
@@ -35,6 +37,19 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   const{slug}=await params;const{error,c}=await ctx(slug);if(error)return error;const __pw=assertStoreWritable((c as any)?.store);if(!__pw.ok)return NextResponse.json({error:__pw.error},{status:__pw.status});
   const body:any=await readJsonCapped(req,2097152);
   if(!body||typeof body!=='object')return NextResponse.json({error:'Invalid input'},{status:400});
+  // dec31-next123: changing where bank-transfer money goes (new/changed/
+  // cleared details, or switching bank on) needs the actor's password —
+  // a hijacked session alone must not divert future transfers. COD-only,
+  // unchanged-bank and bank-off saves stay ungated (helper compares vs
+  // stored; the UI always resends the whole form).
+  let bankReauthed=false;
+  if(body.section==='payments'
+    &&bankDestinationChanged(parseJSON<any>(c!.store.settings,{}),
+      presentPatch(body.payments,['bankTransferEnabled','bankDetails']))){
+    const denied=await passwordReauthError(req,c!.user,body.password,'bank-destination-reauth');
+    if(denied)return denied;
+    bankReauthed=true;
+  }
   // Presence only, CAS write: each section merges just the keys sent
   // over the fresh stored blob. Normalizing the request alone filled
   // omitted tax/notification fields with defaults and wiped the rest,
@@ -66,6 +81,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
         patch[k]=b;}
       if('codInstructions' in patch)patch.codInstructions=String(patch.codInstructions||'').slice(0,1000);
       if('bankDetails' in patch)patch.bankDetails=String(patch.bankDetails||'').slice(0,2000);
+      // Race: bank destination changed in another tab after the auth-time
+      // snapshot said "unchanged" — this write would now divert money
+      // without reauth. Refuse; retry carries the password field.
+      if(!bankReauthed&&bankDestinationChanged(stored,patch))
+        return{error:'Bank details were just changed in another tab. Enter your password and save again.',status:401};
       const merged={...stored,...patch};
       const codMin=parseStrictNumber(merged.codMinOrder)??0;
       const codMax=parseStrictNumber(merged.codMaxOrder)??0;

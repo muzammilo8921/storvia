@@ -25,23 +25,64 @@ interface Bucket { hits: number[]; windowMs: number; lastSeen: number }
 const buckets = new Map<string, Bucket>();
 const MAX_KEYS = 20_000; // hard bound: a key-rotation flood cannot grow memory forever
 let callsSinceSweep = 0;
+let lastSweepAt = 0;
+
+// dec30-next96: bucket keys are partly attacker-minted (funnel slug,
+// identity strings). A verbatim multi-KB key lived in the map for its
+// whole window (20k x URL-length keys = hundreds of MB). Long keys are
+// compacted to a bounded prefix + length + two independent 53-bit
+// hashes of the FULL key, so distinct long keys stay distinct buckets
+// (a plain truncation would merge them) while stored size is capped.
+function compactKey(key: string): string {
+  const k = String(key ?? '');
+  if (k.length <= 200) return k;
+  const hash = (seed: number) => {
+    let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+    for (let i = 0; i < k.length; i++) {
+      const ch = k.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
+  };
+  return `${k.slice(0, 80)}#${k.length}#${hash(0)}.${hash(0x9e3779b9)}`;
+}
 
 function sweep(now: number) {
+  lastSweepAt = now;
   for (const [k, b] of buckets) {
     if (now - b.lastSeen >= b.windowMs) buckets.delete(k);
   }
-  // Still over the cap (all keys active): evict least-recently-seen first.
-  if (buckets.size > MAX_KEYS) {
-    const byAge = [...buckets.entries()].sort((a, b) => a[1].lastSeen - b[1].lastSeen);
-    for (const [k] of byAge.slice(0, buckets.size - MAX_KEYS)) buckets.delete(k);
-  }
+  // dec30-next96: NO eviction of live buckets. The old LRU eviction let
+  // a minted-key flood (rotating funnel slugs) delete an exhausted
+  // api-key/cron fail bucket and reset it to full allowance, and once
+  // size>MAX_KEYS the sort ran on EVERY check (~3.5ms x every request
+  // in the instance). At cap, NEW keys fail closed until expired
+  // buckets are reclaimed; existing buckets are never reset by flood.
 }
 
 /** Sliding-window check. Records the hit only when allowed. */
 export function checkRateLimit(key: string, limit: number, windowMs: number, now = Date.now()): RateLimitResult {
-  if (++callsSinceSweep >= 1000 || buckets.size > MAX_KEYS) { callsSinceSweep = 0; sweep(now); }
-  let b = buckets.get(key);
-  if (!b) { b = { hits: [], windowMs, lastSeen: now }; buckets.set(key, b); }
+  if (!Number.isFinite(now)) now = Date.now();
+  // Fail closed on a corrupt limit/window: hits.length>=NaN is false,
+  // so a NaN limit or zero/NaN window silently allowed everything.
+  if (!Number.isFinite(limit) || limit < 1 || !Number.isFinite(windowMs) || windowMs < 1)
+    return { allowed: false, limit: 0, remaining: 0, resetAt: now + 60_000, retryAfterSec: 60 };
+  if (++callsSinceSweep >= 1000) { callsSinceSweep = 0; sweep(now); }
+  const k = compactKey(key);
+  let b = buckets.get(k);
+  if (!b) {
+    if (buckets.size >= MAX_KEYS) {
+      // Reclaim expired first, at most one full scan per second so the
+      // reclaim itself cannot become the per-request O(map) cost.
+      if (now - lastSweepAt >= 1000) sweep(now);
+      if (buckets.size >= MAX_KEYS)
+        return { allowed: false, limit, remaining: 0, resetAt: now + 60_000, retryAfterSec: 60 };
+    }
+    b = { hits: [], windowMs, lastSeen: now }; buckets.set(k, b);
+  }
   b.windowMs = Math.max(b.windowMs, windowMs);
   b.lastSeen = now;
   b.hits = b.hits.filter((t) => now - t < windowMs);
@@ -172,7 +213,7 @@ export function classifyApiRateLimit(pathname: string, method: string): ApiRateR
   const write = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
   if (pathname.startsWith('/api/cron/')) return null; // secret-gated job endpoints
   if (!write && pathname.startsWith('/api/uploads/')) return null; // storefront images
-  if (!write && (pathname==='/api/domains/resolve'||pathname==='/api/redirects/resolve')) return null; // middleware-internal, cached
+  if (!write && (pathname==='/api/domains/resolve'||pathname==='/api/redirects/resolve'||pathname==='/api/maintenance')) return null; // middleware-internal, cached
   if (pathname.startsWith('/api/auth/')) {
     if (!write) return { bucket: 'auth-read', limit: 300, windowMs: MIN };
     // OTP rule (no lockout): code issue/verify gets its OWN generous bucket,

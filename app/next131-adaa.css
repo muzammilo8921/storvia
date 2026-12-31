@@ -1,0 +1,9 @@
+/* next131 adaa — owner store detail labels (panel layouts only).
+   Theme/app names and colour pills wrap, never clip or hscroll. */
+.dash .owner-store-detail td {
+  overflow-wrap: anywhere;
+}
+.dash .owner-store-detail .osd-colour {
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}

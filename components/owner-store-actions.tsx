@@ -74,7 +74,7 @@ export function OwnerStoreAction({action,storeId,storeName,label,redirectTo}:{
     const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},
      body:JSON.stringify({action:curAction,id:storeId,password})});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok||d?.ok===false)throw new Error(humanError({status:r.status,server:d.error,action:'Store update',dataSafe:'Nothing was changed.'}));
+    if(!r.ok||d?.ok!==true)throw new Error(r.ok?'That could not be confirmed — the store was not claimed as changed. Refresh and check its status.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Store update',dataSafe:'Nothing was changed.'})); // ok:'false' flipped Suspend->Unsuspend (next69)
     if(curAction==='store.delete')toast.success(copy.done(storeName));
     else setResult({text:copy.done(storeName)});
     // Flip Suspend <-> Unsuspend immediately, without waiting for refresh.
@@ -89,6 +89,6 @@ export function OwnerStoreAction({action,storeId,storeName,label,redirectTo}:{
    }
   }}>{busy?'Working…':curLabel}</button>
   {result&&<span className={result.error?'error':'muted'} role={result.error?'alert':'status'}
-   style={{fontSize:12.5,overflowWrap:'anywhere'}}>{result.text}</span>}
+   style={{fontSize:13,overflowWrap:'anywhere'}}>{result.text}</span>}
  </span>;
 }

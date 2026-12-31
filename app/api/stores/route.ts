@@ -12,11 +12,12 @@ import {MAX_PRODUCT_IMAGE_BYTES} from '@/lib/product-images';
 import {ensureStoreCreateSchema} from '@/lib/store-create-schema';
 import {currencyCodeOf,canonicalCountryCode,countryByCode} from '@/lib/countries';
 import {jsonRoute} from '@/lib/api-error';
-import {isInviteExpired} from '@/lib/staff-roles';
+import {liveStaffRole} from '@/lib/staff-roles';
 import {readFormDataCapped,readJsonCapped} from '@/lib/capped-body';
 import {updateStoreThemeCas} from '@/lib/store-settings-cas';
 import {slugReservedByOther,validateSlug} from '@/lib/store-domains';
-import {RESERVED_SLUGS,isImpersonatingSlug} from '@/lib/slug-guard';
+import {RESERVED_SLUGS,isImpersonatingSlug,isImpersonatingStoreName} from '@/lib/slug-guard'; // dec31-next144
+import {phoneOnlyEmail} from '@/lib/whatsapp-otp-shared'; // next116
 
 export const runtime='nodejs';
 
@@ -34,12 +35,18 @@ const S=z.object({
 
 async function GETHandler(){
  const user=await getUser();if(!user)return NextResponse.json({error:'Login required'},{status:401});
- const rows=await prisma.store.findMany({where:{OR:[{ownerId:user.id},{staff:{some:{email:user.email,status:{in:['invited','active']}}}}]},include:{staff:{where:{email:user.email},select:{role:true,status:true,inviteExpiresAt:true}}},orderBy:{createdAt:'desc'}});
+ // dec31-next115: unverified claimed email (WhatsApp signup) lists no
+ // staff stores — invites belong to the verified inbox (lib/auth).
+ const staffEmailOk=!!(user as any).emailVerifiedAt;
+ const staffEmail=staffEmailOk?user.email:'\u0000unverified';
+ const rows=await prisma.store.findMany({where:{OR:[{ownerId:user.id},{staff:{some:{email:staffEmail,status:{in:['invited','active']}}}}]},include:{staff:{where:{email:staffEmail},select:{role:true,status:true,inviteExpiresAt:true,suspendedAt:true}}},orderBy:{createdAt:'desc'},take:500}); // next142: bounded list (was unbounded findMany)
  // Expired pending invites list nothing (same rule as requireStore/my-stores).
- const stores=rows.filter(s=>s.ownerId===user.id||(!!s.staff[0]&&!isInviteExpired(s.staff[0] as any)));
+ // dec29-next73: suspendedAt/corrupt-role rows list nothing either — a
+ // staff row carrying role 'owner' must never surface as the owner.
+ const stores=rows.filter(s=>s.ownerId===user.id||!!liveStaffRole(s.staff[0] as any));
  // Allowlisted DTO only: settings/theme/sections blobs carry bankDetails,
  // domainToken and payment/pixel config — never send them from a list API.
- return NextResponse.json({stores:stores.map(s=>storeDto(s,s.ownerId===user.id?'owner':(s.staff[0]?.role||'staff')))});
+ return NextResponse.json({stores:stores.map(s=>storeDto(s,s.ownerId===user.id?'owner':liveStaffRole(s.staff[0] as any) as string))});
 }
 
 async function POSTHandler(req:Request){
@@ -54,6 +61,11 @@ async function POSTHandler(req:Request){
  }else raw=await readJsonCapped(req,16384);
  const p=S.safeParse(raw);
  if(!p.success)return NextResponse.json({error:'Enter a store name (2-80 characters).'},{status:400});
+ // dec31-next144: slug guard alone left the NAME free to claim the
+ // platform ("Storvia Official Support" at /s/my-store, branded on
+ // every order email). Same rule as the email sender name.
+ if(isImpersonatingStoreName(p.data.name))
+  return NextResponse.json({error:'Store name cannot claim to be Storvia or an official/security/billing team. Use your own store name.'},{status:400});
  const phoneDigits=p.data.phone.replace(/\D/g,'');
  if(p.data.phone&&(phoneDigits.length<7||phoneDigits.length>15))
   return NextResponse.json({error:'Enter the full phone number with country code, or leave it empty.'},{status:400});
@@ -76,7 +88,13 @@ async function POSTHandler(req:Request){
  // free month never resets — it continues from the original start, and
  // days spent deleted still count toward the original end date.
  const isOwner=(user as any).role==='OWNER'&&(user as any).status==='active'&&!!(user as any).emailVerifiedAt;
- const eHash=emailGuardHash(user.email),iHash=ipGuardHash(req);
+ // next116: an UNVERIFIED given email (WhatsApp signup) is not an
+ // identity: trial claim keys on the verified phone instead (else it
+ // burns/blocks the real mailbox owner's trial), reserved-slug
+ // exception and store contact email likewise verified-only (seeded
+ // reserved .invalid embedded the full phone in public JSON-LD).
+ const verifiedEmail=(user as any).emailVerifiedAt?user.email:undefined;
+ const eHash=emailGuardHash(verifiedEmail||((user as any).phone?phoneOnlyEmail((user as any).phone):user.email)),iHash=ipGuardHash(req);
  let trialStart=new Date(),trialResumed=false;
  if(!isOwner){
   // Guard tables may not exist yet if the deploy's db push was skipped/
@@ -112,7 +130,7 @@ async function POSTHandler(req:Request){
   }else{
    // Legacy accounts that created a store before claims existed (store/
    // account since deleted): resume from that first store's creation.
-   const prior=await (prisma as any).activityLog.findFirst({where:{actor:user.email,action:'store.create'},orderBy:{createdAt:'asc'},select:{createdAt:true}});
+   const prior=verifiedEmail?await (prisma as any).activityLog.findFirst({where:{actor:verifiedEmail,action:'store.create'},orderBy:{createdAt:'asc'},select:{createdAt:true}}):null;
    if(prior){trialStart=new Date(prior.createdAt);trialResumed=true}
   }
  }
@@ -127,7 +145,7 @@ async function POSTHandler(req:Request){
  const businessCountry=d.country?canonicalCountryCode(d.country):'PK';
  if(!businessCountry)return NextResponse.json({error:'Pick your store country.'},{status:400});
  const theme=themeForStore(d.themeKey||cat.suggestedTheme,d.name,d.description,currency);
- const settings={...defaultSettings,email:user.email,phone:d.phone,currency,businessCountry,country:countryByCode(businessCountry)?.name||'Pakistan'};
+ const settings={...defaultSettings,email:(user as any).emailVerifiedAt?user.email:'',phone:d.phone,currency,businessCountry,country:countryByCode(businessCountry)?.name||'Pakistan'};
  const base=onboardingSlug(d.name,d.slug);
  // Explicit slug, explicit answer: a typed address that onboardingSlug
  // would rewrite (reserved/impersonating/too short/long/numbers-only)
@@ -141,7 +159,7 @@ async function POSTHandler(req:Request){
  if(requestedSlug&&typedSlug!==requestedSlug){
   const suggestionFree=validateSlug(requestedSlug).ok&&await (async()=>{
    try{return !(await prisma.store.findUnique({where:{slug:requestedSlug},select:{id:true}}))
-     &&!(await slugReservedByOther(requestedSlug,undefined,user.email))}catch{return false}})();
+     &&!(await slugReservedByOther(requestedSlug,undefined,verifiedEmail))}catch{return false}})();
   return NextResponse.json({error:'Store address can only use letters, numbers and hyphens (no spaces, dots or underscores).',
    slug:typedSlug,reserved:false,
    ...(suggestionFree?{suggestion:requestedSlug}:{}),code:'SLUG_NOT_ALLOWED'},{status:400});}
@@ -152,7 +170,7 @@ async function POSTHandler(req:Request){
   // A lookup failure omits the suggestion rather than promising blind.
   const suggestionFree=validateSlug(base).ok&&await (async()=>{
    try{return !(await prisma.store.findUnique({where:{slug:base},select:{id:true}}))
-     &&!(await slugReservedByOther(base,undefined,user.email))}catch{return false}})();
+     &&!(await slugReservedByOther(base,undefined,verifiedEmail))}catch{return false}})();
   return NextResponse.json({error:RESERVED_SLUGS.has(requestedSlug)||isImpersonatingSlug(requestedSlug)
     ?`"${requestedSlug}" is reserved by Storvia. Pick another address.`
     :requestedSlug.length>40?'Store address must be at most 40 characters.'
@@ -174,7 +192,7 @@ async function POSTHandler(req:Request){
   // Reserved old slugs (renamed away <30d ago) are skipped like taken
   // ones: a new store must not inherit another store's old address.
   try{while(await prisma.store.findUnique({where:{slug},select:{id:true}})
-    ||await slugReservedByOther(slug,undefined,user.email)){
+    ||await slugReservedByOther(slug,undefined,verifiedEmail)){
     // Explicit address taken/reserved by ANOTHER store (batch63):
     // suffixing silently gave the seller a different address than the
     // one they typed and check-slug had promised. 409 + checked
@@ -182,7 +200,7 @@ async function POSTHandler(req:Request){
     if(requestedSlug){
      const cand=suffixed(2);
      const candFree=validateSlug(cand).ok&&!(await prisma.store.findUnique({where:{slug:cand},select:{id:true}}))
-       &&!(await slugReservedByOther(cand,undefined,user.email));
+       &&!(await slugReservedByOther(cand,undefined,verifiedEmail));
      return NextResponse.json({error:`"${requestedSlug}" is already taken or reserved. Pick another address.`,
       slug:requestedSlug,reserved:true,...(candFree?{suggestion:cand}:{}),code:'SLUG_TAKEN'},{status:409});}
     slug=suffixed(i++)}} 
@@ -218,7 +236,7 @@ async function POSTHandler(req:Request){
     // squatted in the gap. Re-check under the lock, inside the tx.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:slug-claim'}))`;
     if(await tx.store.findUnique({where:{slug},select:{id:true}})
-      ||await slugReservedByOther(slug,undefined,user.email,tx))
+      ||await slugReservedByOther(slug,undefined,verifiedEmail,tx))
      throw Object.assign(new Error('Slug taken.'),{code:'SLUG_TAKEN'});
     const win=trialWindow(trialStart);
     const s=await tx.store.create({data:{ownerId:user.id,name:d.name,slug,category,description:d.description,plan:'trial',

@@ -6,6 +6,7 @@ import { hasApp } from '@/lib/apps';
 import { RECENT_MAX } from '@/lib/recently-viewed';
 import { listedProductWhere } from '@/lib/products';
 import {jsonRoute} from '@/lib/api-error';
+import {isStorefrontClosed,STOREFRONT_CLOSED_SELECT} from '@/lib/tenant'; // dec31-next112
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {clientIp} from '@/lib/rate-limit';
 import {publicProduct} from '@/lib/public-product';
@@ -24,11 +25,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
   const { slug } = await params;
   if (await sharedRateLimited(null, 'recent-resolve:' + slug, clientIp(req.headers), 120, 60_000))
     return NextResponse.json({ error: 'Too many requests. Try again in a minute.' }, { status: 429, headers: { 'Retry-After': '60' } });
-  const store = await prisma.store.findUnique({ where: { slug }, select: { id: true, apps: true, status: true } });
+  const store = await prisma.store.findUnique({ where: { slug }, select: { id: true, apps: true, ...STOREFRONT_CLOSED_SELECT } });
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
   // App not installed (or store suspended): tell the client to render nothing
   // and, importantly, not to prune its history on this response.
-  if (store.status !== 'active' || !hasApp(store, 'recently')) {
+  if (isStorefrontClosed(store) || !hasApp(store, 'recently')) { // dec31-next112
     return NextResponse.json({ products: [], disabled: true });
   }
   const parsed = bodySchema.safeParse(await readJsonCapped(req,65536));

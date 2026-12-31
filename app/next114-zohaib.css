@@ -1,0 +1,352 @@
+/* next114 Zohaib — public surfaces rollout of next113 tokens.
+   Coordinator: import AFTER app/design-system.css in app/layout.tsx
+   (this worker must not edit layout.tsx / design-system.css).
+   Scope ONLY: homepage header (.sv-nav shell) + #features/#apps/
+   #how/#faq + final + footer, /faq (#faq), /blog + /docs
+   (.sv-docs-*), legal pages
+   (.inner-shell:has(.legal-layout,.legal-body) = privacy/refund/terms/
+   accessibility; support + auth excluded), 404
+   (nf-title + store-nf-title shells). /features redirects to
+   /#features, so the homepage section is that surface.
+   Rules: type 28/20/16/13 only (hero display stays next113's),
+   8pt spacing, layered glass-1/2/3, ambient lime/gold glow,
+   48px taps (44px floor), no hscroll, minimal text, no copy change.
+   Pricing truth untouched (Growth Rs 1,499 / Pro Rs 3,499 identical,
+   free first month, Pakistan payment not confirmed). */
+
+
+/* ============ Header shell (home/faq/404) ============ */
+.sv-home .sv-navwrap{top:var(--sp-2,16px);padding:var(--sp-2,16px) var(--sp-2,16px) 0}
+.sv-home .sv-nav{gap:var(--sp-2,16px);padding:var(--sp-1,8px) var(--sp-1,8px) var(--sp-1,8px) var(--sp-3,24px);
+  background:var(--glass-2);border:1px solid var(--glass-line);box-shadow:var(--depth-2);
+  backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2)}
+.sv-home .sv-nav .sv-logo{font-size:var(--fs-2,20px);gap:var(--sp-1,8px);min-height:48px}
+.sv-home .sv-nav .sv-logo img{width:40px;height:40px;border-radius:var(--r-2,16px)}
+.sv-home .sv-links{gap:var(--sp-1,8px)}
+.sv-home .sv-links a{font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.sv-home .sv-navcta{gap:var(--sp-1,8px)}
+.sv-home .sv-navcta .sv-btn{min-height:48px;padding:var(--sp-1,8px) var(--sp-3,24px)}
+.sv-home .sv-navwrap .sv-navcta a.sv-btn.sv-nav-auth{font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.sv-home .sv-burger{width:48px;height:48px;font-size:var(--fs-2,20px)}
+.sv-home .sv-mobile{gap:var(--sp-1,8px);padding:var(--sp-2,16px);
+  border-radius:var(--r-3,24px);background:var(--glass-3);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-3)}
+.sv-home .sv-mobile a{font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-2,16px);border-radius:var(--r-2,16px)}
+
+/* ============ HOME sections: features / apps / how / faq / final ============ */
+.sv-home section#features,.sv-home section#apps,.sv-home section#how,
+.sv-home section#faq,.sv-home section[aria-labelledby="sv-final-title"]{
+  position:relative;overflow:clip;padding:var(--sp-12,96px) 0}
+.sv-home section#features::before,.sv-home section#how::before,
+.sv-home section[aria-labelledby="sv-final-title"]::before{content:"";
+  position:absolute;inset:0;pointer-events:none;background:var(--glow-lime)}
+.sv-home section#apps::before,.sv-home section#faq::before{content:"";
+  position:absolute;inset:0;pointer-events:none;background:var(--glow-gold)}
+.sv-home section#features>.sv-wrap,.sv-home section#apps>.sv-wrap,
+.sv-home section#how>.sv-wrap,.sv-home section#faq>.container,
+.sv-home section[aria-labelledby="sv-final-title"]>.sv-wrap{
+  position:relative;z-index:1}
+/* eyebrow pill on-scale (next113 set size/margin; padding was 7/16) */
+.sv-home section#features h2 .sv-eyebrow,.sv-home section#apps h2 .sv-eyebrow,
+.sv-home section#how h2 .sv-eyebrow{font-size:var(--fs-4,13px);
+  padding:var(--sp-1,8px) var(--sp-2,16px);gap:var(--sp-1,8px);
+  margin:0 0 var(--sp-2,16px)}
+
+/* --- Features cards: glass-1, icon floats glass-3 --- */
+.sv-home #features .sv-grid.sv-grid{gap:var(--sp-3,24px);
+  margin-top:var(--sp-4,32px)}
+.sv-home #features .sv-card.sv-card{padding:var(--sp-3,24px);
+  border-radius:var(--r-4,32px);background:var(--glass-1);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.sv-home #features .sv-card.sv-card:hover{background:var(--glass-2);
+  box-shadow:var(--depth-2)}
+.sv-home #features .sv-ico{width:64px;height:64px;border-radius:var(--r-2,16px);
+  margin-bottom:var(--sp-2,16px);box-shadow:var(--depth-2)}
+.sv-home #features .sv-card h3{font-size:var(--fs-2,20px);line-height:1.2;
+  margin:0 0 var(--sp-1,8px)}
+.sv-home #features .sv-card p{font-size:var(--fs-3,16px);line-height:1.6;margin:0}
+
+/* --- Apps: one-row tools, quiet count, glass-1 one-line cards --- */
+.sv-home #apps .sv-apps-tools{gap:var(--sp-1,8px);
+  margin:var(--sp-4,32px) auto 0}
+.sv-home #apps .sv-apps-tools input,.sv-home #apps .sv-apps-tools select{
+  font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.sv-home #apps .sv-apps-tools select{padding-right:var(--sp-4,32px)}
+.sv-home #apps .sv-apps-count{font-size:var(--fs-4,13px);
+  margin:var(--sp-2,16px) 0 0}
+.sv-home #apps .sv-appgrid{gap:var(--sp-2,16px);margin-top:var(--sp-3,24px)}
+.sv-home #apps .sv-appcard{gap:var(--sp-2,16px);padding:var(--sp-2,16px);
+  min-height:0;border-radius:var(--r-3,24px);background:var(--glass-1);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.sv-home #apps .sv-appico{width:48px;height:48px;border-radius:var(--r-2,16px);
+  background:var(--glass-3);box-shadow:var(--depth-1)}
+.sv-home #apps .sv-apptext b{font-size:var(--fs-3,16px);line-height:1.3}
+.sv-home #apps .sv-apptext small{font-size:var(--fs-4,13px);line-height:1.6;
+  margin-top:0}
+.sv-home #apps .sv-appcat{font-size:var(--fs-4,13px);
+  padding:var(--sp-1,8px);margin-top:0}
+.sv-home #apps .sv-apps-empty{font-size:var(--fs-3,16px);
+  margin:var(--sp-4,32px) 0 0}
+.sv-home #apps .sv-apps-clear{font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-1,8px)}
+
+/* --- How: step number dominant chip over glass-1 card --- */
+.sv-home #how .sv-steps{gap:var(--sp-3,24px);margin-top:var(--sp-4,32px);
+  padding:0;list-style:none}
+.sv-home #how .sv-step.sv-step{padding:0;border-radius:var(--r-4,32px);
+  background:var(--glass-1);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-1)}
+.sv-home #how .sv-step img{height:192px}
+.sv-home #how .sv-step .in2{padding:var(--sp-3,24px)}
+.sv-home #how .sv-num{width:48px;height:48px;font-size:var(--fs-2,20px);
+  margin-bottom:var(--sp-2,16px);box-shadow:var(--depth-2)}
+.sv-home #how .sv-step h3{font-size:var(--fs-2,20px);line-height:1.2;
+  margin:0 0 var(--sp-1,8px)}
+.sv-home #how .sv-step p{font-size:var(--fs-3,16px);line-height:1.6;margin:0}
+
+/* --- FAQ (homepage compact + /faq full share #faq) --- */
+.sv-home #faq .container>h1,.sv-home #faq .container>h2{
+  font-size:var(--fs-1,28px);line-height:1.15;letter-spacing:-.02em;
+  text-align:center;margin:0 0 var(--sp-3,24px)}
+.sv-home #faq .container>div:first-of-type{gap:var(--sp-1,8px);
+  margin-bottom:var(--sp-2,16px)}
+.sv-home #faq input[type="search"]{font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.sv-home #faq select{font-size:var(--fs-3,16px);min-height:48px;flex-basis:112px;
+  max-width:112px;padding:var(--sp-1,8px) var(--sp-4,32px) var(--sp-1,8px) var(--sp-2,16px)}
+.sv-home #faq [data-faq-count]{font-size:var(--fs-4,13px);
+  margin:0 0 var(--sp-2,16px)}
+.sv-home #faq [data-faq-item]{margin-bottom:var(--sp-2,16px)!important;
+  border-radius:var(--r-3,24px);background:var(--glass-1);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.sv-home #faq [data-faq-item]:has(details[open]){background:var(--glass-2);
+  box-shadow:var(--depth-2)}
+.sv-home #faq summary{gap:var(--sp-2,16px);min-height:48px;
+  padding:var(--sp-2,16px) var(--sp-3,24px);font-size:var(--fs-3,16px);
+  line-height:1.4}
+.sv-home #faq summary .pill{font-size:var(--fs-4,13px);
+  padding:var(--sp-1,8px);margin:0!important}
+.sv-home #faq summary>span:last-child{font-size:var(--fs-2,20px)}
+.sv-home #faq details>div{font-size:var(--fs-3,16px);line-height:1.6;
+  padding:0 var(--sp-3,24px) var(--sp-3,24px)!important}
+.sv-home #faq details button{font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px)}
+.sv-home #faq .container>p{font-size:var(--fs-3,16px);
+  margin-top:var(--sp-3,24px)}
+.sv-home #faq .container>p .btn{font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-2,16px) var(--sp-3,24px)}
+.sv-home #faq [data-faq-still] a{font-size:var(--fs-3,16px);
+  padding:var(--sp-2,16px) var(--sp-1,8px);margin:calc(var(--sp-2,16px) * -1) calc(var(--sp-1,8px) * -1)}
+
+/* --- Final CTA: raised glass-2 over glow, heading dominant --- */
+.sv-home .sv-final.sv-final{padding:var(--sp-8,64px) var(--sp-4,32px);
+  border-radius:var(--r-4,32px);background:var(--glass-2);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-3)}
+.sv-home .sv-final h2{font-size:var(--fs-1,28px);line-height:1.15;
+  letter-spacing:-.02em;margin:0}
+.sv-home .sv-final .sv-sub{font-size:var(--fs-3,16px);line-height:1.6;
+  margin:var(--sp-2,16px) auto 0}
+.sv-home .sv-final .sv-ctas{gap:var(--sp-2,16px);margin-top:var(--sp-4,32px)}
+
+/* ============ Footer (home/faq/404 shell) ============ */
+.sv-home>footer{padding:0 var(--sp-2,16px) var(--sp-2,16px)}
+.sv-home>footer>div{padding:var(--sp-4,32px);border-radius:var(--r-4,32px);
+  background:var(--glass-2);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-2)}
+.sv-home .sv-foot-grid2{gap:var(--sp-3,24px)}
+.sv-home .sv-foot-grid2>div:first-child>a{font-size:var(--fs-2,20px);
+  gap:var(--sp-1,8px);min-height:48px}
+.sv-home .sv-foot-grid2>div:first-child>p{font-size:var(--fs-4,13px);
+  line-height:1.6;margin:var(--sp-2,16px) 0 0}
+.sv-home .sv-foot-grid2 nav h3{font-size:var(--fs-4,13px);
+  margin:0 0 var(--sp-1,8px)}
+.sv-home .sv-foot-grid2 nav a{font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-1,8px) 0}
+.sv-home>footer>div>div:last-child{gap:var(--sp-2,16px);
+  margin-top:var(--sp-3,24px);padding-top:var(--sp-2,16px);
+  font-size:var(--fs-4,13px)}
+.sv-home>footer>div>div:last-child a{font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px)}
+.sv-home>footer>div>div:last-child span span{gap:0 var(--sp-2,16px)}
+
+/* ============ 404 ============ */
+.sv-home section[aria-labelledby="nf-title"],.sv-home section[aria-labelledby="store-nf-title"]{position:relative;overflow:clip;
+  padding:var(--sp-12,96px) 0}
+.sv-home section[aria-labelledby="nf-title"]::before,.sv-home section[aria-labelledby="store-nf-title"]::before{content:"";
+  position:absolute;inset:0;pointer-events:none;
+  background:var(--glow-lime),var(--glow-gold)}
+.sv-home section[aria-labelledby="nf-title"] .sv-wrap,.sv-home section[aria-labelledby="store-nf-title"] .sv-wrap{position:relative;z-index:1}
+.sv-home section[aria-labelledby="nf-title"] .sv-eyebrow,.sv-home section[aria-labelledby="store-nf-title"] .sv-eyebrow{
+  font-size:var(--fs-4,13px);padding:var(--sp-1,8px) var(--sp-2,16px);
+  gap:var(--sp-1,8px)}
+.sv-home section[aria-labelledby="nf-title"] h1,.sv-home section[aria-labelledby="store-nf-title"] h1{font-size:var(--fs-1,28px)!important;
+  line-height:1.15;letter-spacing:-.02em;margin:var(--sp-2,16px) 0 var(--sp-1,8px)!important}
+.sv-home section[aria-labelledby="nf-title"] .sv-sub,.sv-home section[aria-labelledby="store-nf-title"] .sv-sub{
+  font-size:var(--fs-3,16px);line-height:1.6}
+.sv-home section[aria-labelledby="nf-title"] .sv-ctas,.sv-home section[aria-labelledby="store-nf-title"] .sv-ctas{gap:var(--sp-2,16px);
+  margin-top:var(--sp-4,32px)!important}
+.sv-home section[aria-labelledby="nf-title"] nav,.sv-home section[aria-labelledby="store-nf-title"] nav{gap:var(--sp-1,8px)!important;
+  margin-top:var(--sp-2,16px)!important}
+.sv-home section[aria-labelledby="nf-title"] nav a,.sv-home section[aria-labelledby="store-nf-title"] nav a{font-size:var(--fs-4,13px);
+  min-height:48px!important;padding:var(--sp-1,8px) var(--sp-2,16px)!important}
+
+/* ============ Blog + Docs (.sv-docs-*) ============ */
+.sv-docs-main{position:relative;padding-top:var(--sp-6,48px)!important;
+  padding-bottom:var(--sp-8,64px)!important;padding-inline:var(--sp-3,24px)}
+.sv-docs-main::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--glow-lime)}
+.sv-docs-main>*{position:relative;z-index:1}
+.sv-docs-main>p:has(+h1){font-size:var(--fs-4,13px)!important;
+  margin:0 0 var(--sp-1,8px)!important}
+.sv-docs-main>p:has(+.grid){font-size:var(--fs-1,28px)!important;
+  line-height:1.15;margin:0 0 var(--sp-1,8px)!important}
+.sv-docs-main.sv-docs-main h1{font-size:var(--fs-1,28px)!important;line-height:1.15;
+  letter-spacing:-.02em;margin:0 0 var(--sp-2,16px)!important}
+.sv-docs-main h2{font-size:var(--fs-2,20px);line-height:1.2;
+  margin:var(--sp-6,48px) 0 var(--sp-2,16px)}
+.sv-docs-main h3{font-size:var(--fs-3,16px);line-height:1.3;
+  margin:var(--sp-4,32px) 0 var(--sp-1,8px)}
+.sv-docs-main p,.sv-docs-main li{font-size:var(--fs-3,16px)!important;line-height:1.6}
+.sv-docs-main p.muted a{display:inline-block;padding:var(--sp-2,16px) var(--sp-1,8px)!important;
+  margin:calc(var(--sp-2,16px) * -1) calc(var(--sp-1,8px) * -1)!important}
+.sv-docs-main p{margin:0 0 var(--sp-2,16px)}
+.sv-docs-main ul,.sv-docs-main ol{margin:0 0 var(--sp-2,16px);
+  padding-left:var(--sp-3,24px)}
+.sv-docs-main li{margin-bottom:var(--sp-1,8px)}
+.sv-docs-main .muted{font-size:var(--fs-4,13px)!important;line-height:1.6}
+.sv-docs-main article>p.muted{font-size:var(--fs-4,13px)}
+.sv-docs-main h1+p.muted{font-size:var(--fs-3,16px)!important}
+.sv-docs-main.sv-docs-main pre{font-size:var(--fs-4,13px);line-height:1.6;
+  padding:var(--sp-3,24px);margin:var(--sp-2,16px) 0;
+  border-radius:var(--r-3,24px);background:var(--glass-2);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.sv-docs-main.sv-docs-main code{font-size:var(--fs-4,13px);padding:0 var(--sp-1,8px)}
+.sv-docs-main pre code{padding:0}
+.sv-docs-main table{font-size:var(--fs-3,16px);margin:var(--sp-2,16px) 0}
+.sv-docs-main th{font-size:var(--fs-4,13px);padding:var(--sp-2,16px) var(--sp-1,8px)}
+.sv-docs-main td{font-size:var(--fs-3,16px);padding:var(--sp-2,16px) var(--sp-1,8px)}
+.sv-docs-main .grid{gap:var(--sp-3,24px);margin:var(--sp-3,24px) 0 var(--sp-4,32px)!important}
+.sv-docs-main .card{padding:var(--sp-3,24px);border-radius:var(--r-3,24px);
+  background:var(--glass-1);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-1)}
+.sv-docs-main a.card:hover{background:var(--glass-2);box-shadow:var(--depth-2)}
+.sv-docs-main .card>div{padding:var(--sp-3,24px)!important}
+.sv-docs-main .card b{font-size:var(--fs-2,20px)!important;line-height:1.2}
+.sv-docs-main .card h3{font-size:var(--fs-2,20px);margin:0 0 var(--sp-1,8px)}
+.sv-docs-main .card p{margin:0}
+.sv-docs-main>.card{padding:var(--sp-4,32px)!important;
+  margin-top:var(--sp-4,32px)!important;background:var(--glass-2);
+  box-shadow:var(--depth-2)}
+.sv-docs-main>.card h2{margin-top:0}
+.sv-docs-main .btn{font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-2,16px) var(--sp-3,24px);margin-top:var(--sp-2,16px)}
+.sv-docs-main .sv-docs-copy{font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.sv-docs-main .sv-docs-pager{gap:var(--sp-2,16px);margin-top:var(--sp-8,64px)}
+.sv-docs-main .sv-docs-pager a{padding:var(--sp-2,16px);border-radius:var(--r-2,16px);
+  background:var(--glass-1);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-1)}
+.sv-docs-main .sv-docs-pager .dir{font-size:var(--fs-4,13px)}
+.sv-docs-main .sv-docs-pager .lbl{font-size:var(--fs-3,16px);margin-top:var(--sp-1,8px)}
+/* docs header/footer chrome (desktop; phone one-row fit rules in
+   components/docs.tsx keep their compact sizes — see MANIFEST) */
+@media(min-width:641px){
+ .sv-docs-header .header-in,.sv-docs-footer .container{padding-inline:var(--sp-3,24px)}
+ .sv-docs-header .logo,.sv-docs-footer .logo{font-size:var(--fs-2,20px);
+   gap:var(--sp-1,8px);min-height:48px}
+ .sv-docs-header .sv-docs-nav,.sv-docs-footer .sv-docs-nav{gap:var(--sp-1,8px)}
+ .sv-docs-header .sv-docs-link,.sv-docs-footer .sv-docs-link{font-size:var(--fs-4,13px);min-height:48px;
+   padding:var(--sp-1,8px) var(--sp-2,16px)}
+ .sv-docs-header .btn.small{font-size:var(--fs-4,13px);min-height:48px;
+   padding:var(--sp-1,8px) var(--sp-2,16px)}
+ .sv-docs-footer p{font-size:var(--fs-4,13px)}
+}
+
+/* ============ Legal (privacy/refund/terms/accessibility) ============ */
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-container{
+  padding-inline:var(--sp-3,24px)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-header-in{
+  min-height:64px;gap:var(--sp-2,16px);padding-block:var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-header .logo{
+  font-size:var(--fs-2,20px);gap:var(--sp-1,8px);min-height:48px}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-header .row{
+  gap:var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-header .btn.small{
+  font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-main{
+  position:relative;padding-block:var(--sp-6,48px) var(--sp-8,64px)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-main::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--glow-lime),var(--glow-gold)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-panel{
+  position:relative;z-index:1;padding:var(--sp-4,32px);
+  border-radius:var(--r-4,32px);background:var(--glass-2);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-2)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-title{
+  font-size:var(--fs-1,28px);line-height:1.15;letter-spacing:-.02em;margin:0}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-sub{
+  font-size:var(--fs-3,16px);line-height:1.6;margin:var(--sp-2,16px) 0 0}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-layout{
+  gap:var(--sp-6,48px);margin-top:var(--sp-4,32px)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-nav{
+  gap:var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-nav a{
+  font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px);border-radius:var(--r-2,16px);
+  background:var(--glass-1);border:1px solid var(--glass-line)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-body section{
+  padding:var(--sp-3,24px) 0}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-body section:first-child{
+  padding-top:0}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-body h2{
+  font-size:var(--fs-2,20px);line-height:1.2;margin:0 0 var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-body p,
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-body li{
+  font-size:var(--fs-3,16px);line-height:1.6}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-foot{
+  margin-top:var(--sp-3,24px);gap:0 var(--sp-1,8px);
+  font-size:var(--fs-4,13px)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-foot a{
+  font-size:var(--fs-4,13px);min-height:48px;padding:var(--sp-1,8px)}
+
+/* ============ Phone: same scale/grid, tighter steps, thumb ease ============ */
+@media(max-width:640px){
+ .sv-home section#features,.sv-home section#apps,.sv-home section#how,
+ .sv-home section#faq,.sv-home section[aria-labelledby="sv-final-title"],
+ .sv-home section[aria-labelledby="nf-title"],.sv-home section[aria-labelledby="store-nf-title"]{padding:var(--sp-8,64px) 0}
+ .sv-home #features .sv-card.sv-card{padding:var(--sp-3,24px)}
+ .sv-home #how .sv-step img{height:160px}
+ .sv-home #faq summary{padding:var(--sp-2,16px)}
+ .sv-home #faq details>div{padding:0 var(--sp-2,16px) var(--sp-2,16px)!important}
+ .sv-home .sv-final.sv-final{padding:var(--sp-6,48px) var(--sp-3,24px)}
+ .sv-home>footer>div{padding:var(--sp-3,24px)}
+ .sv-home .sv-foot-grid2{gap:var(--sp-2,16px)}
+ .sv-docs-main{padding-top:var(--sp-4,32px)!important;
+   padding-bottom:var(--sp-6,48px)!important;padding-inline:var(--sp-2,16px)}
+ .sv-docs-main h2{margin-top:var(--sp-4,32px)}
+ .sv-docs-main.sv-docs-main pre{padding:var(--sp-8,64px) var(--sp-2,16px) var(--sp-2,16px);font-size:var(--fs-4,13px)}
+ .sv-docs-main .card{padding:var(--sp-3,24px)}
+ .auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-container{
+   padding-inline:var(--sp-2,16px)}
+ .auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-main{
+   padding-block:var(--sp-4,32px) var(--sp-6,48px)}
+ .auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-panel{
+   padding:var(--sp-3,24px)}
+ .auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-layout{
+   gap:var(--sp-3,24px);margin-top:var(--sp-3,24px)}
+ .auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-nav{
+   gap:var(--sp-1,8px)}
+}
+@media(prefers-reduced-motion:reduce){
+ .sv-home #features .sv-card,.sv-home #how .sv-step{transition:none}
+}
+@media print{
+ .sv-home section#features::before,.sv-home section#apps::before,
+ .sv-home section#how::before,.sv-home section#faq::before,
+ .sv-docs-main::before{content:none}
+}

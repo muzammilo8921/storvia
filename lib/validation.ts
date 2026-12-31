@@ -29,7 +29,7 @@ export const slugSchema = z.string().trim().toLowerCase()
   .min(3, 'At least 3 characters.').max(50, 'At most 50 characters.');
 
 /** Pakistani / international phone: digits, +, spaces, dashes, 7-15 digits. */
-export const phoneSchema = z.string().trim().max(30, 'Phone is too long.')
+export const phoneSchema = z.string().trim().max(40, 'Phone is too long.')
   .refine(v => {
     if (v === '') return true;
     if (!/^\+?[\d\s()-]+$/.test(v)) return false;
@@ -44,15 +44,29 @@ export const phoneSchema = z.string().trim().max(30, 'Phone is too long.')
  * anything else fail with the field's own message (not zod's raw
  * "Expected number, received nan").
  */
+/** Plain numeric string -> number, else null. dec29-next60: overflow /
+ *  underflow strings manufactured values past every corrupt guard —
+ *  "999…9" (400 digits) is Infinity (gift balance spendable, discount
+ *  usageLimit unlimited, maxDiscount cap dropped) and "0.000…1" is 0
+ *  (shippingFee free, codMaxOrder unbounded, windowDays unlimited).
+ *  A non-finite result, or a nonzero string that underflows to 0, is
+ *  corrupt — never the unbounded/free side. Legit 0/"0.00" stays 0. */
+function strictNumericString(v: string): number | null {
+  const s = v.trim();
+  if (!/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return null;
+  if (n === 0 && /[1-9]/.test(s)) return null;
+  return n;
+}
 function numericInput<T extends ZodTypeAny>(inner: T) {
   return z.preprocess(v => {
     // null/undefined pass through: the inner schema decides whether the
     // field is optional/nullable/defaulted. Everything else wrong-typed
     // (true, [], {}, '') is NaN and fails — never manufactured 0/1.
     if (v === null || v === undefined) return v;
-    if (typeof v === 'number') return v;
-    if (typeof v === 'string' && /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v.trim()))
-      return Number(v.trim());
+    if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+    if (typeof v === 'string') return strictNumericString(v) ?? NaN;
     return NaN;
   }, inner);
 }
@@ -64,8 +78,7 @@ export const strictNumber = numericInput;
 /** Raw-value twin for non-zod routes: number | numeric string, else null. */
 export function parseStrictNumber(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'string' && /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v.trim()))
-    return Number(v.trim());
+  if (typeof v === 'string') return strictNumericString(v); // dec29-next60 overflow/underflow
   return null;
 }
 /** Strict date field: ISO/datetime-local string or Date only.
@@ -93,10 +106,16 @@ export function parseStrictDate(v: unknown): Date | null {
  *  corrupt shippingFee:[] read as free shipping and codMaxOrder:[] as
  *  unbounded COD. Absent/blank (''/null/undefined) is NOT bad: legacy
  *  defaults/null still apply. A whitespace-only string IS bad (present
- *  value, manufactured 0). */
+ *  value, manufactured 0). dec29-next59: a present NEGATIVE is bad too —
+ *  every caller is a non-negative money/bound field (shipping/COD/market/
+ *  tax-region/gift-wrap/min-order), writers reject negatives (moneySchema
+ *  min 0), and clamp-to-0 readers landed sign-flipped values on the
+ *  free/unbounded side (rate price:-250 free, codMaxOrder:-5 unbounded)
+ *  instead of the corrupt side above. 0 stays legit (free rate, no bound). */
 export function badNumericValue(v: unknown): boolean {
   if (v === undefined || v === null || v === '') return false;
-  return parseStrictNumber(v) === null;
+  const n = parseStrictNumber(v);
+  return n === null || n < 0;
 }
 /** Off-string variants (next51): active:" FALSE "/"off"/"no" resurrected
  *  disabled shipping rates/markets/variants because readers matched only
@@ -196,11 +215,11 @@ export const discountSchema = z.object({
   {message: 'Percent discount cannot exceed 100%.', path: ['value']});
 
 export const checkoutSchema = z.object({
-  name: z.string().trim().min(2, 'Enter your full name.').max(100),
+  name: z.string().trim().min(2, 'Enter your full name.').max(120),
   email: emailSchema,
   phone: phoneSchema.optional().default(''),
   address: z.string().trim().min(5, 'Enter your full address.').max(500),
-  city: z.string().trim().min(2, 'Enter your city.').max(100),
+  city: z.string().trim().min(2, 'Enter your city.').max(120),
   country: z.string().trim().max(100).optional().default(''),
   note: z.string().max(500).optional().default(''),
   discountCode: z.string().max(50).optional().default(''),

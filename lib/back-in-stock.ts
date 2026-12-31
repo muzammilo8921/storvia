@@ -2,6 +2,8 @@ import {prisma} from './prisma';
 import {hasApp} from './apps';
 import {isProductLive} from './products';
 import {isOffValue,parseStrictNumber} from './validation';
+import {canonicalEmailIdentity,emailCandidateWhere,sameEmailIdentity} from './email-identity';
+import {findCandidate,collectCandidates} from './candidate-scan'; // dec29-next68
 
 // Back in Stock app: per-product AND per-variant notify-me requests.
 // (Rewritten from raw SQLite SQL — `?` placeholders/DATETIME — which could
@@ -40,15 +42,23 @@ export async function subscribeStockAlert(storeSlug:string,productId:string,emai
  }else if(product.variants.length?product.variants.some(sellable):product.stock>0){
   return{ok:false,status:409,error:'This product is already in stock.'};
  }
- const existing=await (prisma as any).stockAlert.findUnique({
-  where:{productId_variantId_email:{productId,variantId,email}}});
+ // dec29-next57: alias spellings are one mailbox — dedupe/cap/opt-out
+ // keyed on the raw spelling let a.b+tag rotations plant many alerts
+ // (many restock mails) for one victim and dodge the victim cap.
+ // dec29-next68: paged — take:200 truncation planted a duplicate
+ // alert (extra restock mail) past the dedupe. Truncated = already.
+ const existingScan=await findCandidate((skip,take)=>(prisma as any).stockAlert.findMany({
+  where:{productId,variantId,OR:emailCandidateWhere(email)},orderBy:{id:'asc'},skip,take}),
+  (r:any)=>sameEmailIdentity(r.email,email));
+ if(existingScan.truncated&&!existingScan.row)return{ok:true,already:true};
+ const existing=existingScan.row;
  if(existing?.status==='pending')return{ok:true,already:true};
  // Cross-store victim cap, charged only at write time (a capture that
  // stores nothing must not burn the victim's budget — same rule as
  // abandoned-cart): per-store caps alone let rotating IPs plant one
  // victim's email on many stores/products, each mailing on restock.
  const {sharedRateLimited}=await import('./auth-guard');
- if(await sharedRateLimited(null,'backinstock-victim',email,10,3600_000))
+ if(await sharedRateLimited(null,'backinstock-victim',canonicalEmailIdentity(email),10,3600_000))
   return{ok:false,status:429,error:'Too many requests. Try again later.'};
  try{
   // createdAt doubles as the alert-cycle start: resetting it on
@@ -74,9 +84,18 @@ export async function unsubscribeStockAlert(storeSlug:string,productId:string,em
  // opt-outs (no status filter). DB failure throws — never fake removed:0.
  const product=await prisma.product.findFirst({where:{id:productId,storeId:store.id},select:{id:true}});
  if(!product)return{ok:false as const,status:404,error:'Product not found'};
+ const idScan=await collectCandidates((skip,take)=>(prisma as any).stockAlert.findMany({
+  where:{storeId:store.id,productId,variantId,OR:emailCandidateWhere(email),status:'pending'},
+  select:{id:true,email:true},orderBy:{id:'asc'},skip,take}),
+  (r:any)=>sameEmailIdentity(r.email,email));
+ // Truncated opt-out scan: throw, never fake removed:0 (caller shows
+ // an error and the shopper retries; a silent partial opt-out would
+ // keep mailing someone who opted out).
+ if(idScan.truncated)throw new Error('Opt-out lookup too large. Try again.');
+ const ids=idScan.rows.map((r:any)=>r.id);
+ if(!ids.length)return{ok:true as const,removed:0};
  const r=await (prisma as any).stockAlert.updateMany({
-  where:{storeId:store.id,productId,variantId,email:{in:[email,email+'.']},status:'pending'}, // legacy dotted row too
-  data:{status:'unsubscribed'}});
+  where:{id:{in:ids},status:'pending'},data:{status:'unsubscribed'}});
  return{ok:true as const,removed:r.count};
 }
 

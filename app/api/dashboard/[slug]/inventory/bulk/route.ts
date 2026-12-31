@@ -5,6 +5,7 @@ import {parseBulkItems,normalizeReason} from '@/lib/inventory';
 import {adjustStock,reconcileVariant,InvError} from '@/lib/inventory-service';
 import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {jsonRoute} from '@/lib/api-error';
+import {emitWebhook,productWebhookData} from '@/lib/webhooks-out'; // dec31-next142
 export const dynamic='force-dynamic';
 const db=prisma as any;
 // POST {items:[{productId,variantId?,locationId?,setTo,expectedStock,lowStockThreshold?}],reason?,note?}
@@ -42,6 +43,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     prepared.push({it,product,variant});
    }
    if(conflicts.length)return{conflicts};
+   // next142: product.updated parity, deduped per product (several
+   // variant rows of one product = one event with the final total).
+   const stockBefore=new Map<string,number>();const thresholdTouched=new Set<string>();
+   for(const{it,product}of prepared){
+    if(!stockBefore.has(product.id))stockBefore.set(product.id,product.stock);
+    if(it.lowStockThreshold!==undefined)thresholdTouched.add(product.id);}
    const results:any[]=[];
    for(const{it,product,variant}of prepared){
     // Re-read: an earlier row for another variant of same product resynced totals.
@@ -56,13 +63,19 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     }
     results.push({productId:product.id,variantId:variant?.id||null,...r});
    }
-   return{results};
+   const webhookProducts:any[]=[];
+   for(const pid of stockBefore.keys()){
+    const fresh=await tx.product.findFirst({where:{id:pid,storeId:ctx.store.id}});
+    if(fresh&&(fresh.stock!==stockBefore.get(fresh.id)||thresholdTouched.has(fresh.id)))
+     webhookProducts.push(fresh);}
+   return{results,webhookProducts};
   });
   if(out.conflicts)return NextResponse.json({error:'Stock changed while editing. Review and retry.',
    conflicts:out.conflicts},{status:409});
   await logActivity(ctx.user.email,'inventory.bulk',
    `${slug} rows=${out.results.length} reason=${reason}`,ctx.store.id);
   for(const r of out.results)if(r.stock>0)await notifyBackInStockSafe(r.productId);
+  for(const p of out.webhookProducts||[])emitWebhook(ctx.store.id,'product.updated',productWebhookData(p)).catch(()=>{});
   return NextResponse.json({ok:true,updated:out.results.length,results:out.results});
  }catch(e:any){
   if(e instanceof InvError)return NextResponse.json({error:e.message},

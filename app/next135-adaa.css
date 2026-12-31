@@ -1,0 +1,7 @@
+/* dec31-next135 adaa — seller Inventory label wrap (NOT wired;
+   coordinator imports). Product status note / transfer pill wrap
+   anywhere so long titles never clip or push sideways. */
+.inv-note135, .inv-pill135 {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

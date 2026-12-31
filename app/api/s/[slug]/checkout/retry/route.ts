@@ -13,10 +13,15 @@ import {createPaymentSessionForOrder,httpsPaymentUrl,releaseOrderReservation,
   releaseExpiredReservations,isReservationExpired,reservationExpiresAt} from '@/lib/payment-reservation';
 import {isOnlinePaymentMethod} from '@/lib/checkout-payment';
 import {escapeHtml} from '@/lib/utils';
+import {safeErrorMessage} from '@/lib/api-error'; // dec30-next94
 import {assertStoreSellable} from '@/lib/tenant';
 import {readTextCapped} from '@/lib/capped-body';
 import {trustedClientIp} from '@/lib/auth-edge';
 import {normalizePhone} from '@/lib/fraud';
+import {canonicalEmailIdentity,emailCandidateWhere,sameEmailIdentity} from '@/lib/email-identity';
+import {findCandidate} from '@/lib/candidate-scan'; // dec29-next68 paged candidate scan
+import {foldPhoneDigits} from '@/lib/phone-identity';
+import {isNonConsumingRequest,nonConsumingResponse,consumingHeadResponse} from '@/lib/prefetch-guard';
 export const dynamic='force-dynamic';
 
 async function retry(req:Request,slug:string,orderNumber:string,authorized:boolean){
@@ -34,10 +39,13 @@ async function retry(req:Request,slug:string,orderNumber:string,authorized:boole
  // (checked only after authorization, so it is not an existence oracle).
  // Fail closed: a failed blocklist read must not mint a payment
  // session for a seller-blocked customer (was .catch(()=>null)).
- let blocked:any;
- try{blocked=await prisma.customer.findUnique({where:{storeId_email:{storeId:store.id,email:String(order.email||'').toLowerCase().replace(/\.+$/,'')}},select:{status:true} as any});}
+ let blocked=false;
+ try{const be=String(order.email||'');
+  // dec29-next56: alias-spelled order email / blocked row = same mailbox.
+  const scan=be?await findCandidate((skip,take)=>prisma.customer.findMany({where:{storeId:store.id,status:'blocked',OR:emailCandidateWhere(be)},select:{email:true} as any,orderBy:{id:'asc'},skip,take}),(r:any)=>sameEmailIdentity(r.email,be)):{row:null,truncated:false};
+  blocked=!!scan.row||scan.truncated;}
  catch{return NextResponse.json({error:'Payment could not start. Try again.'},{status:503});}
- if((blocked as any)?.status==='blocked')
+ if(blocked)
   return NextResponse.json({error:'This store cannot accept your order. Contact the store.'},{status:403});
  if(order.paymentStatus==='paid')
   return NextResponse.json({error:'This order is already paid.'},{status:409});
@@ -68,11 +76,15 @@ async function retry(req:Request,slug:string,orderNumber:string,authorized:boole
    await releaseOrderReservation(order.id,'expired').catch(()=>false);
    return NextResponse.json({error:'This payment link has expired. Please order again.'},{status:410});
   }
-  return NextResponse.json({error:String(e?.message||'Payment could not start.')},{status:502});
+  console.error('[payment-retry] session failed:',e instanceof Error?e.message:e);
+  return NextResponse.json({error:safeErrorMessage(e,'Payment could not start.')},{status:502}); // dec30-next94
  }
 }
 
 export async function GET(req:Request,{params}:{params:Promise<{slug:string}>}){
+ // dec30-next79: HEAD/prefetch/embed must not mint a payment session
+ // or burn the retry rate bucket before the buyer clicks.
+ if(isNonConsumingRequest(req))return nonConsumingResponse(req);
  const {slug}=await params;
  const url=new URL(req.url);
  const orderNumber=String(url.searchParams.get('order')||'').trim().slice(0,80);
@@ -121,11 +133,11 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
  // No order-only bucket: rotating emails could burn it and lock the
  // real buyer out. Email+IP and the per-email ceiling already bound
  // phone guessing for the one email that can authorize this order.
- if(await sharedRateLimited(req,'payment-retry:'+slug,email+'|'+trustedClientIp(req.headers),10,3600_000)
-  ||await sharedRateLimited(req,'payment-retry-email:'+slug,email,30,3600_000))
+ if(await sharedRateLimited(req,'payment-retry:'+slug,canonicalEmailIdentity(email)+'|'+trustedClientIp(req.headers),10,3600_000)
+  ||await sharedRateLimited(req,'payment-retry-email:'+slug,canonicalEmailIdentity(email),30,3600_000)) // dec29-next57: alias rotations share the bucket
   return NextResponse.json({error:'Too many attempts. Try later.'},{status:429});
  const phone=typeof body?.phone==='string'
-  ?body.phone.replace(/\D/g,'').slice(0,30):'';
+  ?foldPhoneDigits(body.phone).replace(/\D/g,'').slice(0,30):'';
  const store=await prisma.store.findUnique({where:{slug}});
  if(!store)return NextResponse.json({error:'Store not found'},{status:404});
  const order:any=await prisma.order.findFirst({where:{storeId:store.id,number:orderNumber}});
@@ -147,3 +159,5 @@ export async function POST(req:Request,{params}:{params:Promise<{slug:string}>})
   paymentExpiresAt:reservationExpiresAt(r.order).toISOString(),
   paymentRetryUrl:r.session.retryUrl});
 }
+
+export const HEAD=consumingHeadResponse;

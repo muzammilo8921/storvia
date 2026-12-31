@@ -1,0 +1,185 @@
+/* next142 zohaib — public pages + mobile visual QA (LOCAL ONLY).
+   COORDINATOR: import AFTER app/next141-shopper.css in
+   app/layout.tsx (not wired in this slice, per scope).
+
+   Named residual from next141 (itself from next140): docs/blog
+   heading "#" anchors were 44px wide — they met the 44px floor
+   but sat under the platform's own 48px tap standard that every
+   other public target now meets. Measured before at 280/390/
+   1440: every anchor 44x51.2px, and they were the ONLY under-48
+   tap targets on /docs, /docs/api and /blog.
+   Widening was deferred because it could shift heading text.
+   It does not have to: the anchor trails the heading text, its
+   glyph sits at padding-left 16px, and its layout advance is
+   width + margin-right (44 - 16 = 28px). Growing min-width to
+   48px and deepening margin-right to -20px keeps the advance
+   at 28px, so heading text, glyph position, line breaks and
+   page height are pixel-identical; only the tap box and focus
+   ring grow 4px to the right, into space the negative margin
+   already reserved. Height already 51.2px (min-height 48px
+   from next115). No copy, type or spacing change. */
+
+.sv-docs-main.sv-docs-main .sv-docs-anchor {
+  min-width: 48px;
+  margin-right: -20px;
+}
+
+/* ---- Reel micro-interactions (31 Dec 16:32 PKT), public/auth scope ----
+   2) Tab pill glide: login mode (3 tabs) + signup channel (2 tabs)
+   were separate pills swapping instantly; auth-glass already had a
+   glide track design for a 2-tab .row that neither row uses any
+   more. Generalised here CSS-only (no auth logic/copy/payload
+   change): one lime pill slides in a glass track, spring ~300ms.
+   Track padding 3px + 1px border + 48px buttons = the same
+   56px row height as before (measured; 4px padding made 58px);
+   gap stays the inline 8px, so pill width/step account for it.
+   Labels keep wrapping as before at 390 ("WhatsApp code" 2 lines).
+   <=340 one row would clip "WhatsApp" (measured at 280), so the
+   row wraps 2+1 there (next120), where a single sliding pill
+   cannot follow and the active button itself carries the lime. */
+.auth-glass.auth-glass .auth-card.auth-card
+  div:has(> button.btn.small[aria-pressed]) {
+  position: relative;
+  padding: 3px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(250,246,235,.92), rgba(243,237,220,.78));
+  border: 1px solid rgba(132,204,22,.30);
+  -webkit-backdrop-filter: blur(10px) saturate(1.15);
+  backdrop-filter: blur(10px) saturate(1.15);
+  box-shadow: inset 0 2px 6px rgba(120,96,32,.14), inset 0 -1px 0 rgba(255,255,255,.9);
+}
+.auth-glass.auth-glass .auth-card.auth-card
+  div:has(> button.btn.small[aria-pressed])::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  border-radius: 999px;
+  pointer-events: none;
+  background: radial-gradient(120% 160% at 18% -30%, rgba(255,255,255,.75), transparent 55%),
+    linear-gradient(135deg, #d8f79a 0%, #b8e62e 38%, #8fd10f 68%, #6db300 100%);
+  border: 1px solid rgba(101,163,13,.55);
+  box-shadow: 0 8px 20px rgba(132,204,22,.38), inset 0 1px 0 rgba(255,255,255,.75),
+    inset 0 -2px 4px rgba(77,124,15,.35);
+  transition: transform 300ms cubic-bezier(.34, 1.3, .5, 1);
+}
+/* 2 tabs (signup channel) */
+.auth-glass.auth-glass .auth-card.auth-card
+  div:has(> button.btn.small[aria-pressed]):not(:has(> button:nth-child(3)))::before {
+  width: calc((100% - 14px) / 2);
+}
+.auth-glass.auth-glass .auth-card.auth-card
+  div:has(> button.btn.small[aria-pressed="true"]:nth-child(2)):not(:has(> button:nth-child(3)))::before {
+  transform: translateX(calc(100% + 8px));
+}
+/* 3 tabs (login mode) */
+.auth-glass.auth-glass .auth-card.auth-card
+  div:has(> button.btn.small[aria-pressed]):has(> button:nth-child(3))::before {
+  width: calc((100% - 22px) / 3);
+}
+.auth-glass.auth-glass .auth-card.auth-card
+  div:has(> button.btn.small[aria-pressed="true"]:nth-child(2)):has(> button:nth-child(3))::before {
+  transform: translateX(calc(100% + 8px));
+}
+.auth-glass.auth-glass .auth-card.auth-card
+  div:has(> button.btn.small[aria-pressed="true"]:nth-child(3))::before {
+  transform: translateX(calc(200% + 16px));
+}
+.auth-glass.auth-glass .auth-card.auth-card
+  div:has(> button.btn.small[aria-pressed]) > button.btn.small {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  min-height: 48px !important;
+  padding: 6px 8px;
+  line-height: 1.15;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: #55603f;
+  transition: color 200ms ease;
+}
+.auth-glass.auth-glass .auth-card.auth-card
+  div:has(> button.btn.small[aria-pressed]) > button.btn.small:hover {
+  transform: none;
+  filter: none;
+  color: #1c2b05;
+}
+.auth-glass.auth-glass .auth-card.auth-card
+  div:has(> button.btn.small[aria-pressed]) > button.btn.small[aria-pressed="true"] {
+  color: #1c2b05;
+}
+@media (max-width: 340px) {
+  .auth-glass.auth-glass .auth-card.auth-card
+    div:has(> button.btn.small[aria-pressed]) {
+    border-radius: 28px;
+  }
+  .auth-glass.auth-glass .auth-card.auth-card
+    div:has(> button.btn.small[aria-pressed])::before {
+    content: none;
+  }
+  .auth-glass.auth-glass .auth-card.auth-card
+    div:has(> button.btn.small[aria-pressed]) > button.btn.small {
+    flex: 1 1 96px !important;
+  }
+  .auth-glass.auth-glass .auth-card.auth-card
+    div:has(> button.btn.small[aria-pressed]) > button.btn.small[aria-pressed="true"] {
+    background: radial-gradient(120% 160% at 18% -30%, rgba(255,255,255,.75), transparent 55%),
+      linear-gradient(135deg, #d8f79a 0%, #b8e62e 38%, #8fd10f 68%, #6db300 100%);
+    box-shadow: 0 8px 20px rgba(132,204,22,.38), inset 0 1px 0 rgba(255,255,255,.75);
+  }
+}
+
+/* 1) Skeleton handoff: login/signup loading shells now mirror the
+   real card block-for-block (heights measured on the live card at
+   390/1440; see loading.tsx), shimmering in the same glass, and
+   the real card crossfades in over 200ms instead of the old
+   .6s rise + staggered children, so nothing jumps or re-rises
+   when the skeleton hands off. Support panel gets the same
+   crossfade. Opacity only — no transform, no layout shift. */
+@keyframes sv-auth-crossfade { from { opacity: 0; } to { opacity: 1; } }
+.auth-glass.auth-glass .auth-card.auth-card,
+.auth-glass.auth-glass .auth-card.auth-card > *,
+.auth-glass.inner-shell .inner-panel {
+  animation: sv-auth-crossfade 200ms ease both;
+  animation-delay: 0s;
+}
+.sv-auth-skel i {
+  display: block;
+  border-radius: 16px;
+  background: linear-gradient(100deg, rgba(101,163,13,.14) 40%, rgba(190,242,100,.38) 50%, rgba(101,163,13,.14) 60%);
+  background-size: 200% 100%;
+  animation: sv-shimmer 1.4s linear infinite;
+}
+.sv-auth-skel .sk-pill { border-radius: 999px; }
+.sv-auth-skel .sk-tabs { display: flex; gap: 8px; background: none; animation: none; }
+.sv-auth-skel .sk-tabs i { flex: 1 1 0; border-radius: 999px; }
+@media (prefers-reduced-motion: reduce) {
+  .auth-glass.auth-glass .auth-card.auth-card
+    div:has(> button.btn.small[aria-pressed])::before,
+  .auth-glass.auth-glass .auth-card.auth-card
+    div:has(> button.btn.small[aria-pressed]) > button.btn.small {
+    transition: none;
+  }
+  .auth-glass.auth-glass .auth-card.auth-card,
+  .auth-glass.auth-glass .auth-card.auth-card > *,
+  .auth-glass.inner-shell .inner-panel,
+  .sv-auth-skel i {
+    animation: none;
+  }
+}
+/* Skeleton slots whose real height changes on phones (heading /
+   hint / footer wrap): measured 390 vs 1440. */
+.sv-auth-skel .sk-login-h1 { height: 31px; }
+.sv-auth-skel .sk-login-foot2 { height: 34px; }
+.sv-auth-skel .sk-signup-hint { height: 20px; }
+@media (max-width: 480px) {
+  .sv-auth-skel .sk-login-h1 { height: 63px; }
+  .sv-auth-skel .sk-login-foot2 { height: 60px; }
+  .sv-auth-skel .sk-signup-hint { height: 39px; }
+}

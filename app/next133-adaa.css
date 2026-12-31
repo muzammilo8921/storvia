@@ -1,0 +1,26 @@
+/* next133 adaa — seller entry labels (coordinator imports; not wired
+   here). Plan/status/theme pills carry finished human words, so the
+   global .pill capitalize must not re-title-case them ("Free Month",
+   "Suspended — Not Live") or mangle a typed category. Long labels
+   wrap inside the card/chip, never clip or hscroll. */
+.ms-entry-pill {
+  text-transform: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+}
+.ms-entry-theme {
+  overflow-wrap: anywhere;
+}
+.ssb .ssb-chip {
+  text-transform: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.35;
+}
+.oo-pay133 {
+  overflow-wrap: anywhere;
+}

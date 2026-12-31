@@ -1,13 +1,17 @@
 import {requireStore} from '@/lib/auth';
-import {parseJSON} from '@/lib/utils';
+import {parseStoreSettings} from '@/lib/store-settings';
 import {ALL_PROVIDERS,PROVIDER_META,marketsFromSettings,providerUnavailableReason,providerKeysUnavailableReason} from '@/lib/markets';
 import {CREDENTIAL_FIELDS,connectionStatuses} from '@/lib/payment-connections';
 import {PaymentsSettings} from '@/components/markets-payments-settings';
 export const dynamic='force-dynamic';
+export const metadata={title:'Payments'}; // dec30-next99 own tab title (was layout default)
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx)return null;
  if(!['owner','admin'].includes(ctx.role))return <div><h1>Payments</h1><p className="muted">Owner/admin only.</p></div>;
- const settings=parseJSON<any>(ctx.store.settings,{});
+ // next129: raw codEnabled:"false" opened the form COD-on and
+ // bankTransferEnabled:"false" bank-on; saving then persisted the
+ // ghost flip. Normalized bools/numbers/currency (markets keys kept).
+ const settings=parseStoreSettings(ctx.store.settings);
  const {businessCountry,markets}=marketsFromSettings(settings);
  const statuses=await connectionStatuses(ctx.store.id);
  const byProvider=Object.fromEntries(statuses.map(s=>[s.provider,s]));
@@ -28,9 +32,9 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  return <div><h1>Payments</h1>
   <PaymentsSettings slug={storeSlug} businessCountry={businessCountry} providers={providers}
    onlineOffered={onlineOffered}
-   codBank={{codEnabled:settings.codEnabled!==false,codFee:Number(settings.codFee)||0,
-    codMinOrder:Number(settings.codMinOrder)||0,codMaxOrder:Number(settings.codMaxOrder)||0,
-    codInstructions:String(settings.codInstructions||''),
-    bankTransferEnabled:!!settings.bankTransferEnabled,
-    bankDetails:String(settings.bankDetails||''),currency:String(settings.currency||'PKR')}}/></div>;
+   codBank={{codEnabled:settings.codEnabled,codFee:settings.codFee,
+    codMinOrder:settings.codMinOrder,codMaxOrder:settings.codMaxOrder,
+    codInstructions:settings.codInstructions,
+    bankTransferEnabled:settings.bankTransferEnabled,
+    bankDetails:settings.bankDetails,currency:settings.currency}}/></div>;
 }

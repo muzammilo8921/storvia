@@ -31,7 +31,12 @@ export function OwnerAction({action,id,label,confirmText,danger,extra,needsPassw
   try{
    const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id:id||'',...(extra||{}),...(needsPassword?{password}:{})})});
    const d=await r.json().catch(()=>({}));
-   if(!r.ok||d?.ok===false){setResult({ok:false,text:humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'That action',dataSafe:'Nothing was changed.'})});return}
+   // dec30-next80: ok:true echoing another user/deleted mailbox still
+   // read "done". Actions that echo identity must echo this target
+   // (subscriber.delete/plan actions echo nothing — accepted).
+   const echoGhost=(d?.user!==undefined&&String(d.user?.id??'')!==String(id||''))
+    ||(d?.deleted!==undefined&&typeof d.deleted!=='string');
+   if(!r.ok||d?.ok!==true||echoGhost){setResult({ok:false,text:r.ok?'That could not be confirmed — check the list before trying again. Nothing was claimed as done.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'That action',dataSafe:'Nothing was changed.'})});return}
    setResult({ok:true,text:`${label} done.`});
    router.refresh();
   }catch{
@@ -70,19 +75,29 @@ export function OwnerForm({action,fields,button,initial,extra,needsPassword}:{ac
   try{
    const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...(extra||{}),...v,...(needsPassword?{password}:{})})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok&&d?.ok!==false){
+   // dec30-next80: sent 999.5 of 2 read "Sent to 999 subscribers" and
+   // cleared the form. Blast echoes integer sent/queued/failed within
+   // recipients; a fractional/overflowing count is not a send proof.
+   const whole=(x:any)=>typeof x==='number'&&Number.isInteger(x)&&x>=0;
+   const sentOk=d.sent===undefined||(whole(d.sent)
+     &&(d.recipients===undefined||(whole(d.recipients)&&d.sent<=d.recipients
+       &&['queued','failed'].every(k=>d[k]===undefined||whole(d[k]))
+       &&d.sent+(d.queued||0)+(d.failed||0)<=d.recipients)));
+   if(r.ok&&d?.ok===true&&sentOk){
     // SaveStatus by the button says Saved once; only a send count
     // needs its own line. Typing during the save stays + stays dirty:
     // clearing a no-initial form ate the next entry being typed.
+    // ok:'false'/empty-200 read Saved/Sent and cleared the form;
+    // a corrupt sent count printed [object Object] (next69).
     const newer=curRef.current!==sentV;
-    if(d.sent!==undefined)setMsg(`Sent to ${d.sent} subscribers.`+(newer?' Your newer edits were not sent.':''));
+    if(d.sent!==undefined)setMsg(`Sent to ${Math.trunc(d.sent)} subscribers.`+(newer?' Your newer edits were not sent.':''));
     else if(newer)setMsg('Saved — your newer edits are not saved yet.');
     if(initial)snap.current=sentV;
     else if(!newer){setV({});snap.current='{}'}
     else snap.current=sentV;
     router.refresh();
    }else if(r.status===401&&needsPassword)fail('password',humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'That action',dataSafe:'Nothing was changed.'}));
-   else setErr(humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'That action',dataSafe:'Nothing was changed.'}));
+   else setErr(r.ok?'That could not be confirmed — your typing is kept. Check before sending again.':humanError({status:r.status,server:typeof d?.error==='string'?d.error:typeof d?.message==='string'?d.message:undefined,action:'That action',dataSafe:'Nothing was changed.'}));
   }catch{setErr('Network error — nothing was changed. Please try again.')}
   finally{setBusy(false);setPassword('')}
  }
@@ -91,10 +106,11 @@ export function OwnerForm({action,fields,button,initial,extra,needsPassword}:{ac
   <div className="form-grid">{fields.map(f=><div key={f.name}>
    <label htmlFor={`owner-${action}-${f.name}`}>{f.label}</label>
    {f.type==='textarea'
-    ?<textarea id={`owner-${action}-${f.name}`} className="input" rows={4} placeholder={f.placeholder} value={v[f.name]||''}
+    ?<textarea id={`owner-${action}-${f.name}`} className="input" autoComplete="off" rows={4} placeholder={f.placeholder} value={v[f.name]||''}
       aria-invalid={errField===f.name} aria-describedby={errField===f.name?`owner-${action}-${f.name}-err`:undefined}
       onChange={e=>{setV({...v,[f.name]:e.target.value});setMsg('');if(errField===f.name){setErr('');setErrField('')}}}/>
-    :<input id={`owner-${action}-${f.name}`} className="input" type={f.type||'text'} placeholder={f.placeholder} value={v[f.name]||''}
+    :<input id={`owner-${action}-${f.name}`} className="input" autoComplete="off" type={f.type||'text'} placeholder={f.placeholder} value={v[f.name]||''} onWheel={e=>{if(e.currentTarget.type==='number')e.currentTarget.blur()}}
+      {...(/email|url|slug|domain|host/i.test(f.name)||f.type==='email'||f.type==='url'?{autoCapitalize:'none' as const,autoCorrect:'off',spellCheck:false}:{})}
       style={{minHeight:44}} {...(f.type==='number'?{min:0,inputMode:'numeric' as const}:{})}
       aria-invalid={errField===f.name} aria-describedby={errField===f.name?`owner-${action}-${f.name}-err`:undefined}
       onChange={e=>{setV({...v,[f.name]:e.target.value});setMsg('');if(errField===f.name){setErr('');setErrField('')}}}/>}
@@ -140,7 +156,7 @@ export function SettingForm({initial}:{initial:Record<string,string>}){
    try{
     const r=await fetch('/api/owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'setting.save',key:k,value:v[k]||''})});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok||d?.ok===false)failed.push(label); // 200 ok:false is not saved
+    if(!r.ok||d?.ok!==true)failed.push(label); // ok:'false'/empty-200 is not saved (next69)
    }catch{failed.push(label)}
   }
   setBusy(false);
@@ -156,7 +172,7 @@ export function SettingForm({initial}:{initial:Record<string,string>}){
   if(acting.current)return;acting.current=true;submitSettings().finally(()=>{acting.current=false;});}}>
   {keys.map(([k,label])=><div key={k}>
    <label htmlFor={`owner-setting-${k}`}>{label}</label>
-   <input id={`owner-setting-${k}`} className="input" style={{minHeight:44}}
+   <input id={`owner-setting-${k}`} className="input" autoComplete="off" style={{minHeight:44}}
     type={k==='supportEmail'?'email':'text'} value={v[k]||''}
     aria-invalid={errField===k} aria-describedby={errField===k?`owner-setting-${k}-err`:undefined}
     onChange={e=>{setV({...v,[k]:e.target.value});if(!errField)setErr('');if(errField===k){setErr('');setErrField('')}}}/>

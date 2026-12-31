@@ -1,0 +1,9 @@
+/* next127 zohaib — public pages + mobile visual QA.
+   Support help search: a topic-less query ("how do i", "kya hai",
+   "a") showed nothing — no results, no hint — so the search read
+   as dead (measured 390 + 1440: results element absent, panel text
+   unchanged). The hint line the code always intended now renders
+   under the field, on the 13px step of the type scale and the 8pt
+   grid, in the same muted ink as the suspended-account note. */
+.auth-glass.inner-shell .help-search p.help-hint.help-hint{
+ margin:8px 2px 0;font-size:13px;line-height:1.5;color:#5b6650}

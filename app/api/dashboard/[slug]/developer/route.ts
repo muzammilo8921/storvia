@@ -9,6 +9,7 @@ import {API_SCOPES,generateApiKey,validScopes,apiKeyDto} from '@/lib/api-keys';
 import {WEBHOOK_EVENTS,generateWebhookSecret,encryptWebhookSecret,webhookUrlError,parseEvents,emitWebhook} from '@/lib/webhooks-out';
 import {jsonRoute} from '@/lib/api-error';
 import {ensureWebhookCreatedByColumn} from '@/lib/schema-lock';
+import {passwordReauthError} from '@/lib/password-reauth'; // dec31-next126
 const err=(m:string,s=400)=>NextResponse.json({error:m},{status:s});
 async function ctx(slug:string){const c=await requireStore(slug);
  if(!c||!isOwnerAdmin(c.role))return null;return c}
@@ -29,8 +30,8 @@ async function GETHandler(_req:Request,{params}:{params:Promise<{slug:string}>})
 }
 const S=z.discriminatedUnion('kind',[
  z.object({kind:z.literal('key'),name:z.string().trim().min(1).max(80),scopes:z.array(z.string()).max(10),
-  expiresInDays:strictNumber(z.number().int().min(0).max(3650).optional().default(0))}),
- z.object({kind:z.literal('webhook'),url:z.string().trim().max(500),events:z.array(z.string()).min(1).max(20)}),
+  expiresInDays:strictNumber(z.number().int().min(0).max(3650).optional().default(0)),password:z.string().max(200).optional()}),
+ z.object({kind:z.literal('webhook'),url:z.string().trim().max(500),events:z.array(z.string()).min(1).max(20),password:z.string().max(200).optional()}),
  z.object({kind:z.literal('test'),id:z.string().max(100)}),
  z.object({kind:z.literal('toggle'),id:z.string().max(100),active:z.boolean()}),
 ]);
@@ -42,6 +43,11 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const d:any=p.data,sid=c.store.id;
  if(d.kind==='key'){
   if(!validScopes(d.scopes))return err('Choose at least one valid scope.');
+  // dec31-next126: a key is a persistent credential (customer PII +
+  // write scopes) that outlives the session — minting one needs the
+  // actor's password, not just a possibly hijacked session.
+  const denied=await passwordReauthError(req,c.user,d.password,'apikey-create-reauth');
+  if(denied)return denied;
   const g=generateApiKey();
   // Count+create under a per-store advisory lock: parallel creates
   // each passed the old count check and exceeded the 20-key cap.
@@ -62,6 +68,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(d.kind==='webhook'){
   const ue=webhookUrlError(d.url);if(ue)return err(ue);
   const events=parseEvents(d.events);if(!events.length)return err('Choose at least one event.');
+  // dec31-next126: a webhook streams order/customer details to an
+  // outside address — adding one needs the actor's password too.
+  const denied=await passwordReauthError(req,c.user,d.password,'webhook-create-reauth');
+  if(denied)return denied;
   const secret=generateWebhookSecret();
   await ensureWebhookCreatedByColumn(); // locked ensure; create below needs the column, fail before minting
   const s=await prisma.$transaction(async(tx:any)=>{

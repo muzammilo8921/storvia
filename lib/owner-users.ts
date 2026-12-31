@@ -1,4 +1,5 @@
 import {csvRow} from './sanitize';
+import {panelSearchWordVariants} from './text-fold';
 
 /**
  * Owner → Users shared filter + CSV export helpers.
@@ -18,7 +19,14 @@ export function parseOwnerUserFilters(get:(key:string)=>string|null|undefined):O
 
 export function ownerUserWhere(f:OwnerUserFilters){
  const where:any={};
- if(f.q)where.OR=[{name:{contains:f.q}},{email:{contains:f.q}},{stores:{some:{OR:[{name:{contains:f.q}},{slug:{contains:f.q}}]}}}];
+ // dec31-next117: email leg excludes the reserved phone-only
+ // address — q=<phone digits> otherwise confirmed a phone-only
+ // user's full number even though every display masks it.
+ if(f.q)where.AND=panelSearchWordVariants(f.q).map(vs=>({OR:vs.flatMap(v=>[
+  {name:{contains:v,mode:'insensitive'}},
+  {AND:[{email:{contains:v,mode:'insensitive'}},{NOT:{email:{endsWith:'@phone.storvia.invalid'}}}]},
+  {stores:{some:{OR:[{name:{contains:v,mode:'insensitive'}},{slug:{contains:v,mode:'insensitive'}}]}}},
+ ])})); // dec31-next119 any-order words; reserved-email guard kept per word
  if(f.role)where.role=f.role;
  if(f.status)where.status=f.status;
  if(f.verified)where.emailVerifiedAt=f.verified==='yes'?{not:null}:{equals:null};

@@ -126,7 +126,9 @@ export const menuAt=(menus:Menu[],location:string)=>menus.find(m=>m.location===l
 /** Resolve a target to a slug: ID via map, legacy slug passes through. */
 function targetSlug(it:{type:string;target:string},targets?:MenuTargets):string{
  const map=(targets as any)?.[it.type] as Record<string,string>|undefined;
- if(map&&map[it.target])return map[it.target];
+ // dec30-next78: target='constructor' resolved via the prototype chain
+ // to a function slug in the href; own map entries only.
+ if(map&&Object.prototype.hasOwnProperty.call(map,it.target)&&map[it.target])return map[it.target];
  return it.target;
 }
 /** Store-relative path for an item (before slug prefixing). */
@@ -153,7 +155,7 @@ export function menuItemLive(it:{type:string;target:string},targets?:MenuTargets
  if(!targets||!['collection','page','post'].includes(it.type))return true;
  const map=(targets as any)[it.type] as Record<string,string>|undefined;
  if(!map)return true;
- return !!map[it.target]||Object.values(map).includes(it.target);
+ return (Object.prototype.hasOwnProperty.call(map,it.target)&&!!map[it.target])||Object.values(map).includes(it.target);
 }
 /** Visible + live items, recursively pruned. */
 export function liveMenuItems<T extends AnyMenuItem>(items:T[],targets?:MenuTargets):T[]{

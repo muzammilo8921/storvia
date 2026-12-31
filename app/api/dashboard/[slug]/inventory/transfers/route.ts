@@ -1,4 +1,5 @@
 import {NextResponse} from 'next/server';import {z} from 'zod';
+import {logEvent} from '@/lib/observability'; // dec31-next143
 import {strictNumber} from '@/lib/validation';
 import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';import {requireStore} from '@/lib/auth';
@@ -13,8 +14,13 @@ async function GETHandler(req:Request,{params}:{params:Promise<{slug:string}>}){
  try{
   const data=await db.transfer.findMany({where:{storeId:ctx.store.id,...(status?{status}:{})},
    include:{items:true},orderBy:{createdAt:'desc'},take:200});
-  return NextResponse.json({data});
- }catch{return NextResponse.json({data:[]});}
+  return NextResponse.json({ok:true,data});
+ // dec31-next130: a failed read must not read as "no transfers" (200
+ // empty) — an in-transit transfer could be recreated and stock moved
+ // twice. Honest 500, same as the locations sibling; ok:true above is
+ // what the inventory client's call() requires to accept a success.
+ }catch(e:any){logEvent('error','inventory.transfers_list_failed',{message:e instanceof Error?e.message:String(e)});
+  return NextResponse.json({error:'Could not load transfers.'},{status:500});}
 }
 const Body=z.object({originLocationId:z.string().min(1).max(100),
  destinationLocationId:z.string().min(1).max(100),note:z.string().max(1000).optional(),
@@ -53,7 +59,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     items:{create:items}},include:{items:true}});
   });
   return NextResponse.json({ok:true,data:transfer});
- }catch(e:any){console.error('[inventory/transfers]',e instanceof Error?e.message:e);return NextResponse.json({error:'Could not create transfer.'},{status:500});}
+ }catch(e:any){logEvent('error','inventory.transfer_create_failed',{message:e instanceof Error?e.message:String(e)});return NextResponse.json({error:'Could not create transfer.'},{status:500});}
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);

@@ -3,7 +3,7 @@ import {readJsonCapped} from '@/lib/capped-body';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireOwner, logActivity } from '@/lib/auth';
-import bcrypt from 'bcryptjs';
+import {hashPassword,verifyPassword} from '@/lib/password';
 import { sendMail, mailReady } from '@/lib/mailer';
 import {
   AUDIENCES, audienceCounts, loadCampaigns, mutateCampaigns, newCampaign, publicCampaign,
@@ -51,7 +51,7 @@ async function reauth(owner: any, password: string) {
   // Durable shared limiter: in-memory reset per serverless instance.
   if (await sharedRateLimited(null, 'owner-campaign-reauth', owner.id, 20, 3600_000))
     return NextResponse.json({ error: 'Too many attempts. Try again later.' }, { status: 429 });
-  const ok = !!owner.passwordHash && await bcrypt.compare(password || '', owner.passwordHash);
+  const ok = !!owner.passwordHash && await verifyPassword(password || '', owner.passwordHash);
   if (ok) { // stale-bind: demoted/suspended/reset since snapshot must not blast
     const { assertOwnerFresh } = await import('@/lib/owner-admin');
     const stale = await assertOwnerFresh(owner);

@@ -7,15 +7,15 @@ import {useEffect} from 'react';
  * missing path to the seller's 404 monitor (Settings → Redirects). */
 export function StoreNotFound(){
  const pathname=usePathname()||'';
- const m=pathname.match(/^\/s\/([a-z0-9-]+)(\/.*)?$/);
- const slug=m?.[1]||'';
+ const m=pathname.match(/^\/s\/([A-Za-z0-9_-]+)(\/.*)?$/); // dec30-next85 bare/underscore slug par links dead /shop jatay thay
+ let slug=m?.[1]||'';try{slug=decodeURIComponent(slug)}catch{}slug=slug.slice(0,80);
  const rel=m?(m[2]||'/'):pathname;
  useEffect(()=>{
   if(!rel||rel==='/')return;
   fetch('/api/not-found',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({slug,path:rel,referrer:document.referrer||''}),keepalive:true}).catch(()=>{});
+   body:JSON.stringify({slug,path:rel.slice(0,300),referrer:(document.referrer||'').slice(0,300)}),keepalive:true}).catch(()=>{}); // dec30-next85 be-had beacon
  },[slug,rel]);
- const base=slug?`/s/${slug}`:'';
+ const base=slug?`/s/${encodeURIComponent(slug)}`:'';
  // Store home itself missing = the store does not exist: clean 404 with
  // no search/shop/blog links into a dead slug (app/s/not-found.tsx is the
  // primary boundary for this; this keeps any other path here honest too).
@@ -30,7 +30,7 @@ export function StoreNotFound(){
   <h1>Yeh page nahi mila</h1>
   <p className="muted">Link purana ho sakta hai ya page hat gaya hai. Neeche product talash karein, ya store mein jo available hai wo dekhein. Agar order ke liye aaye hain to order track bhi kar sakte hain.</p>
   <form method="get" action={`${base}/shop`} style={{display:'flex',gap:10,margin:'22px auto',maxWidth:480,flexWrap:'wrap'}}>
-   <input className="input" type="search" name="q" placeholder="Product likhein — kurta, shoes…" aria-label="Product talash karein" enterKeyHint="search" style={{flex:'1 1 200px',minWidth:0,width:'auto',minHeight:52,fontSize:16}}/>
+   <input className="input" type="search" name="q" maxLength={100} placeholder="Product likhein — kurta, shoes…" aria-label="Product talash karein" enterKeyHint="search" style={{flex:'1 1 200px',minWidth:0,width:'auto',minHeight:52,fontSize:16}}/>
    <button className="btn" type="submit" style={{minHeight:52,padding:'14px 22px',flex:'1 1 120px',justifyContent:'center'}}>Talash karein</button>
   </form>
   <div style={{display:'flex',gap:10,justifyContent:'center',flexWrap:'wrap'}}>

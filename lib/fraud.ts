@@ -5,6 +5,9 @@
 // seller decides. The one hard stop is a customer the seller explicitly
 // blocked (Customer.status='blocked', enforced in checkout/account routes).
 import { prisma } from './prisma';
+import { normalizePhoneIdentity, phoneCandidatePatterns } from './phone-identity';
+import { canonicalEmailIdentity, emailCandidateWhere } from './email-identity';
+export { phoneCandidatePatterns } from './phone-identity';
 
 export type RiskFlag = { code: string; label: string; severity: 'medium' | 'high' };
 export type OrderRisk = { score: number; level: 'low' | 'medium' | 'high'; flags: RiskFlag[] };
@@ -13,13 +16,10 @@ export type RiskOrderLike = {
   paymentMethod?: string | null; status?: string; createdAt?: Date | string;
 };
 
-/** Digits only, PK trunk/country unified: 03xx… and +923xx… compare equal. */
-export function normalizePhone(raw: string | null | undefined): string {
-  let d = String(raw || '').replace(/\D/g, '');
-  if (d.startsWith('0092')) d = d.slice(2);
-  if (d.startsWith('92') && d.length === 12) d = '0' + d.slice(2);
-  return d;
-}
+/** Digits only, PK trunk/country unified: 03xx… and +923xx… compare equal.
+ *  Shared definition in lib/phone-identity.ts (dec29-next55: also the
+ *  +92 (0)3xx… trunk spelling and non-ASCII digit spellings). */
+export const normalizePhone = normalizePhoneIdentity;
 
 const DISPOSABLE = new Set(['mailinator.com', 'tempmail.com', 'temp-mail.org', 'guerrillamail.com',
   '10minutemail.com', 'yopmail.com', 'throwaway.email', 'sharklasers.com', 'getnada.com', 'dispostable.com']);
@@ -28,7 +28,7 @@ const DISPOSABLE = new Set(['mailinator.com', 'tempmail.com', 'temp-mail.org', '
 export function scoreOrderRisk(order: RiskOrderLike, history: RiskOrderLike[], storeAvgTotal = 0): OrderRisk {
   const flags: RiskFlag[] = [];
   const add = (code: string, label: string, severity: RiskFlag['severity']) => flags.push({ code, label, severity });
-  const normEmail = (e: string) => String(e || '').toLowerCase().trim().replace(/\.+$/, '');
+  const normEmail = canonicalEmailIdentity; // dec29-next56: alias spellings = one mailbox (history/churn)
   const email = normEmail(order.email);
   const phone = normalizePhone(order.phone);
   const at = order.createdAt ? new Date(order.createdAt).getTime() : Date.now();
@@ -76,14 +76,22 @@ const HISTORY_SELECT = { id: true, email: true, phone: true, total: true, status
 export async function assessOrdersRisk(storeId: string, orders: RiskOrderLike[]): Promise<Map<string, OrderRisk>> {
   const out = new Map<string, OrderRisk>();
   if (!orders.length) return out;
-  const emails = [...new Set(orders.flatMap((o) => { const e = o.email.toLowerCase().trim().replace(/\.+$/, ''); return e ? [e, e + '.', e + '..'] : []; }))]; // history may hold either spelling
-  const phones = [...new Set(orders.map((o) => o.phone || '').filter(Boolean))];
+  // dec29-next56: candidate clauses per canonical mailbox — history may
+  // hold an alias spelling (a.b+tag@gmail.com) the plain repeat's equals
+  // fetch never returned, so refusal/velocity history was invisible.
+  const emailClauses = [...new Map(orders.map((o) => canonicalEmailIdentity(o.email))
+    .filter(Boolean).map((e) => [e, e])).values()]
+    .flatMap((e) => emailCandidateWhere(e));
+  const phones = [...new Set(orders.map((o) => normalizePhone(o.phone)).filter((p) => p.length >= 10))];
   const [history, agg] = await Promise.all([
     prisma.order.findMany({
-      // contains-suffix so 03xx… and +923xx… spellings of one phone match;
-      // exact normalized comparison in the scorer rejects false positives.
-      where: { storeId, OR: [{ email: { in: emails } },
-        ...phones.map((ph) => ({ phone: { contains: normalizePhone(ph).slice(-9) } })).filter((c) => c.phone.contains.length >= 9)] },
+      // Candidate patterns for every separator grouping of the stored
+      // phone (dec29-next55: a dashed stored "0300-1234567" does not
+      // contain the last-9 contiguous run, so refusal history was never
+      // fetched); exact normalized comparison in the scorer rejects the
+      // false positives the grouping patterns can pull in.
+      where: { storeId, OR: [...(emailClauses.length ? emailClauses : [{ email: { in: [] } }]),
+        ...phones.flatMap((ph) => phoneCandidatePatterns(ph).map((p) => ({ phone: { contains: p } })))] },
       select: HISTORY_SELECT, orderBy: { createdAt: 'desc' }, take: 2000,
     }).catch(() => [] as any[]),
     prisma.order.aggregate({ where: { storeId, status: { notIn: ['cancelled', 'refunded', 'returned'] } }, _avg: { total: true } })

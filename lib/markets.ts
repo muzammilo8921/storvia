@@ -123,7 +123,9 @@ export function providersForBusinessCountry(country: string): ProviderId[] {
  *  Country eligibility only — says nothing about a live Storvia checkout. */
 export function providerInBusinessCountry(provider: ProviderId, businessCountry: string): boolean {
   const c=canonicalCountryCode(businessCountry)||'';
-  const v=PROVIDER_COUNTRIES[provider]||'';
+  // dec30-next78: PROVIDER_COUNTRIES['constructor'] is a function and
+  // v.split crashed; an unknown provider operates nowhere (fail closed).
+  const v=(Object.prototype.hasOwnProperty.call(PROVIDER_COUNTRIES,provider)?PROVIDER_COUNTRIES[provider]:'')??'';
   if(v==='ALL')return true;
   if(v==='STRIPE')return STRIPE_COUNTRIES.includes(c);
   return v.split(',').includes(c);
@@ -143,7 +145,7 @@ export function providerKeysUnavailableReason(provider: ProviderId, businessCoun
  *  though their keys may be saved (providerKeysUnavailableReason). */
 export function providerUnavailableReason(provider: ProviderId, businessCountry: string): string | null {
   if (providersForBusinessCountry(businessCountry).includes(provider)) return null;
-  const meta=PROVIDER_META[provider];
+  const meta=Object.prototype.hasOwnProperty.call(PROVIDER_META,provider)?PROVIDER_META[provider]:undefined;
   if (meta && !meta.liveCheckout && providerInBusinessCountry(provider, businessCountry)) {
     // Pakistan wallets are real, but only on the Safepay/PayFast hosted
     // pages — there is no direct JazzCash/Easypaisa/Raast integration.
@@ -285,10 +287,11 @@ export function validateMarket(m: Market, connectedProviders: ProviderId[]): str
   }
   if (m.paymentMethods.length === 0) errors.push("Pick at least one payment method.");
   for (const method of m.paymentMethods) {
-    if (!PROVIDER_META[method]?.liveCheckout) {
-      errors.push(`${PROVIDER_META[method]?.label||method} checkout is not live yet — keys can be saved, but it can't be offered in a market yet.`);
+    const meta=Object.prototype.hasOwnProperty.call(PROVIDER_META,method)?PROVIDER_META[method]:undefined;
+    if (!meta?.liveCheckout) {
+      errors.push(`${meta?.label||method} checkout is not live yet — keys can be saved, but it can't be offered in a market yet.`);
     } else if (method !== "cod" && method !== "bank_transfer" && !connectedProviders.includes(method)) {
-      errors.push(`Connect ${PROVIDER_META[method]?.label||method} with live keys before offering it.`);
+      errors.push(`Connect ${meta?.label||method} with live keys before offering it.`);
     }
     if (method === "payfast" && m.currency !== "PKR") errors.push("PayFast takes PKR only.");
     if (method === "safepay" && !["PKR","USD"].includes(m.currency)) errors.push("Safepay takes PKR or USD only.");
@@ -415,7 +418,15 @@ export function normalizeMarket(raw:any):Market|null{
   // Present-but-invalid money/tax fields: minor()/clamp read them as 0
   // (free shipping / free-over-0 / tax-free override). Inactive market
   // instead — seller re-saves; absent fields keep legacy defaults.
-  const corrupt=badNumericValue(raw.shippingFeeMinor)||badNumericValue(raw.freeShippingOverMinor)||badNumericValue(raw.taxPercent);
+  // dec29-next61: minor units are integers (validateMarket); 0.4 rounded
+  // to 0 = free shipping / free-over-0 on every order. A present-invalid
+  // exchangeRate (0/negative/huge/wrong-type) likewise stayed active and
+  // toMarketMinor repriced 1:1. Both = inactive market, seller re-saves;
+  // absent rate keeps legacy 1, fractional rate/taxPercent stay legit.
+  const fracMinor=(v:any)=>{const p=parseStrictNumber(v);return p!==null&&!Number.isInteger(p)};
+  const corrupt=badNumericValue(raw.shippingFeeMinor)||badNumericValue(raw.freeShippingOverMinor)||badNumericValue(raw.taxPercent)
+    ||fracMinor(raw.shippingFeeMinor)||fracMinor(raw.freeShippingOverMinor)
+    ||(raw.exchangeRate!=null&&raw.exchangeRate!==''&&!isValidExchangeRate(parseStrictNumber(raw.exchangeRate)));
   const rate=parseStrictNumber(raw.exchangeRate) ?? NaN; // invalid preserved for validateMarket to reject
   return {country,currency,
     shippingFeeMinor:minor(raw.shippingFeeMinor),
@@ -469,7 +480,7 @@ export function marketsFromSettings(settings:any):MarketsConfig{
   // Legacy COD-off + bank-off stays off: no method is offered (checkout
   // closed) until the seller enables one — never silently re-enable COD.
   const feeParsed=s.shippingFee==null?250:parseStrictNumber(s.shippingFee);
-  const fee=feeParsed!==null?Math.max(0,feeParsed):250; // invalid stored fee (incl. []): default, never free
+  const fee=feeParsed!==null&&feeParsed>=0?feeParsed:250; // invalid stored fee (incl. []/-250 dec29-next59): default, never free
   const freeOver=Math.max(0,parseStrictNumber(s.freeShippingOver)||0); // true/[1] must not become free-over-Rs-1
   return{businessCountry:biz,configured:false,markets:[{
     country:biz,currency,
@@ -493,6 +504,20 @@ export function marketForCountry(cfg:MarketsConfig,country?:string):Market{
   const wanted=canonicalCountryCode(country);
   return (wanted?list.find(m=>m.country===wanted):undefined)
     ||list.find(m=>m.isDefault)||list[0];
+}
+/** dec30-next102: pricing identity (currency/rate, tax, shipping zone,
+ *  COD/payment availability, country-scoped discounts) follows the
+ *  chosen market, so a supplied delivery-address country must BE that
+ *  market's country when the seller configured markets — otherwise an
+ *  API caller picks one country's pricing and delivers to another
+ *  (the storefront always sends country = the market's name). Unknown
+ *  country fails closed. Empty country (market is the delivery
+ *  country) and legacy unconfigured stores are unchanged. */
+export function deliveryCountryMismatch(cfg:MarketsConfig,market:Market,country?:string|null):boolean{
+  if(!cfg?.configured)return false;
+  const raw=String(country||'').trim();
+  if(!raw)return false;
+  return canonicalCountryCode(raw)!==market.country;
 }
 /** Base-currency major amount -> market minor units (seller exchange rate). */
 export function toMarketMinor(baseMajor:number,market:Market):number{

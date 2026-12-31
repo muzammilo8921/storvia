@@ -10,7 +10,10 @@
 .input:focus-visible{outline:3px solid #4d7c0f;outline-offset:1px}
 .clear{position:absolute;right:0;width:52px;height:52px;border:none;border-radius:999px;background:rgba(15,23,42,.07);color:#334155;cursor:pointer;font-size:14px;line-height:1;display:grid;place-items:center;transition:background .18s ease,transform .18s ease}
 .clear:hover{background:rgba(15,23,42,.14);transform:scale(1.1)}
-.panel{position:absolute;right:0;top:calc(100% + 8px);z-index:70;width:min(320px,calc(100vw - 28px));max-width:calc(100vw - 28px);color:#111827;background:rgba(255,255,255,.82);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);border:1px solid rgba(255,255,255,.75);border-radius:18px;box-shadow:0 24px 50px rgba(15,23,42,.18),inset 0 1px 0 rgba(255,255,255,.95);padding:10px;display:grid;gap:4px;transform-origin:top right;animation:svPanelIn .3s cubic-bezier(.22,1,.36,1) both;max-height:min(70vh,520px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+/* dec30-next106: panel input se chaura tha (320 vs 280) aur right-anchor par
+   mobile par left kinara screen se bahar kat jata tha (390px par left=-24,
+   pehla harf/thumb kata hua). Panel ab search box jitna hi chaura hai. */
+.panel{position:absolute;right:0;top:calc(100% + 8px);z-index:70;width:min(320px,100%,calc(100vw - 28px));max-width:calc(100vw - 28px);color:#111827;background:rgba(255,255,255,.82);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);border:1px solid rgba(255,255,255,.75);border-radius:18px;box-shadow:0 24px 50px rgba(15,23,42,.18),inset 0 1px 0 rgba(255,255,255,.95);padding:10px;display:grid;gap:4px;transform-origin:top right;animation:svPanelIn .3s cubic-bezier(.22,1,.36,1) both;max-height:min(520px,calc(100dvh - 150px));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 @keyframes svPanelIn{from{opacity:0;transform:translateY(-8px) scale(.97)}to{opacity:1;transform:none}}
 @keyframes svSearchIn{from{opacity:0;transform:translateX(14px) scaleX(.92)}to{opacity:1;transform:none}}
 @keyframes svItemIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}

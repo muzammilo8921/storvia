@@ -18,7 +18,8 @@ export default async function Page({ params, searchParams }: {
   const sp = await searchParams;
   const store = await getStore(storeSlug).catch(() => null);
   if (!store) notFound();
-  const initialNumber = typeof sp.order === 'string' ? sp.order.slice(0, 64) : '';
+  const firstParam=(v:any)=>Array.isArray(v)?String(v[0]||''):String(v||''); // dec29-next77 duplicate param
+  const initialNumber = firstParam(sp.order).slice(0, 64);
   return <><OrderTracking slug={storeSlug} storeName={store.name} initialNumber={initialNumber} whatsappNumber={hasApp(store as any,'whatsapp')?whatsappConfig(store.settingsObj).number:''} />
-    <PaymentRetryForm slug={storeSlug} initialNumber={initialNumber} /><ShopperHelp slug={storeSlug} context="order tracking" whatsappNumber={hasApp(store as any,'whatsapp')?whatsappConfig(store.settingsObj).number:''}/></>;
+    <PaymentRetryForm slug={storeSlug} initialNumber={initialNumber} codEnabled={(store.settingsObj as any)?.codEnabled===true} /><ShopperHelp slug={storeSlug} context="order tracking" whatsappNumber={hasApp(store as any,'whatsapp')?whatsappConfig(store.settingsObj).number:''}/></>;
 }

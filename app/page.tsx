@@ -6,12 +6,15 @@ import './home-mobile.css';
 import './tilt-cards.css';
 import './scroll-spy.css';
 import './theme-store.css';
+import './next147-zohaib.css';
 import {Icon} from '@/components/ui';
 import {FaqSection} from '@/components/faq-section';
 import {HomeApps,HomeCta,HomeFx,HomeNav} from '@/components/home-client';
 import {ThemeStore} from '@/components/theme-store';
 import {HomeFooter} from '@/components/home-footer';
 import {MarqueeStrip} from '@/components/marquee-strip';
+import {Hero3D} from '@/components/hero-3d';
+import {DawnScroll} from '@/components/dawn-scroll';
 import {PLAN_PRICES} from '@/lib/billing';
 import {THEME_PRESETS,THEME_CATEGORIES} from '@/lib/themes';
 import {APP_CATALOG} from '@/lib/apps';
@@ -62,7 +65,8 @@ export default function Home(){
   img:`/themes/preview-${t.key}.webp`,accent:t.theme.accent}));
  return <div className="sv-home" id="top">
   <JsonLd data={platformJsonLd(plans.map(p=>({name:p.name,price:p.price})))}/>
-  <HomeFx/><HomeNav user={false} hideCta/>
+  <DawnScroll/><HomeFx/><HomeNav user={false} hideCta/>
+  <main>
 
   {/* 1 HERO */}
   <section className="sv-hero"><div className="sv-wrap">
@@ -73,6 +77,7 @@ export default function Home(){
     <a className="sv-btn ghost" href="#themes">See themes</a>
    </div>
 
+   <Hero3D/>
    <div className="sv-hero-visual">
     <div className="sv-float sv-f1" aria-hidden="true">✓ Order placed<small>Cash on delivery</small></div>
     <div className="sv-float sv-f2" aria-hidden="true">↗ Sales + orders<small>One dashboard</small></div>
@@ -237,6 +242,7 @@ export default function Home(){
    </div>
   </div></section>
 
+  </main>
   <HomeFooter user={false}/>
  </div>;
 }

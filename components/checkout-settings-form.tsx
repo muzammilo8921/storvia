@@ -4,6 +4,7 @@ import CustomSelect from './custom-select';
 import {useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
+import {normalizeCheckoutSettings} from '@/lib/checkout-settings';
 import type {CheckoutSettings} from '@/lib/checkout-settings';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 import {useUnsavedGuard} from './use-unsaved-guard';
@@ -11,11 +12,13 @@ import {SaveStatus} from './save-status';
 
 export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:CheckoutSettings}){
  const router=useRouter();
- const [s,setS]=useState<CheckoutSettings>(initial);
+ // Corrupt stored fields (object label, text tipPresets) crashed the tab.
+ const [init0]=useState<CheckoutSettings>(()=>normalizeCheckoutSettings(initial));
+ const [s,setS]=useState<CheckoutSettings>(init0);
  const [msg,setMsg]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
- const [snapshot,setSnapshot]=useState(()=>JSON.stringify(initial));
- const [tipText,setTipText]=useState(()=> (initial.tipPresets||[]).join(', '));
- const [nums,setNums]=useState({gift:String(initial.giftWrapFee),qty:String(initial.maxQuantityPerItem),items:String(initial.maxItemsPerOrder)});
+ const [snapshot,setSnapshot]=useState(()=>JSON.stringify(init0));
+ const [tipText,setTipText]=useState(()=> (init0.tipPresets||[]).join(', '));
+ const [nums,setNums]=useState({gift:String(init0.giftWrapFee),qty:String(init0.maxQuantityPerItem),items:String(init0.maxItemsPerOrder)});
  const numBad=(v:string,min:number,max:number,int=false)=>{const n=Number(v);
    return v.trim()===''||!Number.isFinite(n)||n<min||n>max||(int&&!Number.isInteger(n))};
  // Typed tip text counts too: "5, 10, 10" dedupes to the saved presets,
@@ -47,7 +50,7 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
  const probEl=(k:string)=>prob[k]?<p role="alert" style={{color:'#b91c1c',fontWeight:700,fontSize:13,margin:'4px 0'}}>{prob[k]}</p>:null;
  useUnsavedGuard(dirty,'checkout settings');
  const curRef=useRef('');curRef.current=JSON.stringify({s,tipText,nums});
- const lockRef=useRef(false);
+ const lockRef=useRef(false);const msgRef=useRef<HTMLDivElement>(null);
  const set=(k:keyof CheckoutSettings,v:any)=>{setMsg('');setErr('');setS(p=>({...p,[k]:v}))};
  const toggle=(k:keyof CheckoutSettings,label:string,hint:string)=>(
   <label style={{display:'flex',gap:12,alignItems:'center',cursor:'pointer',margin:'6px 0',minHeight:44}}>
@@ -64,13 +67,24 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    const r=await fetch(`/api/dashboard/${slug}/checkout-settings`,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({checkout:s})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok&&d.ok!==false){const saved=d.checkout||s;setSnapshot(JSON.stringify(saved));
+   // 200 {} / ok:true with no checkout echo used to snapshot the sent
+   // copy as Saved and clear dirty. Require the real echo.
+   // Echo identity (next77): a flipped echo (phone rule inverted,
+   // ghost notice) was adopted under "now uses these rules", eating
+   // the typing. The echo must normalize to exactly what was sent
+   // (same normalizer both sides: blank labels/tips default alike).
+   const echoOk=r.ok&&d.ok===true&&d.checkout&&typeof d.checkout==='object'&&!Array.isArray(d.checkout)
+    &&JSON.stringify(normalizeCheckoutSettings(d.checkout))===JSON.stringify(normalizeCheckoutSettings(s));
+   if(echoOk){const saved=normalizeCheckoutSettings(d.checkout);setSnapshot(JSON.stringify(saved));
     // Typing during the save stays and stays dirty, not overwritten
     // by the sent snapshot under a "now uses these rules" banner.
     if(curRef.current===sentSnap){setS(saved);setTipText((saved.tipPresets||[]).join(', '));setNums({gift:String(saved.giftWrapFee),qty:String(saved.maxQuantityPerItem),items:String(saved.maxItemsPerOrder)});setMsg('Your storefront checkout now uses these rules.')}
     else setMsg('Saved — your newer edits are not saved yet. Tap Save again.');
+    // Save disables itself once clean; focus fell to body.
+    setTimeout(()=>{const a=document.activeElement;if(!a||!['INPUT','BUTTON','A','TEXTAREA','SELECT'].includes(a.tagName))msgRef.current?.focus();},350);
     router.refresh();}
-   else setErr(humanError({status:r.status,server:d.error}));
+   else if(r.ok&&d.ok!==false)setErr('That save could not be confirmed — your edits are still here and not saved yet. Tap Save again.');
+   else setErr(humanError({status:r.status,server:typeof d.error==='string'?d.error:undefined}));
   }catch{setErr(NETWORK_ERROR());}
   lockRef.current=false;setBusy(false);
  }
@@ -111,7 +125,7 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    {toggle('giftMessageEnabled','Gift message','Lets customers add a gift message, saved on the order for packing.')}
    {toggle('giftWrapEnabled','Gift wrap','Adds a gift-wrap checkbox at checkout.')}
    {s.giftWrapEnabled&&<><label htmlFor="co-gift-fee">Gift wrap fee (0 = free)</label>
-    <input id="co-gift-fee" className="input" type="number" min={0} step="0.01" style={{maxWidth:220}} value={nums.gift} aria-invalid={!!prob.gift}
+    <input id="co-gift-fee" className="input" type="number" onWheel={e=>e.currentTarget.blur()} inputMode="decimal" min={0} step="0.01" style={{maxWidth:220}} value={nums.gift} aria-invalid={!!prob.gift}
      onChange={e=>{setMsg('');setErr('');setNums(n=>({...n,gift:e.target.value}));if(!numBad(e.target.value,0,100000))set('giftWrapFee',Number(e.target.value))}}/>{probEl('gift')}</>}
   </>)}
 
@@ -130,10 +144,10 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
   {section('Order limits','Protect stock from bulk or abusive orders. Enforced on the server, not just in the form.',<>
    <div className="form-grid">
     <div><label htmlFor="co-max-qty">Max quantity per item</label>
-     <input id="co-max-qty" className="input" type="number" min={1} max={99} value={nums.qty} aria-invalid={!!prob.qty}
+     <input id="co-max-qty" className="input" type="number" onWheel={e=>e.currentTarget.blur()} inputMode="numeric" min={1} max={99} value={nums.qty} aria-invalid={!!prob.qty}
       onChange={e=>{setMsg('');setErr('');setNums(n=>({...n,qty:e.target.value}));if(!numBad(e.target.value,1,99,true))set('maxQuantityPerItem',Number(e.target.value))}}/>{probEl('qty')}</div>
     <div><label htmlFor="co-max-items">Max items per order (0 = unlimited)</label>
-     <input id="co-max-items" className="input" type="number" min={0} max={10000} value={nums.items} aria-invalid={!!prob.items}
+     <input id="co-max-items" className="input" type="number" onWheel={e=>e.currentTarget.blur()} inputMode="numeric" min={0} max={10000} value={nums.items} aria-invalid={!!prob.items}
       onChange={e=>{setMsg('');setErr('');setNums(n=>({...n,items:e.target.value}));if(!numBad(e.target.value,0,10000,true))set('maxItemsPerOrder',Number(e.target.value))}}/>{probEl('items')}</div>
    </div>
   </>)}
@@ -144,19 +158,21 @@ export function CheckoutSettingsForm({slug,initial}:{slug:string;initial:Checkou
    <label htmlFor="co-thanks">Thank-you message</label>
    <textarea id="co-thanks" className="input" rows={2} maxLength={500} value={s.thankYouMessage} onChange={e=>set('thankYouMessage',e.target.value)}/>
    <p style={{display:'flex',gap:8,flexWrap:'wrap',margin:'14px 0 0'}}>
-    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${slug}/settings/payments`}>Payments</Link>
-    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${slug}/settings/shipping`}>Shipping</Link>
-    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${slug}/settings/taxes`}>Taxes</Link>
-    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/s/${slug}/checkout`} target="_blank">{dirty?'Preview saved checkout (unsaved edits not shown) ↗':'Preview checkout ↗'}</Link></p>
+    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${encodeURIComponent(slug)}/settings/payments`}>Payments</Link>
+    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${encodeURIComponent(slug)}/settings/shipping`}>Shipping</Link>
+    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/dashboard/${encodeURIComponent(slug)}/settings/taxes`}>Taxes</Link>
+    <Link className="btn secondary small" style={{minHeight:44,display:'inline-flex',alignItems:'center'}} href={`/s/${encodeURIComponent(slug)}/checkout`} target="_blank">{dirty?'Preview saved checkout (unsaved edits not shown) ↗':'Preview checkout ↗'}</Link></p>
   </>)}
 
   {/* Problems sit under their own fields above — listing them again
       here said every problem twice. Result by the Save button tapped,
       not at the top of this five-section form. */}
-  {msg&&<div className="success" role="status" style={{marginTop:20}}>{msg}</div>}
+  {msg&&<div ref={msgRef} tabIndex={-1} className="success" role="status" style={{marginTop:20}}>{msg}</div>}
   {err&&<div className="error" role="alert" style={{marginTop:20}}>{err}</div>}
-  <div className="row" style={{marginTop:20,gap:12,alignItems:'center'}}>
-   <button className="btn" style={{minHeight:44}} disabled={busy||!dirty||problems.length>0}>{busy?'Saving…':problems.length?'Fix the above to save':'Save checkout settings'}</button>
+  {/* dec30-next87: dirty Save sticks above the bottom nav (was screens
+      below the first edit on a phone, like General/Markets already). */}
+  <div className={`row${dirty||busy?' set-savebar':''}`} style={{marginTop:20,gap:12,alignItems:'center',flexWrap:'nowrap',padding:'8px 10px',borderRadius:16,background:'rgba(255,255,255,.92)',border:'1px solid rgba(132,204,22,.45)',boxShadow:'0 12px 30px rgba(80,110,40,.16)',backdropFilter:'blur(10px)'}}>
+   <button className="btn" style={{minHeight:44,flex:'1 1 auto',minWidth:0,whiteSpace:'normal',padding:'10px 12px'}} disabled={busy||!dirty||problems.length>0}>{busy?'Saving…':problems.length?'Fix the above to save':'Save checkout settings'}</button>
    <SaveStatus busy={busy} dirty={dirty}/>
   </div>
  </form>;

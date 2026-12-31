@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import {requireStore} from '@/lib/auth';
 import {FeatureCenter} from '@/components/feature-center';
+import {isOwnerAdmin} from '@/lib/tenant';
 export const dynamic='force-dynamic';
-export default async function Page({params,searchParams}:{params:Promise<{storeSlug:string}>;searchParams:Promise<{cat?:string;q?:string;f?:string}>}){
+export const metadata={title:'Features index'}; // dec30-next99 own tab title (was layout default)
+export default async function Page({params,searchParams}:{params:Promise<{storeSlug:string}>;searchParams:Promise<{cat?:string;q?:string;f?:string;pinned?:string}>}){
  const {storeSlug}=await params; const sp=await searchParams;
  const ctx=await requireStore(storeSlug);
  // Never a blank page: session/access can lapse between layout and page.
@@ -14,5 +16,5 @@ export default async function Page({params,searchParams}:{params:Promise<{storeS
    <Link className="btn" style={{minHeight:48,display:'inline-flex',alignItems:'center'}} href="/login">Login again</Link>
    <Link className="btn secondary" style={{minHeight:48,display:'inline-flex',alignItems:'center'}} href="/dashboard">My stores</Link>
   </p></div>;
- return <div><h1>Features</h1><FeatureCenter audience="seller" slug={storeSlug} initialCat={sp.cat||'all'} initialQ={sp.q||''} initialFeature={sp.f||''}/></div>;
+ return <div><h1>Features</h1><FeatureCenter audience="seller" canManage={isOwnerAdmin(ctx.role)} slug={storeSlug} initialCat={sp.cat||'all'} initialQ={sp.q||''} initialFeature={sp.f||''} initialPinned={sp.pinned||''}/></div>;
 }

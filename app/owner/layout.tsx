@@ -5,6 +5,9 @@ import {OwnerSidebar} from '@/components/owner-sidebar';
 import {OwnerTools} from '@/components/owner-tools';
 import {privatePageMetadata} from '@/lib/seo';
 import type {Metadata} from 'next';
+import '../next129-adaa.css';
+import '../next130-adaa.css';
+import '../next131-adaa.css';
 export const dynamic='force-dynamic';
 /* Owner portal is private: noindex/nofollow for the whole /owner tree
    (robots.txt already disallows it; this closes the r2-072 gap where pages

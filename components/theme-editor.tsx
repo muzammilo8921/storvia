@@ -25,8 +25,8 @@ export function ThemeEditor({slug,initialTheme,initialSections,storeName}:{slug:
   try{
    const r=await fetch(`/api/dashboard/${slug}/theme`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:sanitizeColorsFonts(theme),sections})});
    const d=await r.json().catch(()=>({}));
-   if(r.ok&&d?.ok!==false){setSaved(JSON.stringify({theme,sections}));setMsg('Theme saved. Open your store to see it.');toast.success('Theme saved. Open your store to see it.');router.refresh()}
-   else{const m=typeof d?.error==='string'&&d.error?d.error:'Theme not saved.';setErr(m);toast.error(m)}
+   if(r.ok&&d?.ok===true){setSaved(JSON.stringify({theme,sections}));setMsg('Theme saved. Open your store to see it.');toast.success('Theme saved. Open your store to see it.');router.refresh()}
+   else{const m=typeof d?.error==='string'&&d.error.trim()?d.error.trim().slice(0,200):'Theme not saved.';setErr(m);toast.error(m)}
   }catch{setErr('Network error — theme not saved. Try again.');toast.error('Network error — theme not saved. Try again.')}finally{setBusy(false)}
  }
  // Unsaved-work protection: warn on tab close/refresh, Ctrl/Cmd+S saves, and
@@ -41,7 +41,7 @@ export function ThemeEditor({slug,initialTheme,initialSections,storeName}:{slug:
   if(dirty&&theme.preset!==p.key&&!await confirmDialog({title:`Apply the ${p.name} theme?`,description:'You have unsaved changes. Applying this theme replaces your unsaved colors, fonts and hero text (your sections and custom hero image stay). Nothing is saved until you press Save theme, and Discard can bring back the last saved version.',confirmLabel:'Apply theme'}))return;
   setTheme((t:any)=>({...t,...p.theme,...(t.heroImage&&!String(t.heroImage).startsWith('/themes/')?{heroImage:t.heroImage}:{})}));
  }
- return <div className="grid sv-theme-editor" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start',marginTop:20}}>
+ return <div className="grid sv-theme-editor" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(320px,100%),1fr))',alignItems:'start',marginTop:24}}>
   <div className="card sv-te-panel">
    {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
    <h3 style={{marginTop:0}}>Themes</h3>
@@ -50,7 +50,7 @@ export function ThemeEditor({slug,initialTheme,initialSections,storeName}:{slug:
     {THEME_PRESETS.map(p=><button key={p.key} type="button" className={'sv-te-preset'+(theme.preset===p.key?' is-active':'')} aria-pressed={theme.preset===p.key} onClick={()=>applyPreset(p)}
       style={{textAlign:'left',border:theme.preset===p.key?'2px solid #6d28d9':'1px solid #e5e7eb',borderRadius:14,padding:12,background:p.theme.background,color:p.theme.text,cursor:'pointer',fontFamily:p.theme.font}}>
       {<img src={themeImage(p.key).src} alt={p.name+' theme preview'} loading="lazy" style={{width:'100%',height:84,objectFit:'cover',borderRadius:10,marginBottom:8,display:'block'}}/>}<span className="row" style={{gap:6}}><span style={{width:18,height:18,borderRadius:6,background:p.theme.primary,display:'inline-block'}}/><span style={{width:18,height:18,borderRadius:6,background:p.theme.accent,display:'inline-block'}}/></span>
-      <b style={{display:'block',marginTop:8}}>{p.name}</b><span style={{fontSize:12,opacity:.75}}>{p.desc}</span>
+      <b style={{display:'block',marginTop:8}}>{p.name}</b><span style={{fontSize:13,opacity:.75}}>{p.desc}</span>
      </button>)}
    </div>
    <ShopifyImport slug={slug} onDone={()=>router.refresh()}/>
@@ -60,7 +60,7 @@ export function ThemeEditor({slug,initialTheme,initialSections,storeName}:{slug:
      <option value="classic">Classic</option><option value="dark">Dark</option><option value="centered">Centered</option><option value="minimal">Minimal</option></CustomSelect></div>
     <div><label>Product card style</label><CustomSelect className="input" value={theme.cardStyle||'soft'} onChange={e=>set('cardStyle',e.target.value)}>
      <option value="soft">Soft</option><option value="sharp">Sharp</option><option value="round">Round</option><option value="flat">Flat (Minimal)</option></CustomSelect></div>
-    <div><label>Corner radius</label><input className="input" type="number" min={0} max={40} value={theme.radius??18} onChange={e=>set('radius',e.target.value)}/></div>
+    <div><label>Corner radius</label><input className="input" type="text" inputMode="numeric" autoComplete="off" value={theme.radius??18} onChange={e=>set('radius',e.target.value)}/></div>
    </div>
    <label>Announcement bar</label>
    <label className="row" style={{gap:8,alignItems:'center'}}><input type="checkbox" checked={theme.announcementOn!==false} onChange={e=>set('announcementOn',e.target.checked)} style={{width:20,height:20}}/> Show announcement bar</label>
@@ -97,7 +97,7 @@ export function SettingsForm({slug,name,description,initial}:{slug:string;name:s
   const settings={...s,shippingFee:Math.max(0,Number(s.shippingFee)||0),freeShippingOver:Math.max(0,Number(s.freeShippingOver)||0),taxPercent:Math.min(100,Math.max(0,Number(s.taxPercent)||0))};
   const r=await fetch(`/api/dashboard/${slug}/settings`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:storeName,description:desc,settings})});
   const d=await r.json().catch(()=>({}));
-  if(r.ok&&d?.ok!==false){setMsg('Settings saved.');router.refresh()}else setErr(typeof d?.error==='string'&&d.error?d.error:'Failed to save.')}}>
+  if(r.ok&&d?.ok===true){setMsg('Settings saved.');router.refresh()}else setErr(typeof d?.error==='string'&&d.error.trim()?d.error.trim().slice(0,200):'Failed to save.')}}>
   {msg&&<div className="success">{msg}</div>}{err&&<div className="error">{err}</div>}
   <label>Store name</label><input className="input" value={storeName} onChange={e=>setStoreName(e.target.value)}/>
   <label>Description</label><textarea className="input" rows={3} value={desc} onChange={e=>setDesc(e.target.value)}/>
@@ -106,9 +106,9 @@ export function SettingsForm({slug,name,description,initial}:{slug:string;name:s
    <div><label>Phone</label><PhoneInput value={s.phone||''} onChange={v=>set('phone',v)}/></div>
    <div><label>Address</label><input className="input" value={s.address||''} onChange={e=>set('address',e.target.value)}/></div>
    <div><label>Currency</label><CurrencySelect value={s.currency||'PKR'} onChange={v=>set('currency',v)}/></div>
-   <div><label>Shipping fee</label><input className="input" type="number" value={s.shippingFee??250} onChange={e=>set('shippingFee',e.target.value)}/></div>
-   <div><label>Free shipping over</label><input className="input" type="number" value={s.freeShippingOver??5000} onChange={e=>set('freeShippingOver',e.target.value)}/></div>
-   <div><label>Tax %</label><input className="input" type="number" value={s.taxPercent??0} onChange={e=>set('taxPercent',e.target.value)}/></div>
+   <div><label>Shipping fee</label><input className="input" type="text" inputMode="decimal" autoComplete="off" value={s.shippingFee??250} onChange={e=>set('shippingFee',e.target.value)}/></div>
+   <div><label>Free shipping over</label><input className="input" type="text" inputMode="decimal" autoComplete="off" value={s.freeShippingOver??5000} onChange={e=>set('freeShippingOver',e.target.value)}/></div>
+   <div><label>Tax %</label><input className="input" type="text" inputMode="decimal" autoComplete="off" value={s.taxPercent??0} onChange={e=>set('taxPercent',e.target.value)}/></div>
    <div><label>Cash on Delivery</label><input type="checkbox" checked={!!s.codEnabled} onChange={e=>set('codEnabled',e.target.checked)} style={{width:22,height:22}}/></div>
   </div>
   <h3 style={{marginTop:28}}>Pixels &amp; analytics</h3>
@@ -135,7 +135,7 @@ export function CustomSectionBuilder({onAdd}:{onAdd:(s:any)=>void}){
   <button type="button" className="btn secondary" style={{marginTop:14}} onClick={()=>onAdd({id:'custom-'+Date.now().toString(36),type:'custom',title,text:'',enabled:true,html,css})}>Add my section</button>
  </div>
 }
-export function ShopifyImport({slug:slugRaw,onDone,onImported}:{slug:string;onDone:()=>void;onImported?:(theme:any,source:string)=>void}){
+export function ShopifyImport({slug:slugRaw,onDone,onImported}:{slug:string;onDone:()=>void;onImported?:(theme:any,source:string)=>void|boolean|Promise<void|boolean>}){
  const slug=typeof slugRaw==='string'?slugRaw.trim():'';
  const [busy,setBusy]=useState(false);const [report,setReport]=useState<any>(null);const [err,setErr]=useState('');
  return <div style={{border:'1px solid #eceaf4',borderRadius:14,padding:16,marginBottom:20}}>
@@ -144,12 +144,12 @@ export function ShopifyImport({slug:slugRaw,onDone,onImported}:{slug:string;onDo
   Liquid, theme CSS/JS, header/footer and other templates do not. The report lists what was skipped.</p>
   {err&&<div className="error" role="alert">{err}</div>}
   {report&&<div className="success" role="status" style={{overflowWrap:'anywhere'}}>Draft ready
-   {typeof report.themeName==='string'&&report.themeName.trim()?`: “${report.themeName.trim()}”`:''}
+   {typeof report.themeName==='string'&&report.themeName.trim()?`: “${report.themeName.trim().slice(0,80)}”`:''}
    {Array.isArray(report.mapped)&&report.mapped.length>0?` · ${report.mapped.length} section${report.mapped.length===1?'':'s'} mapped`:''}
-   {Array.isArray(report.unmapped)&&report.unmapped.filter((x:any)=>typeof x==='string'&&x.trim()).length>0?` · not converted: ${report.unmapped.filter((x:any)=>typeof x==='string'&&x.trim()).join(', ')}`:''}
+   {Array.isArray(report.unmapped)&&report.unmapped.filter((x:any)=>typeof x==='string'&&x.trim()).length>0?` · not converted: ${report.unmapped.filter((x:any)=>typeof x==='string'&&x.trim()).slice(0,12).map((x:string)=>x.trim().slice(0,80)).join(', ')}`:''}
    {report.colorsApplied===true?' · colours applied':''}{report.fontApplied===true?' · font applied':''}. Preview it, then Make Live.
    {Array.isArray(report.report?.notes)&&report.report.notes.filter((n:any)=>typeof n==='string'&&n.trim()).length>0&&<ul style={{margin:'8px 0 0',paddingLeft:18}}>
-    {report.report.notes.filter((n:any)=>typeof n==='string'&&n.trim()).map((n:string,i:number)=><li key={i}>{n}</li>)}</ul>}</div>}
+    {report.report.notes.filter((n:any)=>typeof n==='string'&&n.trim()).slice(0,12).map((n:string,i:number)=><li key={i}>{n.trim().slice(0,160)}</li>)}</ul>}</div>}
   <input type="file" accept=".zip" disabled={busy} aria-label="Upload a Shopify theme zip" onChange={async e=>{
    const f=e.target.files?.[0];e.target.value='';if(!f)return;
    if(!/\.zip$/i.test(f.name)){setErr('Upload a .zip file.');return}
@@ -162,8 +162,17 @@ export function ShopifyImport({slug:slugRaw,onDone,onImported}:{slug:string;onDo
       (next52 probe). Only a real ok object theme counts. */
    try{const r=await fetch(`/api/dashboard/${encodeURIComponent(slug)}/theme-import`,{method:'POST',body:fd});
     const d=await r.json().catch(()=>({}));
-    if(r.ok&&d?.ok!==false&&d.storviaTheme&&typeof d.storviaTheme==='object'&&!Array.isArray(d.storviaTheme)){setReport(d);if(onImported)onImported(d.storviaTheme,'Shopify theme .zip');else onDone();}
-    else setErr(typeof d?.error==='string'&&d.error?d.error:'Import failed — your live theme is unchanged.');
+    /* Conversion echo with theme:"corrupt" read "Draft ready"
+       though the editor rejected it and no draft arrived
+       (next80 probe) — a real theme document, and the
+       editor's own import result, must confirm first. */
+    if(r.ok&&d?.ok===true&&d.storviaTheme&&typeof d.storviaTheme==='object'&&!Array.isArray(d.storviaTheme)
+     &&d.storviaTheme.theme&&typeof d.storviaTheme.theme==='object'&&!Array.isArray(d.storviaTheme.theme)
+     &&Array.isArray(d.storviaTheme.sections)){
+     const imported=onImported?await onImported(d.storviaTheme,'Shopify theme .zip'):undefined;
+     if(imported===false)setErr('Import failed — your live theme is unchanged.');
+     else{setReport(d);if(!onImported)onDone();}}
+    else setErr(typeof d?.error==='string'&&d.error.trim()?d.error.trim().slice(0,200):'Import failed — your live theme is unchanged.');
    }catch{setErr('Network error — import failed.');}
    finally{setBusy(false);}
   }}/>

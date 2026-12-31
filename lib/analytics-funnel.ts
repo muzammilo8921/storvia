@@ -5,6 +5,7 @@ import { isCountedOrder, netItemFactor, primaryCurrency, revenueByCurrency,
   orderCurrency, normalizeTimezone, zonedDayKey, zonedDayStart, shiftDayKey,
   type CurrencyRevenue } from './analytics-insights';
 import { storeAnalyticsSettings } from './store-analytics';
+import { sanitizeTelemetryPath } from './telemetry-url'; // dec30-next88
 
 /**
  * Store analytics funnel — real events only, no demo numbers.
@@ -42,7 +43,7 @@ export async function recordFunnelEvent(input: {
     s: sessionId,
     ...(input.productId ? { p: clean(input.productId, 64) } : {}),
     ...(Number.isFinite(input.value) ? { v: Math.max(0, Math.min(10_000_000, Number(input.value))) } : {}),
-    ...(input.path ? { path: clean(input.path, 160) } : {}),
+    ...(input.path ? { path: sanitizeTelemetryPath(clean(input.path, 300), 160) } : {}), // dec30-next88: no discount-code segment / proof query in the log
     ...(input.orderId ? { o: clean(input.orderId, 64) } : {}),
   }).slice(0, 480);
   await db.activityLog.create({
@@ -114,6 +115,7 @@ function parseEvents(rows: EventRow[], tz: string) {
       carted.get(d.p)!.add(d.s);
     }
     if (step === 'page_view' && typeof d.path === 'string' && d.path) {
+      d.path = sanitizeTelemetryPath(d.path, 160); // dec30-next88: legacy rows
       pageViews.set(d.path, (pageViews.get(d.path) || 0) + 1);
       if (d.s) {
         const at = e.createdAt.getTime();

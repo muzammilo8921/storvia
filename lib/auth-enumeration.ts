@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import {sharedRateLimited,requestIp} from './auth-guard';
 import {mailErrorCode} from './mailer';
+import {logEvent} from './observability'; // next143
 
 /**
  * Enumeration-safe answers for the public code-sending routes
@@ -68,11 +69,44 @@ export async function codeSendCapped(req:Request,email:string):Promise<boolean>{
  // answer either way) rather than allowing unthrottled mail.
  const capped=await sharedRateLimited(req,'auth-code-send',`${email}|${requestIp(req)}`,20,3600_000)
   .catch(()=>true);
- if(capped)console.error('[auth-code] silent send cap hit (no mail sent, generic answer returned)');
+ if(capped)logEvent('warn','auth.code.silent_send_cap_hit',{});
  return capped;
 }
 
 /** Log a mail failure server-side only; never leak provider detail. */
 export function logMailFailure(route:string,e:unknown){
- console.error(`[auth-code] ${route} mail send failed`,{code:mailErrorCode(e as any)});
+ logEvent('error','auth.code.mail_send_failed',{route,err:mailErrorCode(e as any)});
+}
+
+// ---- dec31-next113: WhatsApp channel, same enumeration rules ----
+import {WHATSAPP_UNAVAILABLE_MESSAGE} from './whatsapp-otp-shared';
+export const AUTH_CODE_GENERIC_WHATSAPP={
+ ok:true,
+ message:'Agar is number par code ja sakta hai, WhatsApp par bheja gaya hai. 10 minute valid hai.',
+ cooldown:false,retryAfterSeconds:30,
+};
+export async function genericWhatsAppCodeResponse(startedAt:number,devOtp?:string){
+ const wait=FLOOR_MS+Math.floor(Math.random()*JITTER_MS)-(Date.now()-startedAt);
+ if(wait>0)await new Promise(r=>setTimeout(r,wait));
+ return NextResponse.json({...AUTH_CODE_GENERIC_WHATSAPP,...(devOtp?{devOtp}:{})},
+  {headers:{'cache-control':'private, no-store'}});
+}
+/** Uniform WhatsApp-unavailable answer (gateway not configured in
+ *  Owner Settings): checked before any account lookup, identical for
+ *  every number, honest Roman wording, email fallback offered.
+ *  Never claims a code was sent. */
+export function whatsappUnavailableResponse(){
+ return NextResponse.json(
+  {error:WHATSAPP_UNAVAILABLE_MESSAGE,channelUnavailable:'whatsapp',fallback:'email'},
+  {status:502,headers:{'cache-control':'private, no-store'}});
+}
+/** Silent cap on WhatsApp codes: tighter than email (each message can
+ *  cost money) but still pair-keyed IP+phone, so an attacker cannot
+ *  exhaust a victim's genuine resend from another IP. Same-code resend
+ *  inside 10 min + 30s gap in lib/auth bounds inbox flooding. */
+export async function whatsappCodeSendCapped(req:Request,identity:string):Promise<boolean>{
+ const capped=await sharedRateLimited(req,'auth-whatsapp-code-send',
+  `${identity}|${requestIp(req)}`,10,3600_000).catch(()=>true);
+ if(capped)logEvent('warn','auth.code.silent_whatsapp_send_cap_hit',{});
+ return capped;
 }

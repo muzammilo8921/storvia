@@ -13,7 +13,7 @@ export const FEATURED_COLLECTION_DEFAULTS:Record<string,string>={
  showViewAll:'true',viewAllText:'View all',hideSoldOut:'false',showCollectionImage:'false',
 };
 const clamp=(v:any,min:number,max:number,d:number)=>{const n=parseInt(String(v??''),10);return Number.isFinite(n)?Math.min(max,Math.max(min,n)):d};
-const bool=(v:any,d:boolean)=>v===undefined||v===null||v===''?d:['true','1'].includes(String(v));
+const bool=(v:any,d:boolean)=>v===undefined||v===null||v===''?d:['true','1','yes','on'].includes(String(v).trim().toLowerCase()); // dec29-next72: 'TRUE' par hideSoldOut/showViewAll ulta ho jata tha
 export function parseFeaturedSettings(raw:any):FeaturedCollectionSettings{
  const s=(raw&&typeof raw==='object')?raw:{};
  const sorts:FeaturedSort[]=['newest','oldest','price-asc','price-desc','title','featured-first'];
@@ -23,7 +23,9 @@ export function parseFeaturedSettings(raw:any):FeaturedCollectionSettings{
   sort:sorts.includes(s.sort)?s.sort:'newest',
   layout:s.layout==='carousel'?'carousel':'grid',
   showViewAll:bool(s.showViewAll,true),
-  viewAllText:String(s.viewAllText||'View all').slice(0,60)||'View all',
+  /* Spaces-only label rendered a blank storefront button (next60
+     probe; editor fixed next59, parser did not). Trim or default. */
+  viewAllText:(typeof s.viewAllText==='string'?s.viewAllText:'').trim().slice(0,60)||'View all', // dec29-next75: object label [object Object] button
   hideSoldOut:bool(s.hideSoldOut,false),
   showCollectionImage:bool(s.showCollectionImage,false),
  };

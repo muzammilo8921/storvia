@@ -1,0 +1,44 @@
+/* next131 zohaib — public pages + mobile visual QA (31 Dec 2026)
+   LOCAL ONLY. COORDINATOR: import AFTER app/next130-zohaib.css in
+   app/layout.tsx (layout not edited in this slice, per scope).
+   Pricing truth untouched: Growth Rs 1,499 / Pro Rs 3,499 identical
+   features, free first month, Pakistan plan payment not confirmed.
+
+   Defect: the native clear (x) in public search fields is the
+   browser-default tiny blue glyph, floating inset from the pill
+   edge (next122 padding-right:40px pushed it in). Measured FAQ
+   390: clicks 16-44px and 64-72px from the right edge did not
+   clear; only ~48-56px did — a ~16px hit zone a thumb misses,
+   and a long query runs straight into the glyph. Same blue x on
+   home apps search and support help search (390 + 1440 shots).
+   Fix: a 36px round clear button in the site palette at the pill
+   edge (hit zone 12-48px from the edge), text kept clear of it.
+   Native clear behaviour unchanged; no JS, no copy change. */
+.sv-home.sv-home input[type="search"],
+.auth-glass.auth-glass input[type="search"],
+#faq input.input[type="search"][data-faq-search],#help-search{
+  padding-right:16px}
+.sv-home.sv-home input[type="search"]::-webkit-search-cancel-button,
+.auth-glass.auth-glass input[type="search"]::-webkit-search-cancel-button,
+#faq input.input[type="search"][data-faq-search]::-webkit-search-cancel-button,
+#help-search::-webkit-search-cancel-button{
+  -webkit-appearance:none;appearance:none;
+  width:36px;height:36px;flex:none;cursor:pointer;
+  margin-left:8px;margin-right:-4px;border-radius:999px;
+  background:rgba(163,230,53,.20)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M6 6l12 12M18 6L6 18' stroke='%233f6212' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E")
+    center/14px 14px no-repeat}
+@media(hover:hover) and (pointer:fine){
+  .sv-home.sv-home input[type="search"]::-webkit-search-cancel-button:hover,
+  .auth-glass.auth-glass input[type="search"]::-webkit-search-cancel-button:hover,
+  #faq input.input[type="search"][data-faq-search]::-webkit-search-cancel-button:hover,
+  #help-search::-webkit-search-cancel-button:hover{
+    background-color:rgba(163,230,53,.38)}}
+/* Forced colors strips backgrounds; keep the clear glyph visible
+   (next130 round) instead of an empty circle. */
+@media(forced-colors:active){
+  .sv-home.sv-home input[type="search"]::-webkit-search-cancel-button,
+  .auth-glass.auth-glass input[type="search"]::-webkit-search-cancel-button,
+  #faq input.input[type="search"][data-faq-search]::-webkit-search-cancel-button,
+  #help-search::-webkit-search-cancel-button{
+    forced-color-adjust:none;border:1px solid ButtonText}}

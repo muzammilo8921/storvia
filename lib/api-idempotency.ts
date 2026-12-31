@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {prisma} from './prisma';
 import {withSchemaLock} from './schema-lock';
+import {logEvent} from './observability'; // next143
 
 /**
  * Idempotency-Key support for Developer API v1 POSTs.
@@ -136,7 +137,7 @@ export async function completeIdempotency(id:string,status:number,body:string,ep
    const row=await db.findUnique({where:{id},select:{status:true}}).catch(()=>null);
    return row?.status==='completed';
   }catch(e:any){
-   console.error('[api-idempotency] store response failed:',e instanceof Error?e.message:e);
+   logEvent('error','api_idempotency.store_response_failed',{message:e instanceof Error?e.message:String(e)});
   }
  }
  return false;

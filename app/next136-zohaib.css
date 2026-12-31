@@ -1,0 +1,36 @@
+/* next136 zohaib — public pages + mobile visual QA (31 Dec 2026)
+   LOCAL ONLY. COORDINATOR: import AFTER app/next135-adaa.css in
+   app/layout.tsx (layout not edited in this slice, per scope).
+   Pricing truth untouched: Growth Rs 1,499 / Pro Rs 3,499 identical
+   features, free first month, Pakistan plan payment not confirmed.
+
+   Defect 1: Urdu typed into public search / free-text fields sat
+   left-aligned in an LTR field (support/faq/home apps search,
+   support ticket name/subject/message, signup name) — the caret
+   starts at the wrong edge for the script the search itself is
+   tuned for (قیمت کتنی ہے matched, but rendered from the left).
+   unicode-bidi:plaintext aligns by the first strong character:
+   Urdu right-aligns (clear of the next131 clear button, which
+   reserves its space), English/Roman and the English placeholder
+   stay left exactly as before. Email/password/code fields are
+   deliberately excluded — they are LTR identifiers. */
+.sv-home.sv-home input[type="search"],
+.auth-glass.auth-glass input[type="search"],
+#faq input.input[type="search"][data-faq-search],#help-search,
+#guest-name,#guest-store,#guest-subject,#guest-body,
+#signup-name{
+  unicode-bidi:plaintext}
+
+/* Defect 2: the home logo tap target shrinks below 44px wide on
+   small phones — inner-shell pages (support/privacy/terms/refund/
+   accessibility) drop the wordmark at <=360px leaving a 32x48px
+   icon-only link, and the sv-home header logo is 40x48px at 280px
+   (faq/features/pricing/newsletter). Widen the hit area to 44px
+   and centre the mark; no visual size change, header row keeps
+   its height. */
+/* Doubled classes: page-level auth-glass/home CSS loads after the
+   layout bundle, so equal specificity loses (measured: still
+   32px/40px with single-class selectors). */
+.auth-glass.inner-shell .inner-header .logo.logo{
+  min-width:44px;justify-content:center}
+.sv-home.sv-home .sv-nav .sv-logo{min-width:44px;justify-content:center}

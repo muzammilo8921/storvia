@@ -66,8 +66,25 @@ export function FaqTools({ rootId }: { rootId: string }) {
         // Count uses the visitor-facing label (select says "Basics",
         // raw category is "Start" — was "3 questions found in Start").
         const catLabel = select?.selectedOptions[0]?.textContent ?? cat;
-        count.textContent = `${shown} ${shown === 1 ? 'question' : 'questions'} found` +
-          (cat !== 'All' ? ` in ${catLabel}` : '') + (q ? ` matching “${search!.value.trim()}”` : '') + '.';
+        // next128 (Zohaib): a topic-less query ("how do i", "kya hai",
+        // "a") drops every word as a stopword, so all questions stay
+        // shown — but the count claimed "48 questions found matching
+        // “how do i”", a match that never happened. Plain count plus
+        // the same hint support search gives (next127); ranking and
+        // which questions show are unchanged.
+        // next129 (Zohaib): partial fallback (no question contains every
+        // word, best-score shown) claimed "4 questions found matching
+        // “password xyzzyplugh”" — none contains the second word.
+        // Say closest; full matches and ranking/shown are unchanged.
+        const partial = !!words.length && !full.length && shown > 0;
+        count.textContent = q && !words.length
+          ? `${shown} ${shown === 1 ? 'question' : 'questions'}` +
+            (cat !== 'All' ? ` in ${catLabel}` : '') + '. Type a topic — refund, domain, password.'
+          : partial
+            ? `${shown} closest ${shown === 1 ? 'question' : 'questions'}` +
+              (cat !== 'All' ? ` in ${catLabel}` : '') + ` for “${search!.value.trim()}”.`
+            : `${shown} ${shown === 1 ? 'question' : 'questions'} found` +
+              (cat !== 'All' ? ` in ${catLabel}` : '') + (q ? ` matching “${search!.value.trim()}”` : '') + '.';
       }
       if (empty) empty.hidden = shown !== 0;
       // Empty state already links to support — don't repeat it below.

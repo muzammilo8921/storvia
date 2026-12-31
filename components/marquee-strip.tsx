@@ -45,7 +45,7 @@ export function MarqueeStrip({ cats }: { cats: string[] }) {
   );
   return (
     <div
-      className={s.marquee}
+      className={s.marquee+' sv-marquee'}
       role="group"
       aria-label="Store categories you can sell"
       style={{ '--marquee-duration': `${seconds.toFixed(2)}s` } as CSSProperties}

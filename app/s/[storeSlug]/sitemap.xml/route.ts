@@ -1,6 +1,7 @@
 import {getStore} from '@/lib/store';import {prisma} from '@/lib/prisma';
 import {storeCanonicalUrl} from '@/lib/seo';import {listedProductWhere} from '@/lib/products';
 import {POLICY_DEFS} from '@/lib/policies';import {escapeHtml} from '@/lib/utils';import {isPublicHttpUrl} from '@/lib/url-guard';
+import {isStorefrontClosed} from '@/lib/tenant'; // dec31-next110
 export const dynamic='force-dynamic';
 /** Per-store sitemap (Shopify parity): /s/<slug>/sitemap.xml lists only this
  * store's indexable URLs — home, shop, non-empty collections, listed
@@ -13,7 +14,8 @@ export async function GET(_req:Request,{params}:{params:Promise<{storeSlug:strin
  const {storeSlug}=await params;const store=await getStore(storeSlug);
  if(!store)return new Response('Store not found',{status:404});
  const base=storeCanonicalUrl(store as any,'/'); // verified custom domain wins
- const closed=store.status!=='active'||(store.settingsObj as any).storeOpen===false;
+ // dec31-next110: plan-paused / corrupt-settings stores enumerated too
+ const closed=isStorefrontClosed(store as any,(store as any).settingsObj);
  const urls:{loc:string;lastmod?:Date;freq:string;pri:string;img?:string}[]=[];
  if(!closed){
   const now=new Date();
@@ -56,5 +58,5 @@ export async function GET(_req:Request,{params}:{params:Promise<{storeSlug:strin
    `</url>`).join('');
  const xml=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">${body}</urlset>`;
  return new Response(xml,{headers:{'Content-Type':'application/xml; charset=utf-8',
-  'Cache-Control':'public, max-age=3600'}});
+  'Cache-Control':closed?'no-store':'public, max-age=3600'}});
 }

@@ -5,17 +5,19 @@ import { prisma } from '@/lib/prisma';
 import { sharedRateLimited } from '@/lib/auth-guard';
 import { trustedClientIp } from '@/lib/auth-edge';
 import { getStore } from '@/lib/store';
-import { orderNumberCandidates, toTrackedOrder } from '@/lib/order-tracking';
+import { orderNumberCandidates, pickOrderCandidate, toTrackedOrder } from '@/lib/order-tracking';
 import {jsonRoute} from '@/lib/api-error';
 import { COURIERS, courierLabel, safeTrackingUrl } from '@/lib/notifications-center';
 import { returnSettingsFromStore } from '@/lib/returns';
+import { canonicalEmailIdentity } from '@/lib/email-identity';
+import { foldPhoneDigits } from '@/lib/phone-identity';
 
 // Order tracking: order number + checkout email OR mobile prove ownership
 // (email-optional COD orders have no email — phone is their identity).
 // Response is the privacy-safe DTO from lib/order-tracking (no address/phone).
 const S = z.object({ number: z.string().min(3).max(64),
   email: z.string().email().max(254).optional(),
-  phone: z.string().min(7).max(30).optional(),
+  phone: z.string().min(7).max(40).optional(), // dec31-next143 checkout phone had 40 hai, yahan 30 par wahi number ruk jata tha
   contact: z.string().min(7).max(254).optional() });
 
 async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
@@ -31,7 +33,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'Order number aur email ya mobile number likhein.' }, { status: 400 });
   // Normalize phone identity (03xx / +923xx / 923xx are one person):
   // format rotation must not mint fresh rate-limit buckets.
-  const identity = email || ('phone:' + phone.replace(/\D/g, '').slice(-10));
+  const identity = email ? canonicalEmailIdentity(email) : ('phone:' + foldPhoneDigits(phone).replace(/\D/g, '').slice(-10)); // dec29-next57: alias/Urdu-digit rotations share the bucket
   // Per identity+IP strict, per-identity global ceiling higher:
   // identity-only let an attacker burn a victim's 20 tries and lock
   // them out of tracking their own order (429 victim lockout).
@@ -40,7 +42,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
     // Retry-After matches the 15-min window: '60' sent shoppers back
   // into a still-closed bucket, and each retry hit extends the count.
   return NextResponse.json({ error: 'Bohat zyada koshishein ho gayi hain — kuch minute ruk kar dobara try karein.' }, { status: 429, headers: { 'Retry-After': '900' } });
-  const digits = (v: string) => v.replace(/\D/g, '').slice(-10);
+  const digits = (v: string) => foldPhoneDigits(v).replace(/\D/g, '').slice(-10); // Urdu/Arabic/fullwidth digits = same phone
   // Alternate number spellings (SV-…, bare, imported #1001) can collide
   // across different orders in one store, and imported emails may be
   // mixed-case: fetch every candidate and match the contact in code
@@ -53,9 +55,11 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: s
       status: { not: 'draft' } },
     include: { items: true }, take: 10,
   });
-  const order = candidates.find(o => email
+  // dec30-next81: exact typed spelling wins; ambiguous alternate
+  // spellings fail closed instead of binding the first DB row.
+  const order = pickOrderCandidate(candidates, p.data.number, o => email
     ? String(o.email || '').trim().toLowerCase() === email
-    : !!(digits(o.phone || '') && digits(o.phone) === digits(phone))) || null;
+    : !!(digits(o.phone || '') && digits(o.phone) === digits(phone)));
   // Same message whether the number or the contact is wrong (no enumeration).
   if (!order) return NextResponse.json({ error: 'Order nahi mila. Order number aur checkout wala email / mobile number check kar lein.' }, { status: 404 });
   // Courier booking the seller recorded (manual AWB in their own courier

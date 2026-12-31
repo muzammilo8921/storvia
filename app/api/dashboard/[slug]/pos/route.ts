@@ -6,6 +6,7 @@ import {resolveUnitPrice,posTotals,cashChange,netTermsDueDate,paymentMethodError
 import {jsonRoute} from '@/lib/api-error';
 import {bundleComponents,activatePurchases} from '@/lib/product-types-server';
 import {normalizeKind,isVirtualKind,isPreorder} from '@/lib/product-types';
+import {emitWebhook,orderWebhookData,customerWebhookData} from '@/lib/webhooks-out'; // dec31-next137, customer.created next143
 export const dynamic='force-dynamic';
 // POS (in-person) selling. Any store member (owner/admin/staff) can run the
 // till — that is the point of POS — but prices/stock/totals are recomputed
@@ -140,7 +141,7 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  const name=(d.customerName||company?.name||'Walk-in customer').slice(0,100);
  const email=(d.customerEmail||company?.email||'').toLowerCase();
  const number='POS-'+Date.now().toString(36).toUpperCase()+randomBytes(3).toString('hex').toUpperCase();
- let order:any;
+ let order:any;let newCustomer:any=null;
  try{
   order=await prisma.$transaction(async(tx:any)=>{
    for(const l of lines){
@@ -167,11 +168,16 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
    }
    let customerId:string|null=null;
    if(email){
+    // next143: locked existed-check (same lock key as checkout/account/v1)
+    // so a first-seen till customer emits customer.created exactly once.
+    if(String(process.env.DATABASE_URL||'').startsWith('postgres'))
+     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'customer:'+sid+':'+email}))`;
+    const existed=await tx.customer.findUnique({where:{storeId_email:{storeId:sid,email}},select:{id:true}});
     const customer=await tx.customer.upsert({
      where:{storeId_email:{storeId:sid,email}},
      update:{name,phone:d.customerPhone||company?.phone||'',...(company?{companyId:company.id}:{})},
      create:{storeId:sid,name,email,phone:d.customerPhone||company?.phone||'',companyId:company?.id||null}});
-    customerId=customer.id;
+    customerId=customer.id;if(!existed)newCustomer=customer;
    }
    return tx.order.create({data:{storeId:sid,customerId,companyId:company?.id||null,channel:'pos',posRef,number,
     email,name,phone:d.customerPhone||company?.phone||'',status:'delivered',
@@ -200,6 +206,12 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
   try{await activatePurchases(order.id,{paid:d.paymentMethod!=='b2b_net',origin:new URL(req.url).origin});}
   catch(e:any){activationWarning='Digital/membership activation failed — open the order and save its status again to retry.';
    await logActivity(ctx.user.email,'order.activation_failed',`${slug} ${number} ${e?.message||''}`).catch(()=>{});}}
+ // dec31-next137: a till sale is a real delivered order — it previously
+ // emitted no order.created webhook (checkout/v1/exchange parity), so
+ // integrations never saw POS revenue. Fresh-sale path only: the
+ // idempotency-replay return above never reaches here (emit once).
+ if(newCustomer)emitWebhook(sid,'customer.created',customerWebhookData(newCustomer)).catch(()=>{});
+ emitWebhook(sid,'order.created',orderWebhookData({...order,items:lines.map(l=>({productId:l.productId,title:l.title,variant:l.variant,price:l.unitPrice,quantity:l.quantity}))})).catch(()=>{});
  await logActivity(ctx.user.email,'pos.sale',`${slug} ${number} total=${total} discount=${d.discountPercent}% role=${ctx.role} ${posPaymentLabel(d.paymentMethod)}${company?` company=${company.name}`:''}${priceList?` priceList=${priceList.name}`:''}${d.tendered!=null?` tendered=${d.tendered}`:''}`);
  return NextResponse.json({ok:true,number:order.number,total,subtotal,discount,change,
   paymentMethod:d.paymentMethod,paymentStatus:order.paymentStatus,

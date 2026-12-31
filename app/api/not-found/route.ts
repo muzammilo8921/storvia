@@ -6,6 +6,7 @@ import {slugForHost} from '@/lib/store-domains';
 import {clientIp,trustedHost} from '@/lib/rate-limit';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
+import {sanitizeTelemetryPath,sanitizeTelemetryReferrer} from '@/lib/telemetry-url'; // dec30-next88
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 /** 404 monitor beacon: {slug?, path, referrer}. Slug from /s/<slug> URLs;
@@ -26,10 +27,12 @@ async function POSTHandler(req:Request){
  // precedent); legit use is one beacon per 404 pageview.
  if(await sharedRateLimited(null,'not-found:'+slug,clientIp(req.headers),60,60_000))
   return NextResponse.json({ok:false},{status:429});
- const path=normalizePath(body?.path||'',slug);
+ // dec30-next88: never persist bearer secrets from URLs — the path can
+ // carry /discount/<code>, and document.referrer keeps same-origin
+ // ?order=&proof= / ?token= queries. Origin+page shape only.
+ const path=sanitizeTelemetryPath(normalizePath(body?.path||'',slug),500);
  if(!path||path==='/'||path.length>500)return NextResponse.json({ok:false},{status:400});
- const referrer=String(body?.referrer||'').slice(0,300);
- if(referrer&&!/^https?:\/\//i.test(referrer))return NextResponse.json({ok:false},{status:400});
+ const referrer=sanitizeTelemetryReferrer(body?.referrer);
  try{
   const store=await prisma.store.findUnique({where:{slug},select:{id:true,status:true}});
   if(!store||store.status!=='active')return NextResponse.json({ok:false},{status:404});

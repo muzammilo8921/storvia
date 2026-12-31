@@ -77,6 +77,10 @@
  -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .sv-tcard-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:auto;padding-top:14px}
 .sv-tcard-actions .sv-btn{flex:1 1 auto;justify-content:center;text-align:center}
+/* next98 finisher: "Use X" measured 352x20 in the harness (home.css
+   .sv-btn padding absent there) — guarantee a 44px tap target from
+   this sheet alone so the button never depends on host CSS. */
+.sv-tcard-actions .sv-btn,.sv-tmodal-foot .sv-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px}
 
 /* ---------- Sample storefront mock: shared skeleton ---------- */
 .sv-mock{container-type:inline-size;position:relative;background:#fff;color:#111;

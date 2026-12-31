@@ -14,7 +14,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
  const {storeSlug}=await params;const store=await getStore(storeSlug);
  if(!store)notFound();
  return <><CustomerAccount slug={storeSlug} storeName={store.name}
-  currency={(store.settingsObj as any).currency||store.themeObj.currency||'Rs'}
+  currency={store.themeObj.currency||(store.settingsObj as any).currency||'Rs'}
   wishlistEnabled={hasApp(store as any,'wishlist')} loyaltyEnabled={hasApp(store as any,'loyalty')}
-  whatsappNumber={hasApp(store as any,'whatsapp')?whatsappConfig(store.settingsObj).number:''}/><ShopperHelp slug={storeSlug} context="account / order" whatsappNumber={hasApp(store as any,'whatsapp')?whatsappConfig(store.settingsObj).number:''}/></>;
+  whatsappNumber={hasApp(store as any,'whatsapp')?whatsappConfig(store.settingsObj).number:''} codEnabled={(store.settingsObj as any)?.codEnabled===true}/><ShopperHelp slug={storeSlug} context="account / order" whatsappNumber={hasApp(store as any,'whatsapp')?whatsappConfig(store.settingsObj).number:''}/></>;
 }

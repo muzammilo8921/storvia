@@ -6,8 +6,13 @@ import {claimDownload} from '@/lib/product-types-server';
 import {isHttpsUrl} from '@/lib/product-types';
 import {sharedRateLimited} from '@/lib/auth-guard';
 import {jsonRoute} from '@/lib/api-error';
+import {isNonConsumingRequest,nonConsumingResponse,consumingHeadResponse} from '@/lib/prefetch-guard';
 
 async function GETHandler(req: Request, {params}: {params: Promise<{slug: string; token: string}>}) {
+  // dec30-next79: HEAD/prefetch/embed must not burn a finite grant
+  // (mail scanners prefetch emailed links) — checked before the
+  // rate bucket and any token lookup, so no oracle, no lockout.
+  if (isNonConsumingRequest(req)) return nonConsumingResponse(req);
   const {slug, token} = await params;
   if (await sharedRateLimited(req, 'download:' + slug, token.slice(0, 16), 30, 3600_000))
     return NextResponse.json({error: 'Too many attempts. Try later.'}, {status: 429});
@@ -27,3 +32,4 @@ async function GETHandler(req: Request, {params}: {params: Promise<{slug: string
 }
 // Unhandled throws return JSON {error} 500, never an HTML error page.
 export const GET=jsonRoute(GETHandler);
+export const HEAD=consumingHeadResponse;

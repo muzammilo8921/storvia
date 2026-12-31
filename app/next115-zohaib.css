@@ -1,0 +1,311 @@
+/* next115 Zohaib — public residuals of the next113/114 token rollout.
+   Import AFTER app/next114-zohaib.css in app/layout.tsx.
+   Scope ONLY: /support (priority residual — inner-shell WITH
+   help-search/help-skel, so legal + auth shells are excluded),
+   docs/blog phone chrome (next114 residual: 10.5–14px one-row
+   compact links), docs table code + heading anchors, legal meta
+   pill. Rules: type 28/20/16/13 only, 8pt spacing, layered
+   glass-1/2/3, ambient lime/gold glow on light white glass,
+   48px taps (44px floor), no hscroll, minimal text, no copy
+   change. Pricing/counts truth untouched. */
+
+/* ============ /support shell ============ */
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-container{
+  padding-inline:var(--sp-3,24px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-header-in{
+  min-height:64px;gap:var(--sp-2,16px);padding-block:var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-header .logo{
+  font-size:var(--fs-2,20px);gap:var(--sp-1,8px);min-height:48px}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-header .logo img{
+  width:40px;height:40px}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-header .row{
+  gap:var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-header .btn.small{
+  font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-email{
+  font-size:var(--fs-4,13px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-main{
+  position:relative;padding-block:var(--sp-6,48px) var(--sp-8,64px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-main::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--glow-lime),var(--glow-gold)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-main>*{
+  position:relative;z-index:1}
+
+/* search panel raised glass-2, ticket panel glass-1 */
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-panel{
+  padding:var(--sp-4,32px);border-radius:var(--r-4,32px);
+  background:var(--glass-2);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-2)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-cols .inner-panel{
+  background:var(--glass-1);box-shadow:var(--depth-1)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-eyebrow{
+  font-size:var(--fs-4,13px);margin:0 0 var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-title{
+  font-size:var(--fs-1,28px);line-height:1.15;letter-spacing:-.02em;margin:0}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-sub{
+  font-size:var(--fs-3,16px);line-height:1.6;margin:var(--sp-2,16px) 0 0}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-panel h2{
+  font-size:var(--fs-2,20px);line-height:1.2;margin:0}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-panel h3{
+  font-size:var(--fs-3,16px);line-height:1.3;margin:var(--sp-3,24px) 0 var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-panel p,
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-panel li{
+  font-size:var(--fs-3,16px);line-height:1.6}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-panel .muted{
+  font-size:var(--fs-3,16px);line-height:1.6}
+
+/* search: floating glass-3 field, results in flow as glass-3 card */
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-search{
+  margin-top:var(--sp-3,24px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-search label{
+  font-size:var(--fs-4,13px);margin:0 0 var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-search .input{
+  font-size:var(--fs-3,16px);min-height:56px;
+  padding:var(--sp-2,16px) var(--sp-3,24px);
+  background:var(--glass-3);box-shadow:var(--depth-1)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-results{
+  margin-top:var(--sp-2,16px);padding:var(--sp-1,8px);
+  border-radius:var(--r-3,24px);background:var(--glass-3);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-2)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-results a{
+  font-size:var(--fs-3,16px);min-height:48px;gap:var(--sp-2,16px);
+  padding:var(--sp-2,16px);border-radius:var(--r-2,16px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-results small{
+  font-size:var(--fs-4,13px)}
+
+/* honest status strip: quiet 13px, mail link thumb-sized */
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-status{
+  gap:var(--sp-1,8px) var(--sp-3,24px);margin-top:var(--sp-3,24px);
+  padding-top:var(--sp-2,16px);font-size:var(--fs-4,13px);line-height:1.6}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .support-mail{
+  font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px);margin:calc(var(--sp-1,8px) * -1)}
+
+/* suspended strip: glass-1, body size, 48px link */
+.auth-glass.inner-shell:has(.help-search,.help-skel) .suspended-note{
+  margin:var(--sp-2,16px) 0 0;padding:var(--sp-2,16px) var(--sp-3,24px);
+  border-radius:var(--r-3,24px);font-size:var(--fs-3,16px);line-height:1.6;
+  background:var(--glass-1);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-1)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .suspended-note .inner-link{
+  min-height:48px;padding:var(--sp-2,16px) var(--sp-1,8px);
+  margin:calc(var(--sp-2,16px) * -1) calc(var(--sp-1,8px) * -1);
+  border-radius:var(--r-2,16px)}
+
+/* ticket form (guest + signed-in fields share the shell) */
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-cols{
+  gap:var(--sp-3,24px);margin-top:var(--sp-3,24px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) label{
+  font-size:var(--fs-4,13px);margin:var(--sp-3,24px) 0 var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .guest-grid{
+  gap:0 var(--sp-2,16px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .guest-grid>div>label{
+  margin-top:var(--sp-2,16px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .input,
+.auth-glass.inner-shell:has(.help-search,.help-skel) select.input,
+.auth-glass.inner-shell:has(.help-search,.help-skel) textarea.input{
+  font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) textarea.input{
+  border-radius:var(--r-3,24px);padding:var(--sp-2,16px);line-height:1.6}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .field-hint{
+  font-size:var(--fs-4,13px);line-height:1.6;margin-top:var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .guest-form .btn,
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-panel .btn{
+  font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-2,16px) var(--sp-3,24px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .guest-form .btn{
+  margin-top:var(--sp-3,24px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .guest-msg{
+  font-size:var(--fs-3,16px);line-height:1.6;
+  margin:var(--sp-2,16px) 0 0;padding:var(--sp-2,16px);
+  border-radius:var(--r-2,16px)}
+/* signed-in ticket cards join the glass layers */
+.auth-glass.inner-shell:has(.help-search,.help-skel) .card{
+  padding:var(--sp-3,24px);border-radius:var(--r-3,24px);
+  background:var(--glass-1);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-1)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .card h2,
+.auth-glass.inner-shell:has(.help-search,.help-skel) .card h3{
+  font-size:var(--fs-2,20px);line-height:1.2;margin:0 0 var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .card p,
+.auth-glass.inner-shell:has(.help-search,.help-skel) .card li{
+  font-size:var(--fs-3,16px);line-height:1.6}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .card .muted,
+.auth-glass.inner-shell:has(.help-search,.help-skel) .card small,
+.auth-glass.inner-shell:has(.help-search,.help-skel) .pill{
+  font-size:var(--fs-4,13px);line-height:1.6}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .pill{
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .card .btn{
+  font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .card .btn.small{
+  font-size:var(--fs-4,13px)}
+
+/* topic categories: glass-1 cards, arrow floats glass-3 */
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-cats{
+  gap:var(--sp-2,16px);margin-top:var(--sp-3,24px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-cat{
+  gap:var(--sp-2,16px);min-height:48px;padding:var(--sp-3,24px);
+  border-radius:var(--r-3,24px);background:var(--glass-1);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-cat:hover{
+  background:var(--glass-2);box-shadow:var(--depth-2)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-cat b{
+  font-size:var(--fs-2,20px);line-height:1.2;color:var(--ink,#1c2417)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-cat span span{
+  font-size:var(--fs-4,13px);line-height:1.6;margin-top:var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-cat i{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:48px;height:48px;border-radius:var(--r-2,16px);
+  font-size:var(--fs-2,20px);background:var(--glass-3);
+  border:1px solid var(--glass-line);box-shadow:var(--depth-1)}
+
+/* footer links + loading skeleton on-grid */
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-foot{
+  margin-top:var(--sp-3,24px);gap:0 var(--sp-1,8px);
+  font-size:var(--fs-4,13px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .inner-foot a{
+  font-size:var(--fs-4,13px);min-height:48px;padding:var(--sp-1,8px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-skel{
+  gap:var(--sp-2,16px);margin-top:var(--sp-3,24px)}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-skel i{
+  height:56px;border-radius:999px}
+.auth-glass.inner-shell:has(.help-search,.help-skel) .help-skel i+i{
+  height:80px;border-radius:var(--r-3,24px)}
+
+/* ============ Legal meta pill (next114 left 13.5px) ============ */
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .legal-meta{
+  font-size:var(--fs-4,13px);gap:var(--sp-1,8px);
+  margin-top:var(--sp-2,16px);padding:var(--sp-1,8px) var(--sp-2,16px)}
+.auth-glass.inner-shell:has(.legal-layout,.legal-body) .inner-eyebrow{
+  font-size:var(--fs-4,13px);margin:0 0 var(--sp-1,8px)}
+
+/* ============ Docs/blog residuals: table code, anchors, copy ============ */
+.sv-docs-main.sv-docs-main td code,.sv-docs-main.sv-docs-main th code{
+  font-size:var(--fs-4,13px);padding:0 var(--sp-1,8px)}
+.sv-docs-main.sv-docs-main .sv-docs-anchor{
+  display:inline-flex;align-items:center;min-height:48px;
+  padding:var(--sp-2,16px) var(--sp-1,8px);
+  margin:calc(var(--sp-2,16px) * -1) calc(var(--sp-1,8px) * -1)
+    calc(var(--sp-2,16px) * -1) 0;font-size:var(--fs-3,16px)}
+.sv-docs-main.sv-docs-main .sv-docs-copy{
+  top:var(--sp-1,8px);right:var(--sp-1,8px)}
+
+/* Docs/blog chrome at every width: on-scale, wraps instead of
+   shrinking below 13px (next114 phone residual). Doubled classes
+   beat the DocsShell <style> tag, which lands after layout CSS. */
+.sv-docs-header.sv-docs-header,.sv-docs-footer.sv-docs-footer{
+  background:var(--glass-2);border-color:var(--glass-line)}
+.sv-docs-header.sv-docs-header .header-in,
+.sv-docs-footer.sv-docs-footer .container{padding-inline:var(--sp-3,24px)}
+.sv-docs-header.sv-docs-header .logo,.sv-docs-footer.sv-docs-footer .logo{
+  font-size:var(--fs-2,20px);gap:var(--sp-1,8px);min-height:48px}
+.sv-docs-header.sv-docs-header .sv-docs-nav,
+.sv-docs-footer.sv-docs-footer .sv-docs-nav{
+  gap:var(--sp-1,8px);flex-wrap:wrap}
+.sv-docs-header.sv-docs-header .sv-docs-nav .sv-docs-link,
+.sv-docs-footer.sv-docs-footer .sv-docs-nav .sv-docs-link{
+  font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.sv-docs-header.sv-docs-header .btn.small{
+  font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.sv-docs-footer.sv-docs-footer p{font-size:var(--fs-4,13px);line-height:1.6}
+@media(min-width:641px) and (max-width:1080px){
+ .sv-docs-header.sv-docs-header .header-in{gap:var(--sp-1,8px)}
+ .sv-docs-header.sv-docs-header .sv-docs-nav .sv-docs-link{
+   padding:var(--sp-1,8px)}
+}
+
+/* ============ Phone: same scale/grid, tighter steps ============ */
+@media(max-width:640px){
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .inner-container{
+   padding-inline:var(--sp-2,16px)}
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .inner-header-in{
+   gap:var(--sp-1,8px)}
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .inner-header .logo img{
+   width:32px;height:32px}
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .inner-header .btn.small{
+   padding:var(--sp-1,8px)}
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .inner-main{
+   padding-block:var(--sp-4,32px) var(--sp-6,48px)}
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .inner-panel{
+   padding:var(--sp-3,24px)}
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .help-cat{
+   padding:var(--sp-3,24px)}
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .guest-form .btn{
+   justify-self:stretch}
+ /* docs/blog phone chrome: nav wraps to a second row at 13px —
+    no 10.5–12.5px shrink, no side scroll, wordmark stays */
+ .sv-docs-header.sv-docs-header .header-in{
+   gap:var(--sp-1,8px);padding-block:var(--sp-1,8px);
+   padding-inline:var(--sp-2,16px);flex-wrap:wrap;height:auto}
+ .sv-docs-header.sv-docs-header .logo span{display:inline}
+ .sv-docs-header.sv-docs-header .logo img{width:32px;height:32px}
+ .sv-docs-header.sv-docs-header .btn.small{padding:var(--sp-1,8px)}
+ .sv-docs-header.sv-docs-header .sv-docs-auth{gap:var(--sp-1,8px)!important}
+ .sv-docs-header.sv-docs-header .sv-docs-nav{
+   order:3;width:100%;justify-content:flex-start}
+ .sv-docs-header.sv-docs-header .sv-docs-nav .sv-docs-link,
+ .sv-docs-footer.sv-docs-footer .sv-docs-nav .sv-docs-link{
+   padding:var(--sp-1,8px)}
+ .sv-docs-footer.sv-docs-footer .container{padding-inline:var(--sp-2,16px)}
+}
+@media(prefers-reduced-motion:reduce){
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .help-cat{transition:none}
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .help-cat:hover{transform:none}
+}
+@media print{
+ .auth-glass.inner-shell:has(.help-search,.help-skel) .inner-main::before{content:none}
+}
+
+/* ============ Home inline/page-layer residuals (home.css loads
+   after layout CSS, so doubled classes) ============ */
+/* pricing: plan CTA + included line were 15px, pop pill off-grid */
+.sv-home #pricing .sv-plan-included.sv-plan-included{
+  font-size:var(--fs-3,16px);line-height:1.6;margin:var(--sp-3,24px) 0 0}
+.sv-home #pricing .sv-plan .sv-plan-link.sv-plan-link{
+  font-size:var(--fs-3,16px);min-height:48px;gap:var(--sp-1,8px);
+  padding:var(--sp-2,16px) var(--sp-3,24px);margin-top:var(--sp-3,24px)}
+.sv-home #pricing .sv-pop.sv-pop{
+  font-size:var(--fs-4,13px);top:calc(var(--sp-2,16px) * -1);
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.sv-home #pricing h2 .sv-eyebrow,.sv-home #themes h2 .sv-eyebrow{
+  font-size:var(--fs-4,13px);padding:var(--sp-1,8px) var(--sp-2,16px);
+  gap:var(--sp-1,8px);margin:0 0 var(--sp-2,16px)}
+/* hero preview chrome: url pill + side labels on-scale */
+.sv-home .sv-hero .sv-dash-bar .url{font-size:var(--fs-4,13px);
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+.sv-home .sv-dash .sv-side>span:not(.sv-logo) em{
+  font-size:var(--fs-4,13px);font-style:normal}
+.sv-home .sv-dash .sv-kpi small,.sv-home .sv-dash .sv-kpi span,
+.sv-home .sv-dash .sv-order small,.sv-home .sv-dash .sv-order .tag,
+.sv-home .sv-hero .sv-float small,.sv-home .sv-dash .sv-side>span:not(.sv-logo){
+  font-size:var(--fs-4,13px)}
+.sv-home .sv-dash .sv-order b,.sv-home .sv-dash .sv-order .amt{
+  font-size:var(--fs-3,16px)}
+.sv-home .sv-dash .sv-main-head b{font-size:var(--fs-2,20px)}
+.sv-home .sv-dash .sv-side .sv-logo{font-size:var(--fs-2,20px)}
+
+/* fix round (measured): DocsShell style tag ties at 4 classes and
+   lands later — outrank it; skip link 15px; hero url pill 12px
+   (home-mobile page layer); proof marquee pills 14px (CSS module) */
+.header.sv-docs-header.sv-docs-header .nav.sv-docs-nav .sv-docs-link,
+.footer.sv-docs-footer.sv-docs-footer .sv-docs-nav .sv-docs-link{
+  font-size:var(--fs-4,13px);min-height:48px;
+  padding:var(--sp-1,8px) var(--sp-2,16px)}
+@media(max-width:640px){
+ .header.sv-docs-header.sv-docs-header .nav.sv-docs-nav .sv-docs-link,
+ .footer.sv-docs-footer.sv-docs-footer .sv-docs-nav .sv-docs-link{
+   padding:var(--sp-1,8px)}
+}
+.sv-skip-link.sv-skip-link{font-size:var(--fs-3,16px);min-height:48px;
+  padding:var(--sp-2,16px) var(--sp-3,24px)}
+.sv-home .sv-hero .sv-dash-bar span.url.url{
+  font-size:var(--fs-4,13px);padding:var(--sp-1,8px) var(--sp-2,16px)}
+.sv-home .sv-proof ul li{font-size:var(--fs-4,13px);
+  padding:var(--sp-1,8px) var(--sp-2,16px)}

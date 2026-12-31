@@ -6,6 +6,7 @@ import {CountdownSettings} from '@/components/countdown-settings';import {countd
 import {WhatsAppSettings} from '@/components/whatsapp-settings';import {whatsappConfig,whatsappTruth} from '@/lib/whatsapp';
 import Link from 'next/link';import {mailConfigured} from '@/lib/mailer';import {redirect} from 'next/navigation';import {isOwnerAdmin} from '@/lib/tenant';import {FreeShippingBar} from '@/components/free-shipping-bar';import {freeShippingMisconfigured,money} from '@/lib/free-shipping';
 export const dynamic='force-dynamic';
+export const metadata={title:'Apps'}; // dec30-next99 own tab title (was layout default)
 export default async function Page({params}:{params:Promise<{storeSlug:string}>}){
  const {storeSlug}=await params;const ctx=await requireStore(storeSlug);if(!ctx||!isOwnerAdmin(ctx.role))redirect(`/dashboard/${storeSlug}`);
  const installed=installedApps(ctx.store as any);
@@ -26,7 +27,7 @@ export default async function Page({params}:{params:Promise<{storeSlug:string}>}
        :`On — bar shows in cart & checkout (free over ${money(settings.currency||'Rs',Number(settings.freeShippingOver))}).`;
    if(hasApp(ctx.store as any,'countdown')){const cfg=countdownConfig(settings);
      const target=countdownTarget(cfg);
-     t.countdown=target==null?'On, but nothing to count to — set an end date below, or turn evergreen on.'
+     t.countdown=target==null?'On, but hidden — set your real sale end date below.' // dec31-next146
        :target<=Date.now()?`On, but ended — shoppers see “${cfg.expiredText}”. Set a new end date below.`
        :'On — counting down on your store. Check the date below is your real sale end.';}
    if(hasApp(ctx.store as any,'abandoned'))

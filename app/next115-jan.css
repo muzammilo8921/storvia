@@ -1,0 +1,84 @@
+/* next115 jan — design-token rollout residuals on THEME surfaces:
+   CSS-module classes next114 did not reach, theme-update banner,
+   storefront section modules (FAQ/categories/marquee/announce) and
+   storefront subpage headings (collections/search/blog/pages/
+   wishlist/policies). Consumes design-system.css tokens only
+   (28/20/16/13, 8pt, glass-1/2/3, depth, glow). Import AFTER
+   next114-jan.css. Flow untouched: no display/visibility rule on
+   Customize/Make Live. Preset colour/font/case/geometry untouched;
+   dark presets keep dark surfaces (depth, never white wash). */
+
+/* ===== THEMES LIST module residuals ===== */
+/* row + draft-preview buttons that carry no sv-th hook */
+.sv-th [class*="_activate__"],.sv-th [class*="_customize__"]{
+  font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);min-height:48px}
+.sv-th [class*="_activateBig__"]{min-height:48px}
+/* theme-update banner floats above the list (glass-3 + glow edge) */
+.sv-th-banner{font-size:var(--fs-3);line-height:1.5;
+  background:var(--glass-3);border:1px solid var(--glass-line);
+  box-shadow:var(--depth-2),0 0 48px rgba(190,242,100,.35);
+  backdrop-filter:blur(16px) saturate(1.2);
+  -webkit-backdrop-filter:blur(16px) saturate(1.2)}
+.sv-th-banner .btn.small{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+
+/* ===== THEME EDITOR module residuals ===== */
+/* phone thumb-bar Save/Publish: 8pt inset, on-scale label */
+.sv-te [class*="_saveBtn__"],.sv-te [class*="_publishBtn__"]{
+  font-size:var(--fs-3);padding:0 var(--sp-2);height:48px;
+  bottom:calc(var(--sp-1) + env(safe-area-inset-bottom))}
+.sv-te [class*="_publishBtn__"]{right:var(--sp-1)}
+.sv-te [class*="_sectionsLabel__"]{font-size:var(--fs-4);margin-left:var(--sp-1)}
+.sv-te [class*="_sampleImg__"]{font-size:var(--fs-4);border-radius:var(--r-2)}
+.sv-te [class*="_pwShowBtn__"]{font-size:var(--fs-4);min-height:48px;padding:0 var(--sp-2)}
+/* legacy sections builder (inside .sv-theme-editor) */
+.sv-theme-editor [class*="_badge__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.sv-theme-editor [class*="_undo__"]{font-size:var(--fs-4);gap:var(--sp-1);
+  margin:0 0 var(--sp-2);padding:var(--sp-2);border-radius:var(--r-2)}
+.sv-theme-editor [class*="_addBtn__"]{padding:var(--sp-2);border-radius:var(--r-2)}
+.sv-theme-editor [class*="_addBtn__"] small{font-size:var(--fs-4)}
+.sv-theme-editor [class*="_list__"]{margin-top:var(--sp-2)}
+
+/* ===== STOREFRONT subpage headings: one dominant h1 ===== */
+.sv-storefront.sv-storefront.sv-storefront main h1:not(.sr-only){
+  font-size:var(--fs-1);line-height:1.15;margin:0 0 var(--sp-2)}
+.sv-storefront.sv-storefront.sv-storefront main h2{
+  font-size:var(--fs-1);line-height:1.15;margin:var(--sp-6) 0 var(--sp-2)}
+.sv-storefront.sv-storefront.sv-storefront .sv-store-home h2{font-size:var(--fs-1)}
+.sv-storefront main .muted{font-size:var(--fs-3);line-height:1.6}
+.sv-storefront .product-body .muted{font-size:var(--fs-4)}
+
+/* ===== STOREFRONT section modules ===== */
+/* FAQ: heading dominant, question 16, count/copy quiet 13 */
+.sv-storefront #faq [class*="_heading__"]{font-size:var(--fs-1);line-height:1.15;margin:0 0 var(--sp-2)}
+.sv-storefront #faq [class*="_tools__"]{gap:var(--sp-1);margin-bottom:var(--sp-3)}
+.sv-storefront #faq [class*="_search__"]{font-size:var(--fs-3);min-height:48px}
+.sv-storefront #faq [class*="_select__"]{font-size:var(--fs-3);min-height:48px;padding:var(--sp-1) var(--sp-2)}
+.sv-storefront #faq [class*="_count__"]{font-size:var(--fs-4);margin:0 0 var(--sp-2)}
+.sv-storefront #faq [class*="_question__"]{font-size:var(--fs-3);gap:var(--sp-2);padding:var(--sp-2) var(--sp-3)}
+.sv-storefront #faq [class*="_plus__"]{font-size:var(--fs-2)}
+.sv-storefront #faq [class*="_copyLink__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2);min-height:48px}
+.sv-storefront #faq [class*="_item__"]{box-shadow:var(--depth-1)}
+/* categories: name 20 dominant over desc 13, count/go quiet */
+.sv-cat-sec [class*="_grid__"]{gap:var(--sp-2);margin-top:var(--sp-3)}
+.sv-cat-sec [class*="_body__"]{gap:var(--sp-1);padding:var(--sp-2)}
+.sv-cat-sec [class*="_body__"] b{font-size:var(--fs-2);line-height:1.2}
+.sv-cat-sec [class*="_desc__"]{font-size:var(--fs-4);line-height:1.6}
+.sv-cat-sec [class*="_meta__"]{gap:var(--sp-1);margin-top:var(--sp-1)}
+.sv-cat-sec [class*="_count__"]{font-size:var(--fs-4);padding:var(--sp-1) var(--sp-2)}
+.sv-cat-sec [class*="_go__"]{font-size:var(--fs-4)}
+.sv-cat-sec [class*="_placeholder__"]{font-size:var(--fs-display)}
+/* marquee + announcement glyphs on scale */
+.sv-marquee [class*="_pill__"]{font-size:var(--fs-3);padding:var(--sp-1) var(--sp-3)}
+.sv-storefront .announce [class*="_btn__"]{font-size:var(--fs-2)}
+.sv-storefront .announce [class*="_dismiss__"]{font-size:var(--fs-2)}
+.sv-storefront .announce [class*="_dots__"]{gap:var(--sp-1);margin-left:var(--sp-1)}
+
+@media(max-width:640px){
+  .sv-storefront #faq [class*="_question__"]{padding:var(--sp-2);gap:var(--sp-1)}
+  .sv-cat-sec [class*="_body__"]{padding:var(--sp-2)}
+  .sv-cat-sec [class*="_body__"] b{font-size:var(--fs-3)}
+  .sv-th-banner{padding:var(--sp-2)}
+}
+@media(prefers-reduced-motion:reduce){
+  .sv-storefront #faq [class*="_plus__"],.sv-cat-sec [class*="_go__"]{transition:none}
+}

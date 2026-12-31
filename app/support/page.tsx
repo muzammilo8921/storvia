@@ -10,6 +10,7 @@ import {GuestSupportForm} from '@/components/guest-support-form';
 import {HelpSearch} from './help-search';
 import {buildMetadata} from '@/lib/seo';
 import {getPlatformSettings} from '@/lib/owner-settings';
+import {mailtoHref} from '@/lib/contact-links'; // dec30-next109
 
 export const metadata=buildMetadata({
   title:'Support',
@@ -33,7 +34,7 @@ function StatusStrip({guest,email}:{guest?:boolean;email?:string}){
     <span>{guest?'No login needed · ticket anytime':'Ticket anytime'} · replies by email</span>
     <span>No set support hours or response time yet.</span>
     {email
-      ?<span>Email: <a className="inner-link support-mail" href={`mailto:${email}`}>{email}</a></span>
+      ?<span>Email: {mailtoHref(email)?<a className="inner-link support-mail" href={mailtoHref(email)!}>{email}</a>:email}</span>
       :<span>No direct support email yet — please use a ticket.</span>}
   </div>;
 }
@@ -73,13 +74,13 @@ export default async function Page(){
           who came to contact support should not scroll past six topic
           cards first. Topics stay below for self-help. */}
       <p className="suspended-note">Suspended or can’t log in? {supportEmail
-        ? <>Email <a className="inner-link" href={`mailto:${supportEmail}?subject=${encodeURIComponent('Storvia account suspended')}`}>{supportEmail}</a> from your account email.</>
+        ? <>Email {mailtoHref(supportEmail,'Storvia account suspended')?<a className="inner-link" href={mailtoHref(supportEmail,'Storvia account suspended')!}>{supportEmail}</a>:supportEmail} from your account email.</>
         : <>See the <Link className="inner-link" href="/faq#faq-my-account-is-suspended-what-do-i-do-">suspended-account answer</Link>.</>}</p>
 
       <div className="help-cols">
-        <section className="inner-panel" id="ticket" style={{scrollMarginTop:0}}>
+        <section className="inner-panel" id="ticket" style={{scrollMarginTop:80}}>
           <h2>Open a ticket</h2>
-          <p className="muted" style={{margin:'6px 0 0'}}>Account changes need login, or a reply from your account email.</p>
+          <p className="muted" style={{margin:'8px 0 0'}}>Account changes need login, or a reply from your account email.</p>
           <GuestSupportForm/>
         </section>
       </div>
@@ -95,7 +96,7 @@ export default async function Page(){
   </div>;
 
   const stores=await prisma.store.findMany({
-    where:{OR:[{ownerId:user.id},{staff:{some:{email:user.email,status:'active'}}}]},
+    where:{OR:[{ownerId:user.id},{staff:{some:{email:(user as any).emailVerifiedAt?user.email:'\u0000unverified',status:'active'}}}]}, // next116: unverified claimed email lists no staff stores
     select:{slug:true,name:true},orderBy:{name:'asc'},
   }).catch(()=>[]);
 
@@ -113,7 +114,7 @@ export default async function Page(){
         <HelpSearch/>
         <StatusStrip email={supportEmail}/>
       </section>
-      <section id="ticket" style={{marginTop:22,scrollMarginTop:96}} aria-label="Your tickets">
+      <section id="ticket" style={{marginTop:24,scrollMarginTop:96}} aria-label="Your tickets">
         <SupportTickets mode="user" stores={stores}/>
       </section>
       <Categories/>

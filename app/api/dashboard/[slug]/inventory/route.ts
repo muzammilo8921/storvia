@@ -7,6 +7,7 @@ import {adjustStock,listLocations,incomingMap,InvError} from '@/lib/inventory-se
 import {parseStoreSettings} from '@/lib/store-settings';
 import {notifyBackInStockSafe} from '@/lib/back-in-stock';import {isOwnerAdmin,assertStoreWritable} from '@/lib/tenant';
 import {jsonRoute} from '@/lib/api-error';
+import {emitWebhook,productWebhookData} from '@/lib/webhooks-out'; // dec31-next142
 export const dynamic='force-dynamic';
 const db=prisma as any;
 // GET /api/dashboard/:slug/inventory?status=out|low|in&q=&threshold=
@@ -70,13 +71,21 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
     if(variant)await tx.variant.update({where:{id:variant.id},data:{lowStockThreshold:p.data.lowStockThreshold}});
     else await tx.product.update({where:{id:product.id},data:{lowStockThreshold:p.data.lowStockThreshold}});
    }
-   return{productId:product.id,variantId:variant?.id||null,...r};
+   // next142: product.updated parity — fresh in-tx row (variant adjust
+   // resyncs Product.stock total, r.stock is variant-level). Emit only
+   // when the product total moved or its threshold was set: a no-op /
+   // non-fulfilling-location adjust must not spam subscribers.
+   const fresh=await tx.product.findFirst({where:{id:product.id,storeId:ctx.store.id}});
+   return{productId:product.id,variantId:variant?.id||null,...r,
+    webhookProduct:(fresh&&(fresh.stock!==product.stock||p.data.lowStockThreshold!==undefined))?fresh:null};
   });
+  const{webhookProduct,...resultOut}=result;
   await logActivity(ctx.user.email,'inventory.adjust',
    `${slug} product=${result.productId} variant=${result.variantId||'-'} delta=${result.delta} stock=${result.stock} reason=${p.data.reason||'correction'}`,
    {storeId:ctx.store.id,resource:'products',resourceId:result.productId});
   if(result.stock>0)await notifyBackInStockSafe(result.productId);
-  return NextResponse.json({ok:true,...result});
+  if(webhookProduct)emitWebhook(ctx.store.id,'product.updated',productWebhookData(webhookProduct)).catch(()=>{});
+  return NextResponse.json({ok:true,...resultOut});
  }catch(e:any){
   if(e instanceof InvError)return NextResponse.json({error:e.message},
    {status:e.code==='NOT_FOUND'?404:e.code==='CONFLICT'?409:e.code==='SUSPENDED'?403:400});

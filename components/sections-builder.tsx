@@ -5,6 +5,10 @@ import {FeaturedCollectionEditor} from '@/components/featured-collection-editor'
 import styles from './sections-builder.module.css';
 import {SECTION_CATALOG,sectionDef,newSection,duplicateSection,normalizeSections,MAX_SECTIONS,type Section} from '@/lib/sections';
 
+/* Numeric fields below are type=text+inputMode, not
+   type=number: Chrome steps a focused number input when the
+   seller scrolls the editor page over it (overlay 20->17,
+   padding 40->37, next105 probe). */
 const BUTTON_TYPES=['hero','banner','slideshow','countdown','richtext','text'];
 const LIMIT_TYPES=['featured','products','featured-collection','collections'];
 const IMAGE_TYPES=['banner','slideshow','hero'];
@@ -25,14 +29,25 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
  const set=(next:Section[])=>onChange(next);
  const patch=(i:number,p:Partial<Section>)=>set(sections.map((s,j)=>j===i?{...s,...p}:s));
  const patchSetting=(i:number,k:string,v:string)=>patch(i,{settings:{...(sections[i].settings||{}),[k]:v}});
+ /* Moving to the edge disabled the very button that had focus, and
+    Remove unmounted it — keyboard focus fell to <body> both times
+    (next56 probe). Land on the same section's still-enabled Move
+    (or Edit), and on Undo after a remove. */
+ const focusIn=(id:string)=>setTimeout(()=>{
+  const root=document.getElementById(`sb-${id}`);if(!root)return;
+  const btns=[...root.querySelectorAll<HTMLButtonElement>('button')];
+  (btns.find(b=>!b.disabled&&(b.getAttribute('aria-label')||'').startsWith('Move'))
+   ||btns.find(b=>!b.disabled))?.focus();},70);
  function move(i:number,dir:number){const a=[...sections],j=i+dir;
-  if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];set(a)}
+  if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];set(a);focusIn(a[j].id)}
  const reveal=(id:string)=>setTimeout(()=>document.getElementById(`sb-${id}`)
   ?.scrollIntoView({behavior:'smooth',block:'center'}),70);
  function add(type:string){if(sections.length>=MAX_SECTIONS)return;
   const s=newSection(type);set([...sections,s]);setOpen(s.id);reveal(s.id)}
  function remove(i:number){setRemoved(r=>[...r,{section:sections[i],index:i}]);
-  set(sections.filter((_,j)=>j!==i))}
+  set(sections.filter((_,j)=>j!==i));
+  setTimeout(()=>{[...document.querySelectorAll<HTMLButtonElement>('button')]
+   .find(b=>b.innerText.trim()==='Undo')?.focus()},70)}
  function undoRemove(){const last=removed[removed.length-1];
   /* At the limit, undo pushed a 41st section and normalise silently
      dropped the last one. Refuse until a slot frees up. */
@@ -40,8 +55,26 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
   a.splice(Math.min(last.index,a.length),0,last.section);
   set(a);setOpen(last.section.id);setRemoved(r=>r.slice(0,-1));reveal(last.section.id)}
  const q=query.trim().toLowerCase();
- const catalog=q?SECTION_CATALOG.filter(d=>
-  `${d.label} ${d.desc} ${d.group}`.toLowerCase().includes(q)):SECTION_CATALOG;
+ /* Roman section search was a dead end: tasveer/sawal/raye/timer/
+    email-jama/video/cheezein/kahaani/brand/gallery/offer all found
+    nothing (next56 probe, 11/12 empty). Map everyday words to the
+    catalogue's own label/desc words; filler (lagana/hai/ka) drops. */
+ const ROMAN:Record<string,string[]>={tasveer:['image','gallery','banner'],
+  photo:['image','gallery'],sawal:['faq'],jawab:['faq'],raye:['testimonials','reviews'],
+  timer:['countdown'],sale:['countdown','slideshow'],offer:['countdown','slideshow'],
+  email:['newsletter'],jama:['newsletter'],video:['video'],
+  cheezein:['products','product'],cheez:['products','product'],
+  kahaani:['rich text','text'],kahani:['rich text','text'],
+  brand:['logo list'],naam:['logo list'],gallery:['gallery'],
+  size:['collapsible','faq'],guide:['collapsible','faq'],
+  khatam:['countdown'],banner:['banner'],slider:['slideshow'],
+  customer:['testimonials','reviews'],likhna:['text','rich text']};
+ const FILLER=new Set(['lagana','lagao','hai','ka','ki','ke','karna','karo','wala','wali']);
+ const terms=q.split(/\s+/).filter(w=>w&&!FILLER.has(w))
+  .flatMap(w=>ROMAN[w]||[w]);
+ const catalog=q?SECTION_CATALOG.filter(d=>{const hay=
+  `${d.label} ${d.desc} ${d.group}`.toLowerCase();
+  return hay.includes(q)||terms.some(t=>hay.includes(t))}):SECTION_CATALOG;
  const groups=[...new Set(catalog.map(d=>d.group))];
  const visible=sections.filter(s=>s.enabled).length;
  /* Stored settings the renderer clamps/whitelists showed raw here:
@@ -114,13 +147,13 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
       <textarea className="input" aria-label={`${nameOf(s,i)} custom HTML`} rows={5} maxLength={20000} value={s.html||''} onChange={e=>patch(i,{html:e.target.value})}/>
       <label>Custom CSS (auto-scoped to this section)</label>
       <textarea className="input" aria-label={`${nameOf(s,i)} custom CSS`} rows={4} maxLength={10000} value={s.css||''} onChange={e=>patch(i,{css:e.target.value})}/></>}
-     {s.type==='countdown'&&<><label>Sale ends at (blank = always-on evergreen timer)</label>
+     {s.type==='countdown'&&<><label>Sale ends at (required — blank hides this section)</label>
       <input className="input" aria-label={`${nameOf(s,i)} sale ends at`} type="datetime-local" value={/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(st.endsAt||'')?(st.endsAt||'').slice(0,16):''}
        onChange={e=>patchSetting(i,'endsAt',e.target.value)}/></>}
      <div className="form-grid">
       {LIMIT_TYPES.includes(s.type)&&!(s.type==='featured-collection'&&storeSlug)&&<div>
        <label htmlFor={`sb-${i}-limit`}>{s.type==='collections'?'Collections':'Products'} to show (1-24)</label>
-       <input id={`sb-${i}-limit`} className="input" type="number" min={1} max={24} value={num(st.limit,1,24)}
+       <input id={`sb-${i}-limit`} className="input" type="text" inputMode="numeric" autoComplete="off" value={num(st.limit,1,24)}
         placeholder={s.type==='featured'?'4':s.type==='collections'?'24':'8'}
         onChange={e=>patchSetting(i,'limit',e.target.value)}/></div>}
       {BUTTON_TYPES.includes(s.type)&&<>
@@ -134,7 +167,7 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
        <div><label>Height</label><CustomSelect className="input" aria-label={`${nameOf(s,i)} height`} value={pick(st.height,['small','medium','large','full'],'medium')} onChange={e=>patchSetting(i,'height',e.target.value)}>
         <option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="full">Full screen</option></CustomSelect></div>
        <div><label>Dark overlay % (0-90)</label>
-        <input className="input" aria-label={`${nameOf(s,i)} dark overlay percent`} type="number" min={0} max={90} value={num(st.overlay,0,90)} placeholder="0" onChange={e=>patchSetting(i,'overlay',e.target.value)}/></div>
+        <input className="input" aria-label={`${nameOf(s,i)} dark overlay percent`} type="text" inputMode="numeric" autoComplete="off" value={num(st.overlay,0,90)} placeholder="0" onChange={e=>patchSetting(i,'overlay',e.target.value)}/></div>
        <div><label>Second button label (optional)</label>
         <input className="input" aria-label={`${nameOf(s,i)} second button label`} maxLength={60} value={st.secondaryText||''} onChange={e=>patchSetting(i,'secondaryText',e.target.value)}/></div>
        <div><label>Second button link</label>
@@ -167,7 +200,7 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
          <option value="grid">Grid</option><option value="carousel">Carousel</option>
          <option value="list">List</option></CustomSelect></div>
        <div><label htmlFor={`sb-${i}-tm-limit`}>Reviews to show (1-24)</label>
-        <input id={`sb-${i}-tm-limit`} className="input" type="number" min={1} max={24}
+        <input id={`sb-${i}-tm-limit`} className="input" type="text" inputMode="numeric" autoComplete="off"
          value={num(st.limit,1,24)} placeholder="12" onChange={e=>patchSetting(i,'limit',e.target.value)}/></div>
        <div><label htmlFor={`sb-${i}-tm-avg`}>Show average rating badge</label>
         <input id={`sb-${i}-tm-avg`} type="checkbox" checked={st.showAverage!=='0'}
@@ -184,7 +217,7 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
         <input className="input" aria-label={`${nameOf(s,i)} background color`} style={{flex:1}} placeholder="#f5f3ff" value={typeof st.bg==='string'?st.bg:''} onChange={e=>patchSetting(i,'bg',e.target.value)}/>
         {st.bg&&<button type="button" className="btn secondary small" aria-label={`Clear ${nameOf(s,i)} background color`} onClick={()=>patchSetting(i,'bg','')}>Clear</button>}</div></div>
       <div><label>Vertical padding px (0-120)</label>
-       <input className="input" aria-label={`${nameOf(s,i)} vertical padding`} type="number" min={0} max={120} value={num(st.paddingY,0,120)} placeholder="0"
+       <input className="input" aria-label={`${nameOf(s,i)} vertical padding`} type="text" inputMode="numeric" autoComplete="off" value={num(st.paddingY,0,120)} placeholder="0"
         onChange={e=>patchSetting(i,'paddingY',e.target.value)}/></div>
      </div>
     </div>}
@@ -195,11 +228,11 @@ export function SectionsBuilder({value,onChange,storeSlug}:{value:Section[];onCh
   <input className={`input ${styles.search}`} type="search" value={query}
    onChange={e=>setQuery(e.target.value)} aria-label="Search section types"
    placeholder="Search sections — try “faq”, “sale”, “products”…"/>
-  {catalog.length===0&&<p className="muted" style={{fontSize:13.5}}>
+  {catalog.length===0&&<p className="muted" style={{fontSize:13}}>
    No section matches “{query}”. <button type="button" className="btn secondary small"
    onClick={()=>setQuery('')}>Clear search</button></p>}
-  {groups.map(g=><div key={g} style={{marginBottom:10}}>
-   <div className="muted" style={{fontSize:12,fontWeight:700,textTransform:'uppercase',letterSpacing:1,marginBottom:6}}>{g}</div>
+  {groups.map(g=><div key={g} style={{marginBottom:8}}>
+   <div className="muted" style={{fontSize:13,fontWeight:700,textTransform:'uppercase',letterSpacing:1,marginBottom:8}}>{g}</div>
    <div className={styles.palette}>
     {catalog.filter(d=>d.group===g).map(d=>
      <button key={d.type} type="button" className={`btn secondary small ${styles.addBtn}`}

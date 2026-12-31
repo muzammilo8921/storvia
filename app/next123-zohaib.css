@@ -1,0 +1,34 @@
+/* next123 zohaib — public semantics pass (LOCAL ONLY).
+   Fresh angle vs next114-122: screen-reader / keyboard structure.
+   Home, FAQ and auth pages had no <main> landmark at all, docs/blog
+   tabbed through two skip links (the global one landed on the
+   wrapper div before the header, skipping nothing), and the footer
+   column titles were <h3> straight after the FAQ/404 <h1>.
+   Markup fixes live in app/page.tsx, app/faq/page.tsx, auth pages,
+   components/accessibility.tsx (skip link lands on <main>),
+   components/docs.tsx (duplicate skip removed),
+   components/home-footer.tsx (h3 -> h2) and faq-section (copy
+   feedback aria-live). This file only keeps visuals identical. */
+
+/* Skip-link landing: no giant outline, clear of the sticky header. */
+main{scroll-margin-top:88px}
+main:focus{outline:none}
+
+/* Sections used to be direct children of .sv-home and picked up
+   position/z-index from `.sv-home>*`; keep that stacking now that
+   they sit inside <main>. */
+.sv-home>main{display:block}
+.sv-home>main>*{position:relative;z-index:1}
+
+/* Footer column titles are <h2> now; re-assert the exact h3 rules
+   from next114 (size/margin), next117 (phone ACCOUNT own line) and
+   next122 (intermediate ACCOUNT row) so nothing moves. */
+.sv-home .sv-foot-grid2 nav h2{font-size:var(--fs-4,13px);
+  margin:0 0 var(--sp-1,8px)}
+@media(max-width:640px){
+  .sv-home .sv-foot-grid2 nav:last-child h2{flex:1 1 100%;margin:0}
+}
+@media(min-width:481px) and (max-width:1023px){
+  .sv-home.sv-home .sv-foot-grid2 nav:last-child h2{
+    flex:1 1 100%;margin:0}
+}

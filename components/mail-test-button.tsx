@@ -1,17 +1,21 @@
 'use client';
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {humanError,NETWORK_ERROR} from '@/lib/human-status';
 /* Owner test-email: never show raw mail-server text, SMTP user or
    password length — a plain result the owner can act on only. */
 export function MailTestButton(){
  const [msg,setMsg]=useState('');const [bad,setBad]=useState(false);
  const [busy,setBusy]=useState(false);const [pw,setPw]=useState('');
- async function run(){if(busy||!pw)return;setBusy(true);setMsg('');setBad(false);
-  try{const r=await fetch('/api/owner/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'testEmail',password:pw})});
+ const lock=useRef(false);const pwRef=useRef('');pwRef.current=pw;
+ // busy is state: same-tick double-tap sent two test emails, and the
+ // password typed during the send was cleared as if it was the sent one.
+ async function run(){if(lock.current||!pwRef.current)return;lock.current=true;
+  const sentPw=pwRef.current;setBusy(true);setMsg('');setBad(false);
+  try{const r=await fetch('/api/owner/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'testEmail',password:sentPw})});
    const d=await r.json().catch(()=>({}));
-   if(d.ok){setMsg('Test email sent — check your inbox and spam folder.');setPw('');}
+   if(r.ok&&d.ok===true){setMsg('Test email sent — check your inbox and spam folder.');if(pwRef.current===sentPw)setPw('');}
    else{setBad(true);setMsg(humanError({status:r.status,action:'Test email',permissionFrom:'an owner account',dataSafe:'Your saved email settings are unchanged.'}));}
-  }catch{setBad(true);setMsg(NETWORK_ERROR('Test email'));}finally{setBusy(false)}}
+  }catch{setBad(true);setMsg(NETWORK_ERROR('Test email'));}finally{lock.current=false;setBusy(false)}}
  return <div style={{marginTop:10}}>
   <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
    <input className="input" type="password" autoComplete="current-password" placeholder="Your password" aria-label="Your password" value={pw}

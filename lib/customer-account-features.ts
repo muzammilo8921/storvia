@@ -1,5 +1,6 @@
-import {isLoopbackHost} from './url-guard';
+import {isPublicHttpUrl} from './url-guard'; // dec29-next64: central public-host guard
 import {parseStrictNumber,parseStrictDate,isOffValue} from './validation'; // shared loopback set incl. mapped IPv6 ::ffff:7f00:1 (inline sets missed it)
+import {preorderEntitlementHeld} from './product-types'; // dec31-next122: same hold as activatePurchases
 /** Customer-account parity helpers (C4/C8/C12/C13/C18): pure, unit-testable.
  * Wishlist shape on Customer.wishlist + guest localStorage merge, download
  * entitlement/expiry, reorder availability. No prisma import. */
@@ -47,6 +48,30 @@ export function downloadEligible(order: { status: string; paymentStatus?: string
   if (order.paymentStatus === 'paid') return true;
   return ['confirmed', 'processing', 'shipped', 'delivered', 'partially_refunded'].includes(order.status);
 }
+/** dec31-next122: account-library delivery must mirror the emailed-token
+ * path (activatePurchases). downloadEligible alone let a merely
+ * CONFIRMED COD/bank order download an "After payment"
+ * (digitalDelivery='on_payment') file before paying — then refuse the
+ * parcel — and a deposit-only preorder downloaded in full while its
+ * balance was outstanding. Rules: terminal/draft never; an already
+ * activated token grant (payment/seller fulfilment decided) allows;
+ * a held preorder waits; otherwise paid, immediate, free, or COD
+ * delivered (cash collected) delivers. Corrupt total is not free. */
+export function downloadDeliveryAllowed(
+  order: { status: string; paymentStatus?: string | null; total?: unknown },
+  product: { digitalDelivery?: string | null; preorderReleaseAt?: Date | string | null;
+    preorderDepositPercent?: unknown } | null | undefined,
+  opts: { activated?: boolean; now?: Date } = {},
+): boolean {
+  if (['cancelled', 'refunded', 'returned', 'draft'].includes(order.status)) return false;
+  if (opts.activated) return true;
+  if (product && preorderEntitlementHeld(product, opts.now)) return false;
+  if (order.paymentStatus === 'paid' || order.paymentStatus === 'partially_refunded') return true;
+  if (product?.digitalDelivery === 'immediate') return true;
+  const total = parseStrictNumber(order.total);
+  if (total !== null && total <= 0) return true;
+  return order.status === 'delivered';
+}
 export function downloadState(file: { downloadLimit: number; expiryDays: number },
   orderCreatedAt: Date | string, used: number, now = new Date()) {
   // next53: corrupt limit/expiry ([]/'x') read 0 = unlimited/eternal;
@@ -56,24 +81,18 @@ export function downloadState(file: { downloadLimit: number; expiryDays: number 
   const days = file.expiryDays == null ? 0 : parseStrictNumber(file.expiryDays);
   const usedN = parseStrictNumber(used);
   const base = parseStrictDate(orderCreatedAt);
-  if (limit === null || days === null || usedN === null || !base)
+  if (limit === null || days === null || usedN === null || limit < 0 || days < 0 || usedN < 0 || !Number.isInteger(limit) || !Number.isInteger(days) || !Number.isInteger(usedN) || !base) // dec29-next59 negative + dec29-next61 fractional limit:0.5 granted a download, 1.5 granted ceil
     return { expiresAt: null, expired: true, remaining: 0, canDownload: false };
   const expiresAt = days > 0 ? new Date(base.getTime() + days * 86400_000) : null;
   const expired = !!expiresAt && expiresAt.getTime() <= now.getTime();
   const remaining = limit > 0 ? Math.max(0, limit - usedN) : null; // null = unlimited
   return { expiresAt, expired, remaining, canDownload: !expired && (remaining === null || remaining > 0) };
 }
-export const isHttpsUrl = (v: unknown): v is string => {
-  // Same full-loopback set as lib/product-types isHttpsUrl: this copy
-  // gates digital-file creation + account download, and accepted
-  // https://localhost./127.0.0.2/[::1]/0.0.0.1 (file stranded on the
-  // customer's machine) and userinfo disguise (trusted@evil).
-  try { const u = new URL(String(v));
-    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-    const local = isLoopbackHost(host);
-    return u.protocol === 'https:' && !!host && !local && !u.username && !u.password; }
-  catch { return false; }
-};
+export const isHttpsUrl = (v: unknown): v is string =>
+  // Gates digital-file creation + account download: public https only,
+  // no loopback/private/link-local host or userinfo disguise
+  // (dec29-next64 central guard, same as lib/product-types).
+  typeof v === 'string' && isPublicHttpUrl(v, { httpsOnly: true });
 
 /** Reorder availability for one past line against the live product/variant.
  * Returns qty that can be added (capped by tracked stock) or a skip reason. */

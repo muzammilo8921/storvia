@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {prisma} from './prisma';
 import {withSchemaLock} from './schema-lock';
 import {rateLimit} from './rate-limit';
+import {logEvent} from './observability'; // next143
 import {trustedClientIp,sameOriginHeadersOk} from './auth-edge';
 /** Rate-limit IP from a trusted header only (see lib/auth-edge). */
 export const requestIp=(req:Request)=>trustedClientIp(req.headers);
@@ -67,8 +68,13 @@ async function hitBucket(action:string,identity:string,limit:number,windowMs:num
   const estimate=(rows[0]?.count??1)+(prev[0]?.count??0)*(1-frac);
   return estimate<=limit;
  }catch(e){
-  console.error('[shared-rate-limit] DB limiter unavailable:',e instanceof Error?e.message:e);
+  logEvent('error','auth.shared_rate_limit_unavailable',{message:e instanceof Error?e.message:String(e)});
+  // next114: WhatsApp code sends get the same in-memory fallback as
+  // email — without it a limiter-table outage silently swallowed
+  // every WhatsApp code behind the generic "sent" answer (a lockout
+  // email was explicitly protected from; pair cap + 30s gap still bind).
   if(action==='auth-code-send'||action==='auth-code-send:ip'
+   ||action==='auth-whatsapp-code-send'||action==='auth-whatsapp-code-send:ip'
    ||action==='owner-otp'||action==='owner-otp:ip')
    return rateLimit(`shared:${action}:${keyHash}`,limit,windowMs);
   return false; // fail closed: limited

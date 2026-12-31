@@ -1,0 +1,91 @@
+/* next143 zohaib — public pages + mobile visual QA (LOCAL ONLY).
+   COORDINATOR: import AFTER app/next142-zohaib.css (and after any
+   next143 sibling slices) in app/layout.tsx; not wired here.
+   Pricing truth untouched: Growth Rs 1,499 / Pro Rs 3,499 identical
+   features, free first month, Pakistan plan payment not confirmed.
+
+   Brotli/CLS verify prep, app-level CLS fixes. Measured before
+   (throttled 1.6Mbps/150ms + CPU 2x, scroll to bottom, dev copy):
+   home CLS 0.0147 @1440 / 0.0078-0.0142 @390, faq 0.0083/0.0067,
+   support/docs/blog/login/signup/privacy/terms/refund/
+   accessibility/forgot-password 0 @390. Three shift sources:
+
+   1) Nav condense: home.css scroll-timeline animation animates
+      .sv-nav padding 10px -> 6px, so the sticky nav shrinks 4px
+      (70->66 @390, 78->74 @1440) and everything below jumps up
+      on every public sv-home page. Padding is a layout property;
+      a scroll-linked shrink is CLS by construction. Kill the
+      condense animation (the is-scrolled opaque/shadow state in
+      globals.css still applies — that part never moved layout).
+      Nav sits at its condensed height (66/74) from first paint,
+      constant top and scrolled; hero starts 4px higher. */
+.sv-home.sv-home .sv-nav {
+  animation: none;
+}
+
+/* 2) Nav Start CTA expand: at >=844 the cta-on-scroll Start pill
+      collapsed to max-width:0 and expanded on scroll, pushing
+      Login and the centred links sideways (links x 421 -> 361
+      @1440, measured). Reserve its space from first paint and
+      fade/slide only (opacity/visibility/transform never shift
+      layout). Trade-off, stated plainly: the first screen shows
+      the scrolled layout's spacing with an invisible pill-sized
+      space right of Login — the void dec27-silent4 collapsed —
+      in exchange for zero shift; links sit centred in the
+      remaining space either way. */
+@media (min-width: 844px) {
+  .sv-home.sv-home .sv-navwrap.cta-on-scroll .sv-navcta .sv-nav-start {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: none;
+    padding-left: 24px;
+    padding-right: 24px;
+    margin-left: 0;
+    transition: opacity .3s, transform .3s, visibility .3s;
+  }
+}
+
+/* 3) Blog article hero image: width:100% + max-height:420 with no
+      reserved box, so the excerpt/body jumped by the full image
+      height when it arrived (the one public image with neither
+      width/height nor a fixed-height box; blog list cards are
+      fixed 150px, home/theme images carry dims or aspect boxes).
+      Reserve 16/9 (capped by the inline max-height) and crop with
+      the existing object-fit:cover. */
+.sv-docs-main.sv-docs-main article > img {
+  aspect-ratio: 16 / 9;
+  height: auto;
+  background: #eef3e4;
+}
+
+/* 4) Scrollbar gutter: opening the theme preview modal (or the
+      mobile menu) locks scroll; on classic-scrollbar desktops the
+      15px scrollbar then vanishes and the whole page shifts
+      sideways behind the modal (theme-store locks body with no
+      padding compensation). Reserve the gutter on public shells
+      so lock/unlock never moves layout. Overlay-scrollbar phones
+      are unaffected. Scoped to public shells, panels untouched. */
+html:has(.sv-home),
+html:has(.auth-glass),
+html:has(.sv-docs-main) {
+  scrollbar-gutter: stable;
+}
+
+/* Fresh defect (separate from CLS): legal-body inline links were
+   the last under-48 tap targets in the public sweep — measured
+   72x44px ("Support" in /accessibility "Report a barrier") at
+   280/390/1440, the ONLY under-48 target across accessibility/
+   refund/404/forgot-password/unsubscribe/privacy/terms at all
+   three widths. auth-glass sets min-height:44px with -10px
+   vertical margins (24px layout advance inside the sentence).
+   48px with -12px margins keeps the same 24px advance, so line
+   height and paragraph position do not move; only the tap box
+   and focus ring grow 2px each way. Covers privacy/terms/refund
+   inline links too, same shell. */
+.auth-glass.auth-glass .legal-body p a,
+.auth-glass.auth-glass .legal-body li a {
+  min-height: 48px;
+  margin-top: -12px;
+  margin-bottom: -12px;
+}

@@ -9,6 +9,7 @@ import {useRouter} from 'next/navigation';
 import {renderBlogBody,autoExcerpt,readingMinutes,postDate} from '@/lib/blog';
 import {SeoFields,PublishFields,emptySeo,toLocalInput,type SeoValue,type PublishValue} from './seo-fields';
 import CustomSelect from './custom-select';
+import {matchPanelSearch} from './panel-search';
 /** Seller blog editor (FEATURE-PARITY §12): toolbar + live preview (exact
  * storefront renderer), excerpt, featured image + alt, author, tags,
  * draft/scheduled/live, SEO listing, duplicate, bulk publish/unpublish/
@@ -25,9 +26,26 @@ const TOOLS:{label:string;title:string;wrap?:[string,string];prefix?:string;bloc
  {label:'Table',title:'Table',block:'\n| Item | Price |\n| --- | --- |\n| Example | 100 |\n'},
  {label:'— Line',title:'Divider',block:'\n---\n'},
 ];
-const statusOf=(p:StorePost)=>!p.published?'Draft':
- (p.publishAt&&new Date(p.publishAt).getTime()>Date.now()?'Scheduled':'Live');
-export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
+const statusOf=(p:StorePost)=>p.published!==true?'Draft':
+ (p.publishAt&&!isNaN(new Date(p.publishAt).getTime())&&new Date(p.publishAt).getTime()>Date.now()?'Scheduled':'Live');
+const pStr=(v:any)=>typeof v==='string'?v:'';
+export function BlogEditor({slug,posts:rawPosts,canManage=true}:{slug:string;posts:StorePost[];canManage?:boolean}){
+ // dec31-next120: staff write drafts only — bulk publish/unpublish/
+ // delete and row Delete always 403'd for them.
+ // Corrupt rows (null, object title, published:"FALSE", garbled date,
+ // dup ids) crashed the editor or showed a draft as Live.
+ const seenPost=new Set<string>();
+ const posts:StorePost[]=(Array.isArray(rawPosts)?rawPosts:[]).filter((p:any)=>{
+  if(!p||typeof p!=='object'||typeof p.id!=='string'||seenPost.has(p.id))return false;
+  seenPost.add(p.id);return true;}).map((p:any)=>{const d=new Date(p.publishAt);
+  const garbled=!!p.publishAt&&(isNaN(d.getTime())||d.getFullYear()>2100);
+  return {...p,title:pStr(p.title)||'Untitled post',slug:pStr(p.slug),excerpt:pStr(p.excerpt),
+   body:pStr(p.body),image:pStr(p.image),imageAlt:pStr(p.imageAlt),authorName:pStr(p.authorName),
+   tags:pStr(p.tags),seoTitle:pStr(p.seoTitle),seoDescription:pStr(p.seoDescription),
+   ogImage:pStr(p.ogImage),noindex:p.noindex===true,
+   published:p.published===true&&!garbled,publishAt:garbled?null:(p.publishAt||null),
+   createdAt:(()=>{const c=new Date(p.createdAt);
+    return pStr(p.createdAt)&&!isNaN(c.getTime())&&c.getFullYear()<=2100?p.createdAt:'';})()};});
  const router=useRouter();const confirmDialog=useConfirm();
  const [query,setQuery]=useState('');const [filter,setFilter]=useState('all');
  const [editing,setEditing]=useState<StorePost|null>(null);const [open,setOpen]=useState(false);
@@ -54,7 +72,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    return next.size===prev.size?prev:next;});},[posts]);
  const filtered=useMemo(()=>posts.filter(p=>
   (filter==='all'||statusOf(p).toLowerCase()===filter)&&
-  (p.title+' '+p.slug+' '+(p.tags||'')).toLowerCase().includes(query.toLowerCase())),[posts,query,filter]);
+  matchPanelSearch(p.title+' '+p.slug+' '+(p.tags||''),query)),[posts,query,filter]);
  const words=body.trim()?body.trim().split(/\s+/).length:0;
  const dirty=open&&(!editing?!!(title||body||excerpt||image||imageAlt||authorName||tags||seo.slug||seo.seoTitle||seo.seoDescription||seo.ogImage||seo.noindex||!pub.published||pub.publishAt):editing.title!==title||editing.body!==body||editing.excerpt!==excerpt||editing.image!==image||(editing.imageAlt||'')!==imageAlt||(editing.authorName||'')!==authorName||(editing.tags||'')!==tags||editing.published!==pub.published||toLocalInput(editing.publishAt)!==pub.publishAt||(editing.slug||'')!==seo.slug||(editing.seoTitle||'')!==seo.seoTitle||(editing.seoDescription||'')!==seo.seoDescription||(editing.ogImage||'')!==seo.ogImage||!!editing.noindex!==seo.noindex);
  useUnsavedGuard(dirty,'blog post edits');
@@ -108,13 +126,26 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   if(!title.trim()){setTitleErr('Give the post a title — shoppers see it as the headline.');document.getElementById('post-title')?.focus();return}
   setBusy(true);setErr('');setTitleErr('');
   const sent=formRef.current;const sentTitle=title.trim();const wasEditing=editing;
-  const payload={title:title.trim(),excerpt,body,image,imageAlt,authorName,tags,
-   published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo};
+  const payload:any=canManage?{title:title.trim(),excerpt,body,image,imageAlt,authorName,tags,
+   published:pub.published,publishAt:pub.publishAt?new Date(pub.publishAt).toISOString():null,...seo}
+   :{title:title.trim(),excerpt,body,image,imageAlt,authorName,tags,published:false,publishAt:null};
   let r:Response;try{r=await fetch(editing?`/api/dashboard/${slug}/posts/${editing.id}`:`/api/dashboard/${slug}/posts`,
    {method:editing?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})}
   catch{setBusy(false);fail('editor',NETWORK_ERROR('Save post'));return}
   const d=await r.json().catch(()=>({}));setBusy(false);
-  if(r.ok&&d?.ok!==false){
+  // Save must echo this post — an echo naming another post/title
+  // closed the editor as "Saved" and ate the writing (next78).
+  // Non-admin saves are forced draft server-side, so published may
+  // only flip true->false, never the other way.
+  const echoPost=d?.data&&typeof d.data==='object'?d.data:d;
+  const echoOk=r.ok&&d?.ok===true&&typeof echoPost?.id==='string'&&!!echoPost.id
+   &&echoPost.title===sentTitle
+   &&(wasEditing?echoPost.id===wasEditing.id:!posts.some(p=>p.id===echoPost.id))
+   &&(echoPost.published===payload.published
+     ||(payload.published===true&&echoPost.published===false))
+   &&(!(echoPost.published===true&&payload.publishAt)
+     ||new Date(echoPost.publishAt).getTime()===new Date(payload.publishAt).getTime());
+  if(echoOk){
    if(formRef.current!==sent){
     // Typing during the save stays open and dirty, not eaten.
     const savedId=wasEditing?.id||d.data?.id||d.id;const s=JSON.parse(sent);
@@ -126,11 +157,13 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
      noindex:s.seo.noindex,createdAt:wasEditing?.createdAt||new Date().toISOString()} as StorePost);
     setMsg(`Saved “${sentTitle}” — your newer edits are not saved yet.`+(savedId?'':' Saving again creates another copy, so check the list first.'));
    }else{
-    setMsg(`Saved “${sentTitle}” — ${statusOf({...payload,publishAt:payload.publishAt} as any).toLowerCase()}.`);
+    setMsg(`Saved “${sentTitle}” — ${statusOf({...payload,published:echoPost.published,publishAt:echoPost.publishAt??payload.publishAt} as any).toLowerCase()}.`);
     setOpen(false);setEditing(null);
    }
    router.refresh()}
-  else fail('editor',humanError({status:r.status,server:d.error,action:'Save post'}));
+  else fail('editor',r.ok&&d?.ok===true
+   ?'Saved could not be confirmed — check the list before saving again. Your writing is kept.'
+   :humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Save post'}));
   }finally{acting.current=false}
  }
  async function duplicate(post:StorePost){
@@ -142,7 +175,12 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
     imageAlt:post.imageAlt||'',authorName:post.authorName||'',tags:post.tags||'',published:false})})}
   catch{setBusy(false);fail('list',NETWORK_ERROR('Duplicate post')+' No copy was made.');return}
   const d=await r.json().catch(()=>({}));setBusy(false);
-  if(r.ok&&d?.ok!==false){setMsg(`Duplicated “${post.title}” as a draft.`);router.refresh()}else{fail('list',humanError({status:r.status,server:d.error,action:'Duplicate post'}))}
+  const dupEcho=d?.data&&typeof d.data==='object'?d.data:d;
+  if(r.ok&&d?.ok===true&&typeof dupEcho?.id==='string'&&dupEcho.id&&dupEcho.id!==post.id
+   &&!posts.some(p=>p.id===dupEcho.id)&&dupEcho.title===post.title+' copy'
+   &&dupEcho.published===false){setMsg(`Duplicated “${post.title}” as a draft.`);router.refresh()}
+  else{fail('list',r.ok&&d?.ok===true?'Duplicated could not be confirmed — check the list before duplicating again.'
+   :humanError({status:r.status,server:typeof d?.error==='string'?d.error:undefined,action:'Duplicate post'}))}
   }finally{acting.current=false}
  }
  async function del(post:StorePost){
@@ -154,7 +192,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   setBusy(true);setErr('');setMsg('');let r:Response;try{r=await fetch(`/api/dashboard/${slug}/posts/${post.id}`,{method:'DELETE'})}
   catch{setBusy(false);fail('list',NETWORK_ERROR('Delete post')+' The post is still there.');return}
   const d=await r.json().catch(()=>({}));setBusy(false);
-  if(r.ok&&d?.ok!==false){setMsg(`Deleted “${post.title}”.`);
+  if(r.ok&&d?.ok===true){setMsg(`Deleted “${post.title}”.`);
    if(editing?.id===post.id){
     if(formRef.current!==atTap){setEditing(null);setMsg(`Deleted “${post.title}” — what you typed is kept above as a new unsaved post.`);}
     else{setOpen(false);setEditing(null)}}
@@ -186,7 +224,9 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({published:action==='publish',...(action==='publish'?{publishAt:null}:{})})});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok||d?.ok===false)failed.push(id);
+    const bulkEcho=d?.data&&typeof d.data==='object'?d.data:d;
+    if(!r.ok||d?.ok!==true||(action!=='delete'
+     &&!(bulkEcho?.id===id&&bulkEcho.published===(action==='publish'))))failed.push(id);
    }catch{failed.push(id)/* counted below — never claim a bulk action fully worked */}
   }
   const done=n-failed.length;
@@ -209,7 +249,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    <span className="muted">Showing {filtered.length} of {posts.length} post{posts.length===1?'':'s'} · {posts.filter(p=>statusOf(p)==='Live').length} live
     {posts.some(p=>statusOf(p)==='Scheduled')?` · ${posts.filter(p=>statusOf(p)==='Scheduled').length} scheduled`:''}</span>
    <div className="sv-filter-row" style={{gap:8}}>
-    <input className="input" placeholder="Search…" aria-label="Search posts" value={query} onChange={e=>{setQuery(e.target.value);setMsg('');if(errZone==='list')setErr('');}}/>
+    <input dir="auto" className="input" placeholder="Search…" aria-label="Search posts" value={query} onChange={e=>{setQuery(e.target.value);setMsg('');if(errZone==='list')setErr('');}}/>
     <CustomSelect className="input" value={filter} onChange={e=>{setFilter(e.target.value);setMsg('');if(errZone==='list')setErr('');}} aria-label="Filter by status">
      <option value="all">All statuses</option><option value="live">Live</option>
      <option value="draft">Draft</option><option value="scheduled">Scheduled</option>
@@ -218,7 +258,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
    </div>
   </div>
   {!open&&msg&&<div className="success" role="status">{msg}</div>}
-  {selected.size>0&&<div className="row" style={{gap:8,marginBottom:12,flexWrap:'wrap'}}>
+  {canManage&&selected.size>0&&<div className="row" style={{gap:8,marginBottom:12,flexWrap:'wrap'}}>
    <b>{selected.size} selected{selected.size>filtered.filter(p=>selected.has(p.id)).length?` (${selected.size-filtered.filter(p=>selected.has(p.id)).length} hidden by search/filter — still included)`:''}</b>
    <button type="button" className="btn secondary small" style={B44} disabled={busy} onClick={()=>bulk('publish')}>Publish</button>
    <button type="button" className="btn secondary small" style={B44} disabled={busy} onClick={()=>bulk('unpublish')}>Unpublish</button>
@@ -236,7 +276,7 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
      placeholder="Blank = store name" onChange={e=>setAuthorName(e.target.value)}/></div>
     <div><label htmlFor="post-tags">Tags <span className="muted">(comma separated)</span></label>
      <input id="post-tags" className="input" value={tags} placeholder="guides, sale, new arrivals" onChange={e=>setTags(e.target.value)}/></div>
-    <div><label htmlFor="post-image">Featured image URL</label><input id="post-image" className="input" value={image}
+    <div><label htmlFor="post-image">Featured image URL</label><input id="post-image" className="input" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={image}
      placeholder="https://…" onChange={e=>setImage(e.target.value)}/></div>
     <div><label htmlFor="post-image-alt">Image alt text</label><input id="post-image-alt" className="input" value={imageAlt} maxLength={200}
      placeholder="Describe the image" onChange={e=>setImageAlt(e.target.value)}/></div>
@@ -263,9 +303,12 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
      </div>
     </div>
    </div>
+   {!canManage&&<p className="muted" role="status">Staff draft mode — publishing and SEO are owner/admin only. Your post saves as a hidden draft.</p>}
+   <fieldset disabled={!canManage} style={{border:0,padding:0,margin:0,minWidth:0}}>
    <PublishFields value={pub} onChange={setPub}/>
    <SeoFields value={seo} onChange={setSeo} fallbackTitle={title}
     fallbackDescription={autoExcerpt({excerpt,body},155)} urlPrefix={`/s/${slug}/blog/`}/>
+   </fieldset>
    {err&&errZone==='editor'&&<div className="error" role="alert" style={{marginTop:16}}>{err}</div>}
    <div className="row" style={{marginTop:16,gap:8}}>
     <button className="btn" disabled={busy} onClick={save}>{busy?'Saving…':'Save post'}</button>
@@ -276,20 +319,23 @@ export function BlogEditor({slug,posts}:{slug:string;posts:StorePost[]}){
   {err&&errZone==='list'&&<div className="error" role="alert">{err}</div>}
   <div className="card" style={{padding:8,overflowX:'visible'}}>
    {filtered.length===0?<p className="muted" style={{padding:16}}>{posts.length?<>No posts match. <button type="button" className="btn secondary small" style={B44} onClick={()=>{setQuery('');setFilter('all')}}>Clear search and filter</button></>:'No posts yet — write your first story, guide or announcement.'}</p>:
-   <table><thead><tr><th></th><th>Title</th><th>Status</th><th>Tags</th><th>Date</th><th>Actions</th></tr></thead>
+   <table><thead><tr>{canManage&&<th><label style={{display:'inline-flex',alignItems:'center',minWidth:44,minHeight:44,cursor:'pointer'}}><input type="checkbox" style={{width:20,height:20}} aria-label="Select all shown posts" disabled={busy}
+     ref={el=>{if(el)el.indeterminate=filtered.some(p=>selected.has(p.id))&&!filtered.every(p=>selected.has(p.id))}}
+     checked={filtered.length>0&&filtered.every(p=>selected.has(p.id))}
+     onChange={e=>setSelected(s=>{const n=new Set(s);filtered.forEach(p=>e.target.checked?n.add(p.id):n.delete(p.id));return n})}/></label></th>}<th>Title</th><th>Status</th><th>Tags</th><th>Date</th><th>Actions</th></tr></thead>
    <tbody>{filtered.map(p=><tr key={p.id}>
-    <td><label style={{display:'inline-flex',alignItems:'center',minWidth:44,minHeight:44,cursor:'pointer'}}>
+    {canManage&&<td><label style={{display:'inline-flex',alignItems:'center',minWidth:44,minHeight:44,cursor:'pointer'}}>
      <input type="checkbox" checked={selected.has(p.id)} onChange={()=>toggleSel(p.id)}
-     aria-label={`Select ${p.title}`} style={{width:20,height:20}}/></label></td>
+     aria-label={`Select ${p.title}`} style={{width:20,height:20}}/></label></td>}
     <td style={{overflowWrap:'anywhere'}}><strong>{p.title}</strong><div className="muted" style={{fontSize:12}}>/blog/{p.slug}</div></td>
     <td><span className="pill">{statusOf(p)}</span></td>
-    <td className="muted">{p.tags||'—'}</td>
-    <td className="muted">{postDate(p.publishAt||p.createdAt)}</td>
+    <td data-label="Tags" className="muted">{p.tags||'—'}</td>
+    <td data-label="Date" className="muted">{(p.publishAt||p.createdAt)?postDate(p.publishAt||p.createdAt):'date unknown'}</td>
     <td><div className="row" style={{gap:6,flexWrap:'wrap'}}>
-     <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>start(p)}>Edit</button>
+     {(canManage||!p.published)&&<button className="btn secondary small" style={B44} disabled={busy} onClick={()=>start(p)}>Edit</button>}
      <button className="btn secondary small" style={B44} disabled={busy} onClick={()=>duplicate(p)}>Duplicate</button>
      <a className="btn secondary small" style={B44} href={`/s/${slug}/blog/${p.slug}`} target="_blank" rel="noreferrer" title={statusOf(p)==='Live'?'':'Not live yet — customers cannot open this link'}>{statusOf(p)==='Live'?'View':'View '+statusOf(p).toLowerCase()}</a>
-     <button className="btn danger small" style={B44} disabled={busy} onClick={()=>del(p)}>Delete</button>
+     {canManage&&<button className="btn danger small" style={B44} disabled={busy} onClick={()=>del(p)}>Delete</button>}
     </div></td></tr>)}</tbody></table>}
   </div>
  </div>;

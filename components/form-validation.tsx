@@ -163,7 +163,7 @@ export function useValidatedForm<T extends ZodTypeAny>(
       : null;
     if (fe && !Object.keys(fe).length) {
       setFormError(typeof d?.error === 'string' && d.error
-        ? d.error : 'Something went wrong. Try again.');
+        ? d.error : 'Kuch masla ho gaya — dobara try karein, likha hua yahin hai.');
       return;
     }
     if (fe) {
@@ -179,7 +179,7 @@ export function useValidatedForm<T extends ZodTypeAny>(
       setFormError(fe._form || '');
       return;
     }
-    setFormError(typeof d?.error === 'string' && d.error ? d.error : 'Something went wrong. Try again.');
+    setFormError(typeof d?.error === 'string' && d.error ? d.error : 'Kuch masla ho gaya — dobara try karein, likha hua yahin hai.');
   }, [setTouched, focusField, updateErrors]);
 
   const onSubmit = useCallback(
@@ -195,7 +195,7 @@ export function useValidatedForm<T extends ZodTypeAny>(
         catch {
           // A throwing handler used to vanish silently — no Saved, no
           // error, seller taps again. Say it near the form instead.
-          setFormError('Something went wrong. Try again.');
+          setFormError('Kuch masla ho gaya — dobara try karein, likha hua yahin hai.');
         }
         finally { submittingRef.current = false; setSubmitting(false); }
       }, [validateAll]);
@@ -207,7 +207,7 @@ export function useValidatedForm<T extends ZodTypeAny>(
       errors[field] ? `${field}-error` : undefined].filter(Boolean).join(' ');
     return {
       name: field,
-      value: values[field] ?? '',
+      value: (typeof values[field]==='string'||typeof values[field]==='number')?values[field]:'', // dec30-next82: object value '[object Object]'
       onChange: (e: React.ChangeEvent<HTMLInputElement |
         HTMLSelectElement | HTMLTextAreaElement>) =>
         setField(field, e.target.value),
@@ -224,7 +224,10 @@ export function useValidatedForm<T extends ZodTypeAny>(
 
 /** Inline message under a field; renders nothing when the field is valid.
  *  Pass id={`${field}-error`} so inputProps' aria-describedby resolves. */
-export function FieldError({error, id}: {error?: string; id?: string}) {
+export function FieldError({error:rawError, id}: {error?: string; id?: string}) {
+  // dec30-next82: object error poora form gira deta tha.
+  const error=(typeof rawError==='string'&&rawError)?rawError
+    :(typeof rawError==='number'&&Number.isFinite(rawError))?String(rawError):'';
   if (!error) return null;
   return <div id={id} role="alert" className={styles.fieldError}>{error}</div>;
 }

@@ -3,6 +3,7 @@ import {prisma} from './prisma';
 import {withSchemaLock} from './schema-lock';
 import {trustedClientIp} from './auth-edge';
 import {authSecret} from './session-security';
+import {canonicalEmailIdentity} from './email-identity';
 // Privacy-safe anti-abuse: only HMAC hashes of canonical email / IP are stored,
 // never the raw values. Keyed by AUTH_SECRET so hashes aren't reversible by
 // dictionary attack if the table leaks. AUTH_SECRET is REQUIRED (>=32 chars,
@@ -11,35 +12,11 @@ import {authSecret} from './session-security';
 // check the guard fail closed instead of minting forgeable hashes.
 const key=authSecret; // placeholder-aware (see lib/order-proof)
 export const hashGuard=(kind:string,value:string)=>createHmac('sha256',key()).update(`${kind}:${value}`).digest('hex');
-// Providers that deliver user+tag@ to user@ (plus addressing). Stripping the
-// tag for these stops aliases claiming extra trials. Only Gmail also
-// ignores dots in the local part;
-// for every other provider dots are significant and kept. Domains are NOT
-// merged across providers (john@outlook.com != john@hotmail.com) except
-// googlemail.com, which Google documents as the same mailbox as gmail.com.
-// Yahoo is deliberately absent: it uses hyphenated disposable addresses,
-// not +tags, and stripping a hyphen suffix would merge distinct users.
-const PLUS_TAG_DOMAINS=new Set([
- 'gmail.com','googlemail.com',
- 'outlook.com','hotmail.com','live.com','msn.com',
- 'icloud.com','me.com','mac.com',
- 'protonmail.com','proton.me','pm.me',
- 'fastmail.com','zoho.com','zohomail.com',
- 'aol.com','yandex.com','yandex.ru','gmx.com','gmx.net','web.de',
- 'tutanota.com','tuta.io','tutamail.com',
-]);
-// Regional Microsoft domains (outlook.co.uk, hotmail.fr, live.in, …) share
-// the same plus-addressing behaviour.
-const PLUS_TAG_DOMAIN_RE=/^(outlook|hotmail|live|msn)\.[a-z]{2,}(\.[a-z]{2})?$/;
-export function canonicalEmail(email:string){
- const e=email.trim().toLowerCase();const at=e.lastIndexOf('@');if(at<1)return e;
- let local=e.slice(0,at),domain=e.slice(at+1).replace(/\.+$/,''); // gmail.com. is the same mailbox: trailing-dot spelling must not mint a fresh trial claim / skip plus+dot canonicalisation
- if(domain==='googlemail.com')domain='gmail.com';
- if(PLUS_TAG_DOMAINS.has(domain)||PLUS_TAG_DOMAIN_RE.test(domain))
-  local=local.split('+')[0];
- if(domain==='gmail.com')local=local.replace(/\./g,'');
- return `${local}@${domain}`;
-}
+// Canonical email identity lives in lib/email-identity.ts (dec29-next56:
+// shared with discount/blocked/fraud/suppression legs so alias spellings
+// cannot split one mailbox across guards). Normal spellings canonicalise
+// exactly as before, so existing trial-claim hashes are unchanged.
+export const canonicalEmail=canonicalEmailIdentity;
 export const emailGuardHash=(email:string)=>hashGuard('email',canonicalEmail(email));
 // Canonical network identity for the trial claim: IPv4 as-is; IPv6 reduced
 // to its /64 prefix (the usual per-subscriber allocation), so rotating the

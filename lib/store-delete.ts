@@ -5,6 +5,7 @@ import {logActivity} from './auth';
 import {domainOf,domainHosts,domainClaimedByOther,slugHistoryOf,SLUG_RESERVATION_MS,withDomainClaimLock} from './store-domains';
 import {detachDomainHosts} from './vercel-domains';
 import {deleteBlobUrls} from './uploads';
+import {maskedActorIdentity} from './whatsapp-otp-shared'; // dec31-next117
 
 /**
  * Store deletion cleanup (batch54, atomicity next19). A bare
@@ -45,7 +46,7 @@ export type StoreDeleteCapture = {
 export async function captureStoreForDelete(storeId: string): Promise<StoreDeleteCapture | null> {
   const store: any = await prisma.store.findUnique({
     where: {id: storeId},
-    select: {id: true, slug: true, settings: true, owner: {select: {email: true}}},
+    select: {id: true, slug: true, settings: true, owner: {select: {email: true, emailVerifiedAt: true}}},
   });
   if (!store) return null;
   const blobCount = await (prisma as any).uploadedImage.count({
@@ -53,7 +54,11 @@ export async function captureStoreForDelete(storeId: string): Promise<StoreDelet
   return {
     storeId: store.id,
     slug: store.slug,
-    ownerEmail: String(store.owner?.email || '').toLowerCase(),
+    // dec31-next117: marker owner= is parsed for the slug-reclaim
+    // exception (verified-only since next116) — an unverified given
+    // email there handed the exception to the claimed victim, and
+    // the reserved address embedded the full phone in the marker.
+    ownerEmail: store.owner?.emailVerifiedAt ? String(store.owner.email || '').toLowerCase() : '',
     // Only still-live reservations: copying expired history into the
     // delete marker re-reserved long-freed slugs for another 30 days.
     historySlugs: slugHistoryOf(store.settings)
@@ -123,7 +128,7 @@ export async function assertCapturesFresh(
       const urls: string[] = [...new Set<string>(page.map((u: any) => u.url as string))];
       cap.blobCount += urls.length;
       await tx.activityLog.create({data: {
-        actor: actorEmail, action: 'store.deleted.blobs',
+        actor: maskedActorIdentity(actorEmail), action: 'store.deleted.blobs',
         detail: `store=${cap.storeId} ${encryptBlobChunk(cap.storeId, urls)}`,
       }});
       if (page.length < 500) break;
@@ -148,7 +153,7 @@ export async function writeSlugReservationMarkers(
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'storvia:slug-claim'}))`;
   for (const cap of caps)
     await tx.activityLog.create({data: {
-      actor: actorEmail, action: 'store.deleted',
+      actor: maskedActorIdentity(actorEmail), action: 'store.deleted',
       detail: slugReservationMarker(cap).slice(0, 500),
     }});
 }

@@ -3,6 +3,7 @@ import {prisma} from './prisma';
 import {APP_CATALOG,APP_KEYS,installedApps,type AppDef} from './apps';
 import {logActivity} from './auth';
 import {mutatePlatformSetting} from './platform-setting-cas';
+import {isOnValue} from './validation'; // dec30-next83
 
 // Owner apps management (agent 018). Catalog definitions stay in lib/apps.ts
 // (keys gate real storefront features); owner overrides (enabled/name/desc/
@@ -16,7 +17,7 @@ const SETTING_KEY='appCatalog';
 // Wrong-type stored enabled ("false"/0/unknown present value) is OFF:
 // only absent or explicit true-ish leaves the app enabled.
 const appEnabled=(o:any)=>o?.enabled===undefined||o?.enabled===null||o?.enabled===''
- ||o?.enabled===true||o?.enabled==='true'||o?.enabled===1||o?.enabled==='1';
+ ||isOnValue(o?.enabled); // dec30-next83: ' TRUE ' read disabled
 function parseOverrides(raw:string|null|undefined):Record<string,Override>{
  if(!raw?.trim())return{};
  // Corrupt/non-object doc is the same wipe as a failed read: parseJSON
@@ -25,7 +26,25 @@ function parseOverrides(raw:string|null|undefined):Record<string,Override>{
  let v:any;try{v=JSON.parse(raw)}catch{v=null}
  if(!v||typeof v!=='object'||Array.isArray(v))
   throw new Error('App catalog data is corrupted. Contact support.');
- return v;
+ // Per-entry corruption is the same resurrection in miniature
+ // (dec29-next76): a non-object entry ('disabled'/null/[]/0) read as
+ // enabled because entry?.enabled was undefined, and a meta edit spread
+ // it back into an object with enabled absent. Present-but-invalid
+ // entry = disabled until the owner re-saves it; wrong-type
+ // name/desc/category drop to the catalog strings instead of leaking
+ // objects into the DTO. Legit entries pass through unchanged.
+ const out:Record<string,Override>={};
+ for(const [k,e] of Object.entries(v)){
+  if(!e||typeof e!=='object'||Array.isArray(e)){out[k]={enabled:false};continue}
+  const o:Override={};
+  if((e as any).enabled!==undefined)o.enabled=(e as any).enabled;
+  if(typeof (e as any).featured==='boolean')o.featured=(e as any).featured;
+  else if((e as any).featured!==undefined)o.featured=(e as any).featured;
+  for(const f of ['name','desc','category'] as const)
+   if(typeof (e as any)[f]==='string')o[f]=(e as any)[f];
+  out[k]=o;
+ }
+ return out;
 }
 async function getOverrides():Promise<Record<string,Override>>{
  // No catch-to-{}: a failed read read as "nothing disabled" (install
@@ -96,7 +115,7 @@ export async function visibleCatalog():Promise<(AppDef&{featured:boolean})[]>{
  const o=await getOverrides();
  return APP_CATALOG.filter(a=>appEnabled(o[a.key]))
   .map(a=>({...a,name:o[a.key]?.name||a.name,desc:o[a.key]?.desc||a.desc,category:o[a.key]?.category||a.category,
-   featured:(o[a.key]?.featured as unknown)===true||(o[a.key]?.featured as unknown)==='true'||(o[a.key]?.featured as unknown)===1}))
+   featured:isOnValue(o[a.key]?.featured)}))
   .sort((x,y)=>Number(y.featured)-Number(x.featured));
 }
 export async function ownerAppsOverview(){
@@ -108,7 +127,7 @@ export async function ownerAppsOverview(){
  const catalog:ManagedApp[]=APP_CATALOG.map(a=>{
   const o=overrides[a.key]||{};const installs=list.filter(s=>s.apps.includes(a.key)).length;
   return {...a,name:o.name||a.name,desc:o.desc||a.desc,category:o.category||a.category,
-   enabled:appEnabled(o),featured:(o.featured as unknown)===true||(o.featured as unknown)==='true'||(o.featured as unknown)===1,installs,
+   enabled:appEnabled(o),featured:isOnValue(o.featured),installs,
    adoption:list.length?Math.round(installs/list.length*100):0};});
  return {catalog,stores:list,totalStores:list.length,
   totalInstalls:catalog.reduce((n,a)=>n+a.installs,0),

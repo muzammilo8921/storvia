@@ -3,7 +3,7 @@ import Script from 'next/script';
 import {useEffect,useRef} from 'react';
 import {usePathname} from 'next/navigation';
 
-import {validMetaPixelId as validMeta,validTikTokPixelId as validTikTok,validGaId as validGa,validGtmId as validGtm,isoCurrency} from '@/lib/pixel-ids';
+import {validMetaPixelId as validMeta,validTikTokPixelId as validTikTok,validGaId as validGa,validGtmId as validGtm,gtmAllowedOnPath,bearerTokenPath,pixelsAllowedOnPath,stripSensitiveSearch,isoCurrency} from '@/lib/pixel-ids';
 export {isoCurrency};
 type Item={item_id:string;item_name:string;price:number;quantity?:number};
 /* Pixel isolation: fbq/ttq/gtag/GTM are page-global and survive SPA
@@ -26,18 +26,38 @@ const pixelBlocked=()=>{try{const w:any=window;
    address, gift-card code, login/OTP inputs) — so the container never
    loads there and dataLayer pushes are dropped there. Custom domains
    serve these at /checkout etc. (no /s/<slug> prefix), hence the
-   segment match instead of a prefix match. */
+   segment match instead of a prefix match.
+   dec30-next99: it also never loads on /s/<slug> at all. That is the
+   PLATFORM origin — the host holding merchant + platform-owner session
+   cookies, where a signed-in seller/owner previewing a store stays
+   instead of canonicalising to the store's domain. A malicious
+   seller's tag there could call dashboard/owner APIs with the
+   visitor's credentials (cross-tenant session abuse). GTM loads only
+   on the store's own host (clean paths, no platform session cookie).
+   lib/pixel-ids gtmAllowedOnPath is the single fail-closed gate. */
 export const gtmSensitivePath=(path:string)=>/(^|\/)(checkout|account|recover)(\/|$)/.test(path||'');
 const dl=(obj:any)=>{try{const w:any=window;const b=binding();
-  if(gtmSensitivePath(location.pathname))return;
+  if(!gtmAllowedOnPath(location.pathname))return;
   if(b?!b.gtm:!w.__svGtm)return; // dataLayer pushes only for this store's GTM
   w.dataLayer=w.dataLayer||[];w.dataLayer.push({ecommerce:null});w.dataLayer.push(obj)}catch{}};
 // Single funnel for every commerce event: Meta + TikTok + GA4 (gtag) + GTM (dataLayer).
 // Returns false when blocked (pixel identity changing / wrong store) so
 // callers do not mark dedupe for an event that never fired.
+/* dec30-next104: bearer-token pages (subscriptions?token=, recover?t=,
+   unsubscribe/confirm?t=, discount/<code>, confirmation?proof=) must
+   never hand the token to Meta/TikTok/Google via the full-URL PageView
+   (dl/page_location) or to seller GTM tags. Fixed pixels don't load or
+   fire there; confirmation keeps Purchase, with proof/token stripped
+   from the URL first. lib/pixel-ids is the single fail-closed gate. */
+const stripBearerFromUrl=()=>{try{
+  const clean=stripSensitiveSearch(location.search);
+  if(clean!==location.search)history.replaceState(null,'',location.pathname+clean+location.hash);
+}catch{}};
 export function trackCommerce(kind:'view_item'|'add_to_cart'|'begin_checkout'|'purchase',o:{value:number;currency?:string;items:Item[];transactionId?:string;eventId?:string}):boolean{
  const w:any=typeof window!=='undefined'?window:{};const currency=isoCurrency(o.currency);const value=Number(o.value)||0;
  if(typeof window!=='undefined'&&pixelBlocked())return false;
+ if(typeof window!=='undefined'&&!pixelsAllowedOnPath(location.pathname))return false;
+ if(typeof window!=='undefined'&&bearerTokenPath(location.pathname))stripBearerFromUrl();
  const b=binding();
  const items=Array.isArray(o.items)?o.items.filter(i=>i&&typeof i==='object'):[];
  const ids=items.map(i=>i.item_id);const contents=items.map(i=>({id:i.item_id,quantity:i.quantity||1,item_price:i.price}));
@@ -66,15 +86,21 @@ export function PixelScripts({settings,slug=''}:{settings:any;slug?:string}){
        ga=validGa(String(settings?.gaId||'').trim())?String(settings.gaId).trim().toUpperCase():'',
        gtm=validGtm(String(settings?.gtmId||'').trim())?String(settings.gtmId).trim().toUpperCase():'';
  const pathname=usePathname();const first=useRef(true);
- const gtmOff=gtmSensitivePath(pathname||'');
+ const gtmOff=!gtmAllowedOnPath(pathname||'');
  const gtmLive=gtmOff?'':gtm;
- const ids=[meta,tiktok,ga,gtm].join('|');
+ // dec30-next104: no fixed pixels on bearer-token pages (confirmation
+ // excepted for Purchase; its proof is stripped by the inline script
+ // below before any afterInteractive pixel can read the URL).
+ const pixelsOff=!pixelsAllowedOnPath(pathname||'');
+ const metaLive=pixelsOff?'':meta,tiktokLive=pixelsOff?'':tiktok,gaLive=pixelsOff?'':ga;
+ const stripProof=bearerTokenPath(pathname||'')&&!pixelsOff;
+ const ids=[metaLive,tiktokLive,gaLive,gtmLive].join('|');
  // Bind during render (client only) so child effects (ViewContent/Purchase)
  // already see this store's identity; flag a changing identity as blocked
  // until the reload below unloads the previous store's containers.
  if(typeof window!=='undefined'){const w:any=window;const prev=w.__svPixelIds;
   w.__svPixelBlocked=!!(prev&&prev.replace(/\|/g,'')&&prev!==ids);
-  w.__svPixel={slug,meta,tiktok,ga,gtm:gtmLive} as PixelBinding;w.__svGtm=!!gtmLive;}
+  w.__svPixel={slug,meta:metaLive,tiktok:tiktokLive,ga:gaLive,gtm:gtmLive} as PixelBinding;w.__svGtm=!!gtmLive;}
  useEffect(()=>{const w:any=window;
   if(gtmOff&&w.__svGtmLoaded){location.reload();return;}
   const prev=w.__svPixelIds;
@@ -85,20 +111,23 @@ export function PixelScripts({settings,slug=''}:{settings:any;slug?:string}){
  // SPA navigations don't reload scripts: fire PageView/page_view on route change (initial load already fired by init/config).
  useEffect(()=>{if(first.current){first.current=false;return}const w:any=window;
    if(pixelBlocked())return;
+   if(!pixelsAllowedOnPath(pathname||''))return;
+   if(bearerTokenPath(pathname||''))stripBearerFromUrl();
    try{if(w.fbq&&meta)w.fbq('trackSingle',meta,'PageView')}catch{}
    try{if(w.ttq&&tiktok){const tt=w.ttq.instance?w.ttq.instance(tiktok):w.ttq;tt.page&&tt.page()}}catch{}
    try{w.gtag&&ga&&w.gtag('event','page_view',{page_path:pathname,send_to:ga})}catch{}
    if(gtmLive)dl({event:'page_view',page_path:pathname});
  },[pathname,meta,tiktok,ga,gtmLive]);
  return <>
-  {validMeta(meta)&&<link rel="preconnect" href="https://connect.facebook.net"/>}
-  {validTikTok(tiktok)&&<link rel="preconnect" href="https://analytics.tiktok.com"/>}
-  {(validGa(ga)||validGtm(gtmLive))&&<link rel="preconnect" href="https://www.googletagmanager.com"/>}
-  {validMeta(meta)&&<><Script id="meta-pixel" strategy="afterInteractive">{`!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${meta}');fbq('track','PageView');`}</Script>
-  <noscript><img height="1" width="1" style={{display:'none'}} src={`https://www.facebook.com/tr?id=${meta}&ev=PageView&noscript=1`} alt=""/></noscript></>}
-  {validTikTok(tiktok)&&<Script id="tiktok-pixel" strategy="afterInteractive">{`!function(w,d,t){w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie"];ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e};ttq.load=function(e,n){var i="https://analytics.tiktok.com/i18n/pixel/events.js";ttq._i=ttq._i||{};ttq._i[e]=[];ttq._i[e]._u=i;ttq._t=ttq._t||{};ttq._t[e]=+new Date;ttq._o=ttq._o||{};ttq._o[e]=n||{};var o=d.createElement("script");o.type="text/javascript";o.async=!0;o.src=i+"?sdkid="+e+"&lib="+t;var a=d.getElementsByTagName("script")[0];a.parentNode.insertBefore(o,a)};ttq.load('${tiktok}');ttq.page();}(window,document,'ttq');`}</Script>}
-  {validGa(ga)&&<><Script src={`https://www.googletagmanager.com/gtag/js?id=${ga}`} strategy="afterInteractive"/>
-  <Script id="ga4" strategy="afterInteractive">{`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}window.gtag=gtag;gtag('js',new Date());gtag('config','${ga}');`}</Script></>}
+  {stripProof&&<script dangerouslySetInnerHTML={{__html:"try{var u=new URL(location.href);['token','t','proof'].forEach(function(k){u.searchParams.delete(k)});history.replaceState(null,'',u.pathname+u.search+u.hash)}catch(e){}"}}/>}
+  {validMeta(metaLive)&&<link rel="preconnect" href="https://connect.facebook.net"/>}
+  {validTikTok(tiktokLive)&&<link rel="preconnect" href="https://analytics.tiktok.com"/>}
+  {(validGa(gaLive)||validGtm(gtmLive))&&<link rel="preconnect" href="https://www.googletagmanager.com"/>}
+  {validMeta(metaLive)&&<><Script id="meta-pixel" strategy="afterInteractive">{`!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${metaLive}');fbq('track','PageView');`}</Script>
+  <noscript><img height="1" width="1" style={{display:'none'}} src={`https://www.facebook.com/tr?id=${metaLive}&ev=PageView&noscript=1`} alt=""/></noscript></>}
+  {validTikTok(tiktokLive)&&<Script id="tiktok-pixel" strategy="afterInteractive">{`!function(w,d,t){w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie"];ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e};ttq.load=function(e,n){var i="https://analytics.tiktok.com/i18n/pixel/events.js";ttq._i=ttq._i||{};ttq._i[e]=[];ttq._i[e]._u=i;ttq._t=ttq._t||{};ttq._t[e]=+new Date;ttq._o=ttq._o||{};ttq._o[e]=n||{};var o=d.createElement("script");o.type="text/javascript";o.async=!0;o.src=i+"?sdkid="+e+"&lib="+t;var a=d.getElementsByTagName("script")[0];a.parentNode.insertBefore(o,a)};ttq.load('${tiktokLive}');ttq.page();}(window,document,'ttq');`}</Script>}
+  {validGa(gaLive)&&<><Script src={`https://www.googletagmanager.com/gtag/js?id=${gaLive}`} strategy="afterInteractive"/>
+  <Script id="ga4" strategy="afterInteractive">{`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}window.gtag=gtag;gtag('js',new Date());gtag('config','${gaLive}');`}</Script></>}
   {validGtm(gtmLive)&&<><Script id="gtm" strategy="afterInteractive">{`(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${gtmLive}');window.__svGtmLoaded=true;`}</Script>
   <noscript><iframe src={`https://www.googletagmanager.com/ns.html?id=${gtmLive}`} height="0" width="0" style={{display:'none',visibility:'hidden'}} title="gtm"/></noscript></>}
  </>

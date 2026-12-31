@@ -1,4 +1,5 @@
 import {SignJWT,jwtVerify} from 'jose';
+import {logEvent} from './observability'; // next143
 import {cookies,headers} from 'next/headers';
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
 import {prisma} from './prisma';
@@ -7,11 +8,14 @@ import {ensureDashboardSchemaSafe} from './dashboard-schema';
 import {OWNER_EMAIL,ownerEmail,isOwnerEmail,isOwnerUserLike,ensureOwnerRole,verifyBootstrapToken} from './owner-role';
 export {OWNER_EMAIL,ownerEmail,isOwnerEmail,ensureOwnerRole,verifyBootstrapToken};
 import {sendOtpMail,smtpConfigured,mailReady,MailNotConfiguredError} from './mailer';
+import {sendWhatsAppMessage,isWhatsAppNotConfigured} from './whatsapp-gateway';
+import {whatsappOtpIdentity,maskPhone,maskedActorIdentity} from './whatsapp-otp-shared';
 export {smtpConfigured,mailReady,MailNotConfiguredError};
 import {randomUUID} from 'node:crypto';
-import {normalizeRole,isInviteExpired} from './staff-roles';
+import {parseStaffRole,isInviteExpired} from './staff-roles';
 import {SESSION_ISSUER,SESSION_AUDIENCE,SESSION_MAX_AGE_SECONDS,authSecret,sessionSecret,sessionVerifyOptions,validSessionClaims} from './session-security';
 import {SESSION_COOKIE_EFFECTIVE,SESSION_COOKIE_LEGACY,sessionCookieAttrs,readSessionToken,cookieValues} from './auth-edge';
+import {maskActivityDetailForStorage} from './activity'; // dec30-next98: mask detail at write, not only on read
 const secret=sessionSecret;
 export async function createSession(user:{id:string;email:string;tokenVersion:number;role?:string|null}){
  // role claim is ONLY used to pick cookie SameSite (Strict for owner) in
@@ -81,12 +85,12 @@ export async function getUser(){
     // resurrect suspended accounts and tokens revoked by logout/reset
     // (their tv no longer matches the bumped DB value, but would match
     // a fabricated 0). If even the narrow select fails, return null.
-    console.error('[auth] user select failed, narrow fallback:',e instanceof Error?e.message:e);
+    logEvent('error','auth.user_select_fallback',{message:e instanceof Error?e.message:String(e)});
     return prisma.user.findUnique({where:{id:String(payload.sub)},
-     select:{id:true,email:true,name:true,emailVerifiedAt:true,role:true,
+     select:{id:true,email:true,name:true,emailVerifiedAt:true,phone:true,phoneVerifiedAt:true,role:true,
       status:true,tokenVersion:true,createdAt:true,updatedAt:true} as any})
      .catch(()=>null) as any;});
-  if(!user||!user.emailVerifiedAt||user.tokenVersion!==payload.tv||user.email.toLowerCase()!==String(payload.email).toLowerCase())return null;
+  if(!user||!(user.emailVerifiedAt||(user as any).phoneVerifiedAt)||user.tokenVersion!==payload.tv||user.email.toLowerCase()!==String(payload.email).toLowerCase())return null;
   if((user as any).status!=='active')return null; // suspended/unknown/missing: fail closed
   return user; // no email-match promotion / self-heal: role in DB is the truth
  }catch{return null}
@@ -96,7 +100,7 @@ export async function requireStore(slug:string){
  await ensureDashboardSchemaSafe('requireStore');
  const store=await prisma.store.findUnique({where:{slug}})
   .catch(async(e)=>{ // lagging live schema: legacy narrow select + defaults
-   console.error('[auth] store select failed, legacy fallback:',e instanceof Error?e.message:e);
+   logEvent('error','auth.store_select_fallback',{message:e instanceof Error?e.message:String(e)});
    const row=await prisma.store.findUnique({where:{slug},
     select:{id:true,ownerId:true,name:true,slug:true,category:true,description:true,
      theme:true,sections:true,settings:true,status:true,plan:true,createdAt:true} as any})
@@ -106,14 +110,26 @@ export async function requireStore(slug:string){
     pausedAt:null,apps:'[]',updatedAt:row.createdAt,...row}:null;});
  if(!store)return null;
  if(store.ownerId===user.id)return{user,store,role:'owner' as const,staffId:null as string|null};
+ // dec31-next115: staff invites are addressed to an EMAIL, so only a
+ // verified email may claim one. A WhatsApp-signup account can carry
+ // an unverified given email (receipts/recovery only) — matching it
+ // here let anyone claim a victim's staff invite (even an active row
+ // bound to the victim: the CAS below rebinds userId) with only their
+ // own phone. Phone-verified owners above are unaffected (id match).
+ if(!user.emailVerifiedAt)return null;
  const staff=await prisma.staff.findFirst({where:{storeId:store.id,email:user.email,status:{in:['invited','active']}}})
   .catch(async(e)=>{
-   console.error('[auth] staff select failed, legacy fallback:',e instanceof Error?e.message:e);
+   logEvent('error','auth.staff_select_fallback',{message:e instanceof Error?e.message:String(e)});
    const row=await prisma.staff.findFirst({where:{storeId:store.id,email:user.email,status:{in:['invited','active']}},
     select:{id:true,storeId:true,userId:true,email:true,role:true,status:true,createdAt:true} as any})
     .catch(()=>null) as any;
    return row?{invitedById:null,inviteExpiresAt:null,lastActiveAt:null,suspendedAt:null,...row}:null;});
  if(!staff)return null; // suspended/expired/removed: no access, re-checked every request
+ // dec29-next72: unknown/corrupt role spelling grants nothing (a staff
+ // row carrying 'owner' is not the owner — Store.ownerId above is), and
+ // a suspension marker denies even if status was left invited/active.
+ const staffRole=parseStaffRole(staff.role);
+ if(!staffRole||(staff as any).suspendedAt)return null;
  // Invite expiry (7 days): an expired pending invite grants nothing until
  // owner/admin re-invites (which resets expiry). Mark it so the staff page
  // shows 'expired' instead of a forever-pending invite.
@@ -123,9 +139,18 @@ export async function requireStore(slug:string){
  }
  // Verified-email account matching the invite = acceptance; activate explicitly instead of silently treating 'invited' as active.
  const staleActive=!(staff as any).lastActiveAt||Date.now()-new Date((staff as any).lastActiveAt).getTime()>3600_000;
- if(staff.status!=='active'||staff.userId!==user.id||staleActive)
-  await prisma.staff.update({where:{id:staff.id},data:{status:'active',userId:user.id,...(staleActive?{lastActiveAt:new Date()}:{})}}).catch(()=>{});
- return{user,store,role:normalizeRole(staff.role),staffId:staff.id as string|null};
+ if(staff.status!=='active'||staff.userId!==user.id||staleActive){
+  // dec29-next72 CAS: the old unconditional update by id overwrote a
+  // suspension (or removal/demotion) landing between the read above
+  // and this write back to 'active' — and the request proceeded even
+  // when the write failed. Pin the row as read; a miss means it just
+  // changed under us, so deny this request (retry re-reads fresh).
+  const wr=await prisma.staff.updateMany({where:{id:staff.id,storeId:store.id,email:staff.email,
+   role:staff.role,status:staff.status,suspendedAt:null},
+   data:{status:'active',userId:user.id,...(staleActive?{lastActiveAt:new Date()}:{})}}).catch(()=>null);
+  if(!wr||wr.count===0)return null;
+ }
+ return{user,store,role:staffRole,staffId:staff.id as string|null};
 }
 // AUTH_SECRET is required (>=32 chars, enforced by authSecret) — OTP hashes
 // are never keyed by an empty/known fallback secret.
@@ -162,6 +187,15 @@ function ensureOtpColumns(){
   await tx.$executeRawUnsafe('ALTER TABLE "OtpCode" ADD COLUMN IF NOT EXISTS "codeEnc" TEXT');
   await tx.$executeRawUnsafe('ALTER TABLE "OtpCode" ADD COLUMN IF NOT EXISTS "lastSentAt" TIMESTAMP(3)');
   await tx.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "OtpVerifyBudget" ("keyHash" TEXT PRIMARY KEY,"fails" INTEGER NOT NULL DEFAULT 0,"lastFailAt" TIMESTAMP(3),"nextAttemptAt" TIMESTAMP(3),"expiresAt" TIMESTAMP(3))');
+  // dec31-next113: WhatsApp-verified accounts (lagging live DB self-heal).
+  await tx.$executeRawUnsafe('ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "phone" TEXT');
+  await tx.$executeRawUnsafe('ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "phoneVerifiedAt" TIMESTAMP(3)');
+ }).then(async()=>{
+  // One account per phone. Separate from the column tx: if legacy
+  // duplicates ever existed, index failure must not break OTP itself
+  // (verify route still checks phone ownership before creating).
+  await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "User_phone_key" ON "User"("phone") WHERE "phone" IS NOT NULL')
+   .catch(e=>logEvent('error','auth.phone_unique_index_failed',{message:e instanceof Error?e.message:String(e)}));
  }).catch(e=>{otpColsReady=null;throw e});
  return otpColsReady;
 }
@@ -185,6 +219,44 @@ export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResu
  email=email.toLowerCase().trim();
  authSecret(); // fail before creating anything if AUTH_SECRET is weak/missing
  if(process.env.NODE_ENV==='production'&&!(await mailReady()))throw new MailNotConfiguredError();
+ return issueOtpVia(email,purpose,async code=>{
+  const r=await sendOtpMail(email,code,purpose);
+  return{sent:!!r?.sent};
+ });
+}
+/**
+ * dec31-next113: WhatsApp code with the SAME rules as email — same
+ * code re-sent for its whole 10-minute life, 30s anti-bomb gap, hashed
+ * + encrypted-at-rest, no too-many-attempts lockout, verify-before-save
+ * (no User row until the code is entered in /api/auth/verify).
+ * Identity is 'wa:<digits>' so WhatsApp and email codes never cross.
+ * Throws WhatsAppNotConfiguredError when no gateway is connected in
+ * Owner Settings (production) — never claims a code was sent. In
+ * development with no gateway, returns devOtp like the email path.
+ */
+export async function issueWhatsAppOtp(digits:string,purpose:string):Promise<IssueOtpResult>{
+ const clean=String(digits).replace(/\D/g,'');
+ // next114: purpose allowlist — a WhatsApp code is only ever a signup
+ // 'verify' or 'login' code, never e.g. a password-'reset' code
+ // (reset stays email-only; a future caller must not mint one here).
+ if(purpose!=='verify'&&purpose!=='login')throw new Error('Invalid OTP purpose.');
+ authSecret();
+ return issueOtpVia(whatsappOtpIdentity(clean),purpose,async code=>{
+  try{
+   const r=await sendWhatsAppMessage(clean,code,purpose);
+   return{sent:!!r?.sent};
+  }catch(e){
+   if(isWhatsAppNotConfigured(e)&&process.env.NODE_ENV==='development'){
+    console.log(`[Storvia WhatsApp OTP] ${maskPhone(clean)} ${purpose}: ${code}`);
+    return{sent:false};
+   }
+   throw e;
+  }
+ });
+}
+async function issueOtpVia(email:string,purpose:string,
+ deliver:(code:string)=>Promise<{sent:boolean}>):Promise<IssueOtpResult>{
+ email=email.toLowerCase().trim();
  await ensureOtpColumns();
  const now=Date.now();
  // Per-email advisory lock: parallel requests cannot mint two codes or
@@ -221,9 +293,9 @@ export async function issueOtp(email:string,purpose:string):Promise<IssueOtpResu
  if(!('rec' in plan))return plan;
  const {rec,code,resend,prevLastSentAt}=plan as any;
  try{
-  const r=await sendOtpMail(email,code,purpose);
+  const r=await deliver(code);
   const devOtp=(!r?.sent&&process.env.NODE_ENV==='development')?code:undefined;
-  if(devOtp)console.log(`[Storvia OTP] ${email} ${purpose}: ${code}`);
+  if(devOtp&&!email.startsWith('wa:'))console.log(`[Storvia OTP] ${email} ${purpose}: ${code}`);
   return{cooldown:false,limited:false,retryAfterSeconds:OTP_RESEND_COOLDOWN_MS/1000,sent:!!r?.sent,devOtp};
  }catch(e){
   if(resend){
@@ -296,7 +368,7 @@ async function claimOtpSlot(buckets:OtpBucket[]):Promise<boolean>{
   if(Math.random()<0.01) // opportunistic GC of expired budget rows (dummy probes create them too)
    prisma.$executeRawUnsafe('DELETE FROM "OtpVerifyBudget" WHERE "expiresAt" < $1',new Date()).catch(()=>{});
   return true;
- }catch(e){console.error('[otp] budget ledger failed, failing closed:',e instanceof Error?e.message:e);return false}
+ }catch(e){logEvent('error','otp.budget_ledger_failed',{message:e instanceof Error?e.message:String(e)});return false}
 }
 async function recordOtpFail(buckets:OtpBucket[]){
  // One atomic UPDATE per bucket: fails+1 and nextAttemptAt pushed to
@@ -312,7 +384,7 @@ async function recordOtpFail(buckets:OtpBucket[]){
          ELSE LEAST($6::double precision,$5::double precision*power(2,LEAST("fails"+1-$4,10))) END)/1000.0))
     WHERE "keyHash"=$3`,
    now,new Date(now.getTime()+3600_000),b.key,b.threshold,b.baseMs,b.capMs);
-  }catch(e){console.error('[otp] recording guess delay failed:',e instanceof Error?e.message:e)}
+  }catch(e){logEvent('error','otp.guess_delay_record_failed',{message:e instanceof Error?e.message:String(e)})}
  }
 }
 async function resetOtpBudget(buckets:OtpBucket[]){
@@ -333,7 +405,7 @@ async function checkOtp(email:string,purpose:string,code:string,ip:string):Promi
  ip=String(ip||'noip').slice(0,64);
  const buckets=otpBuckets(email,purpose,ip);
  try{await ensureOtpColumns()}catch(e){ // Prisma selects codeEnc/lastSentAt; live DB may lag schema
-  console.error('[otp] schema ensure failed, failing closed:',e instanceof Error?e.message:e);
+  logEvent('error','otp.schema_ensure_failed',{message:e instanceof Error?e.message:String(e)});
   return{proven:false};
  }
  const rec=await prisma.otpCode.findFirst({where:{email,purpose,usedAt:null},orderBy:{createdAt:'desc'}})
@@ -457,7 +529,7 @@ export async function resetPasswordWithOtp(email:string,code:string,ip:string,pa
   await resetOtpBudget(check.buckets); // correct code: clear guessing delay whatever the outcome
   return outcome;
  }catch(e){
-  console.error('[auth] password reset transaction failed, code not burned:',e instanceof Error?e.message:e);
+  logEvent('error','auth.password_reset_tx_failed',{message:e instanceof Error?e.message:String(e)});
   await resetOtpBudget(check.buckets);
   return 'invalid';
  }
@@ -465,7 +537,14 @@ export async function resetPasswordWithOtp(email:string,code:string,ip:string,pa
 
 export async function logActivity(actor:string,action:string,detail='',scope?:string|{storeId?:string;resource?:string;resourceId?:string}){
  const s=typeof scope==='string'?{storeId:scope}:(scope||{});
- try{await (prisma as any).activityLog.create({data:{actor,action,detail:String(detail).slice(0,500),
+ // dec31-next117: actor is usually ctx.user.email — for a phone-only
+ // account that is the reserved address embedding the FULL phone,
+ // stored on every dashboard action and shown in owner/store
+ // activity. Mask centrally here so no emitter can leak it. (Staff
+ // actors are verified-email by requireStore; store-owner activity
+ // filtering is admin-scoped, so no filter keys on this value.)
+ const safeActor=maskedActorIdentity(actor);
+ try{await (prisma as any).activityLog.create({data:{actor:safeActor,action,detail:maskActivityDetailForStorage(action,detail),
   storeId:s.storeId||null,resource:s.resource||null,resourceId:s.resourceId||null}})}catch{}
 }
 /** Default-deny helper: member of the store AND one of `roles`, else null. */

@@ -3,6 +3,7 @@
 // Status values must match the PATCH validator in
 // app/api/dashboard/[slug]/[resource]/[id]/route.ts and lib/orders-list.ts.
 import { ORDER_STATUSES, type OrderStatusValue } from './orders-list';
+import { maskedActorIdentity } from './whatsapp-otp-shared'; // dec31-next118: reserved phone-only actor masked
 
 export { ORDER_STATUSES, type OrderStatusValue };
 
@@ -34,8 +35,43 @@ export const ORDER_TRANSITIONS:Record<string,{to:string[];adminTo?:string[]}> = 
 };
 export function canOrderTransition(from:string,to:string,admin=false):boolean{
  if(from===to)return true;
- const r=ORDER_TRANSITIONS[from];if(!r)return false;
+ // dec30-next78: ORDER_TRANSITIONS['constructor'] is truthy (the Object
+ // constructor) and r.to.includes crashed; unknown status is closed.
+ const r=Object.prototype.hasOwnProperty.call(ORDER_TRANSITIONS,from)?ORDER_TRANSITIONS[from]:undefined;if(!r)return false;
  return r.to.includes(to)||(admin&&(r.adminTo||[]).includes(to));
+}
+/** Statuses the PATCH validator + transition gate will actually accept
+ *  from `from` for this role (dec31-next122). Offering the full list let
+ *  staff (and owners) pick moves that always 400/403/409 — e.g.
+ *  partially_refunded is never PATCHable, pending→delivered is not a
+ *  transition, shipped/paid cancel is owner/admin only. Current status
+ *  always stays listed so the select shows the real value. */
+/** Cancelled order with a refund can never be reactivated — the PATCH
+ *  route 409s it (dec31-next124: the panel offered Pending/Confirmed/
+ *  Shipped anyway in list, bulk and detail, and Undo after a paid
+ *  cancel). Mirror that gate exactly: a live refund
+ *  (pending/processing/paid) or paymentStatus refunded/
+ *  partially_refunded blocks; failed/cancelled refunds do not. */
+export function orderReactivationBlocked(paymentStatus:unknown,refundStatuses:unknown):boolean{
+ if(paymentStatus==='refunded'||paymentStatus==='partially_refunded')return true;
+ return Array.isArray(refundStatuses)
+  &&refundStatuses.some(s=>s==='pending'||s==='processing'||s==='paid');
+}
+export function allowedOrderStatuses(from:string,admin=false,cancelBlocked=false,reactivateBlocked=false):string[]{
+ if(from==='cancelled'&&reactivateBlocked)return ['cancelled'];
+ const patchable=['pending','confirmed','ready_for_pickup','shipped','delivered','cancelled'];
+ const out=patchable.filter(to=>canOrderTransition(from,to,admin)&&!(to==='cancelled'&&cancelBlocked&&!admin));
+ return out.includes(from)?out:[from,...out];
+}
+/** Owner-portal select (dec31-next125): the platform owner may correct
+ *  fulfilment like a seller admin, but cancel/reactivate stay in the
+ *  seller dashboard — those moves restock, restore discount/gift/loyalty,
+ *  create the refund-due row and revoke digital grants, none of which a
+ *  bare owner status write does (same refusal as the v1 API). Cancelled
+ *  is therefore never a target here and never leaves via this select. */
+export function ownerOrderStatuses(from:string):string[]{
+ if(from==='cancelled')return ['cancelled'];
+ return allowedOrderStatuses(from,true).filter(s=>s!=='cancelled');
 }
 export function nextOrderStatuses(status: string): OrderStatusValue[] {
   switch (status) {
@@ -92,7 +128,7 @@ export function parseOrderTimeline(json: unknown): OrderTimelineEvent[] {
   if (!Array.isArray(arr)) return [];
   return arr.filter((e: any) => e && typeof e.body === 'string' && typeof e.at === 'string')
     .map((e: any) => ({ id: String(e.id || e.at), kind: String(e.kind || 'note'),
-      body: String(e.body).slice(0, 2000), actor: String(e.actor || ''), at: e.at }))
+      body: String(e.body).slice(0, 2000), actor: maskedActorIdentity(String(e.actor || '')), at: e.at }))
     .sort((a, b) => b.at.localeCompare(a.at));
 }
 
@@ -100,7 +136,7 @@ export function parseOrderTimeline(json: unknown): OrderTimelineEvent[] {
 export function appendOrderTimeline(json: unknown, ev: Omit<OrderTimelineEvent, 'id' | 'at'> & { at?: string }): string {
   const cur = parseOrderTimeline(json);
   const next = [{ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
-    kind: ev.kind, body: ev.body.slice(0, 2000), actor: (ev.actor || '').slice(0, 200),
+    kind: ev.kind, body: ev.body.slice(0, 2000), actor: maskedActorIdentity(ev.actor || '').slice(0, 200),
     at: ev.at || new Date().toISOString() }, ...cur].slice(0, 200);
   return JSON.stringify(next);
 }
@@ -121,7 +157,15 @@ export function orderTotalsMismatch(o: { subtotal: number; discount: number; shi
   // discount already includes gift-card amount; shipping is net of any
   // free-shipping discount. COD fee/tip/gift-wrap are their own lines
   // (legacy orders buried the COD fee in the note — parse it back).
-  const legacyCod = !o.codFee && o.note ? Number(/\[COD fee: ([\d.]+)\]/.exec(o.note)?.[1] || 0) : 0;
+  // dec30-next85: the marker lives in free-text note a shopper could
+  // forge; a "fee" larger than the whole pre-fee order value
+  // (subtotal+shipping+tax) is manufactured and must not explain away
+  // a totals drift. (A legacy tiny order whose flat fee exceeded its
+  // goods value false-flags the warning — fail-closed direction.)
+  const rawLegacyCod = !o.codFee && o.note ? Number(/\[COD fee: ([\d.]+)\]/.exec(o.note)?.[1] || 0) : 0;
+  const legacyCod = Number.isFinite(rawLegacyCod) && rawLegacyCod > 0
+    && rawLegacyCod <= Math.max(0, o.subtotal + o.shipping + o.tax)
+    ? rawLegacyCod : 0;
   // Loyalty is a separate tender (not inside `discount`) — omitting it
   // false-flagged every loyalty order as a totals mismatch.
   const expected = o.subtotal - o.discount - (o.loyaltyDiscount || 0) + o.shipping + (o.taxInclusive ? 0 : o.tax)

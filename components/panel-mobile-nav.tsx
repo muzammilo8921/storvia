@@ -89,13 +89,31 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
  // Orders twice) and corrupt badges read "Products, -2" / "More, NaN
  // alerts". Dedupe by href before slicing; badges are whole counts > 0.
  const cleanBadge=(n?:number)=>typeof n==='number'&&Number.isFinite(n)&&n>0?Math.floor(n):undefined;
- const cleanItem=(i:PanelNavItem):PanelNavItem=>({...i,badge:cleanBadge(i.badge)});
+ // dec30-next85: a null/ghost item or group crashed the whole panel
+ // nav; only real internal links with a label may take a slot.
+ const okItem=(i:any):i is PanelNavItem=>!!i&&typeof i==='object'
+  &&typeof i.href==='string'&&/^\/(?!\/)/.test(i.href)
+  &&typeof i.label==='string'&&!!i.label.trim();
+ const cleanItem=(i:PanelNavItem):PanelNavItem=>({href:i.href,label:i.label.trim().slice(0,40),
+  icon:typeof i.icon==='string'&&i.icon?i.icon:'layers',badge:cleanBadge(i.badge),
+  badgeLabel:typeof i.badgeLabel==='string'?i.badgeLabel:undefined,exact:i.exact===true});
+ const safePrimary=(Array.isArray(primary)?primary:[]).filter(okItem);
+ const safeGroups=(Array.isArray(moreGroups)?moreGroups:[])
+  .filter((g:any)=>g&&typeof g==='object'&&Array.isArray(g.items))
+  .map((g:any)=>({title:typeof g.title==='string'&&g.title.trim()?g.title.trim().slice(0,40):'More',
+   items:g.items.filter(okItem)}));
  const seenPrimary=new Set<string>();
- const slots=primary.filter(i=>{if(seenPrimary.has(i.href))return false;
+ const slots=safePrimary.filter(i=>{if(seenPrimary.has(i.href))return false;
   seenPrimary.add(i.href);return true;}).slice(0,4).map(cleanItem);
- const primaryHrefs=new Set(slots.map(i=>i.href));
+ // A duplicate primary href deduped to 3 slots + More = a 4-slot bar
+ // (dec30-next81); fill from More so the bar is always exactly 5.
+ if(slots.length<4){const have=new Set(slots.map(i=>i.href));
+  for(const g of safeGroups)for(const i of g.items){
+   if(slots.length>=4)break;
+   if(!have.has(i.href)){have.add(i.href);slots.push(cleanItem(i));}}}
+ const primaryHrefs=new Set(slots.map((i:any)=>i.href));
  const seen=new Set<string>();
- const more=moreGroups.map(g=>({title:g.title,items:g.items.filter(i=>{
+ const more=safeGroups.map(g=>({title:g.title,items:g.items.filter((i:any)=>{
   if(primaryHrefs.has(i.href)||seen.has(i.href))return false;
   seen.add(i.href);return true;}).map(cleanItem)})).filter(g=>g.items.length);
  // Longest-prefix wins (analytics/funnel beats analytics): exactly one
@@ -109,7 +127,11 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
  // Alerts hiding in More (low stock, open tickets…) stay visible on the bar.
  const moreBadge=more.flatMap(g=>g.items).reduce((n,i)=>n+(i.badge&&i.badge>0?i.badge:0),0);
  // Close on navigation; lock body scroll while the sheet is open.
- useEffect(()=>{suppressFocusReturn.current=true;setOpen(false)},[pathname]);
+ // Suppress focus-return only when navigation actually closes an open
+ // sheet: setting it on mount/every pathname ate the FIRST manual
+ // Escape/Close focus return (focus fell to body, next70 probe).
+ const openRef=useRef(false);openRef.current=open;
+ useEffect(()=>{if(openRef.current)suppressFocusReturn.current=true;setOpen(false)},[pathname]);
  // Dialog focus: into the sheet on open, back to More on close.
  useEffect(()=>{
   if(open){wasOpen.current=true;closeRef.current?.focus()}
@@ -118,11 +140,52 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
    if(!suppressFocusReturn.current)moreRef.current?.focus();
    suppressFocusReturn.current=false}
  },[open]);
+ // Rotating/resizing past the mobile breakpoint hides the sheet by
+ // CSS but left it open: body scroll stayed locked on desktop and
+ // focus sat in the invisible sheet. Close it there.
+ useEffect(()=>{
+  const mq=window.matchMedia('(max-width:820px)');
+  const onChange=()=>{
+   const ae=document.activeElement as HTMLElement|null;
+   if(!mq.matches){ // to desktop: bottom bar + sheet hide by CSS
+    if(openRef.current){suppressFocusReturn.current=true;setOpen(false);}
+    // Focus inside the now-hidden bar/sheet fell to <body> (next85
+    // resize probe); hand it to the sidebar's active page instead.
+    if(ae?.closest?.('.pmn,.pmn-sheet')){
+     const target=document.querySelector<HTMLElement>('.ssb-active,.osb-active')
+      ||document.querySelector<HTMLElement>('.ssb-search,.osb-search')
+      ||document.getElementById('main-content');
+     requestAnimationFrame(()=>target?.focus({preventScroll:true}));}
+   }else if(ae?.closest?.('aside.ssb,aside.osb')){
+    // To mobile: the sidebar hides; land on More, the visible nav.
+    requestAnimationFrame(()=>moreRef.current?.focus({preventScroll:true}));}
+  };
+  mq.addEventListener('change',onChange);
+  return ()=>mq.removeEventListener('change',onChange);
+ },[]);
  useEffect(()=>{
   if(!open)return;
   const prev=document.body.style.overflow;
   document.body.style.overflow='hidden';
-  const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false)};
+  const onKey=(e:KeyboardEvent)=>{
+   // A confirm opened from the sheet sits above it: one Escape used
+   // to close BOTH (next85 probe). Only the topmost layer closes.
+   const above=[...document.querySelectorAll('[aria-modal="true"]')]
+    .some(el=>!el.closest('.pmn-sheet'));
+   if(e.key==='Escape'&&!above)setOpen(false);
+   if(e.key==='Tab'&&!above){
+    const sheet=document.querySelector('.pmn-sheet');if(!sheet)return;
+    const els=[...sheet.querySelectorAll<HTMLElement>('a[href],button:not([disabled])')]
+     .filter(el=>el.offsetParent!==null);
+    if(!els.length)return;
+    const first=els[0],last=els[els.length-1];
+    // Clicking sheet padding dropped focus to body; the next Tab
+    // leaked to background links behind the aria-modal sheet.
+    if(!sheet.contains(document.activeElement)){
+     e.preventDefault();(e.shiftKey?last:first).focus();}
+    else if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+   }};
   window.addEventListener('keydown',onKey);
   return ()=>{document.body.style.overflow=prev;window.removeEventListener('keydown',onKey)};
  },[open]);
@@ -131,7 +194,7 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
  return <>
   <style>{CSS}</style>
   {open&&<>
-   <button type="button" className="pmn-scrim" aria-label="Close menu" onClick={()=>setOpen(false)}/>
+   <button type="button" tabIndex={-1} className="pmn-scrim" aria-label="Close menu" onClick={()=>setOpen(false)}/>
    <div className="pmn-sheet" id="pmn-more-sheet" role="dialog" aria-modal="true" aria-label="More"
     onKeyDown={e=>{if(e.key!=='Tab')return;
      const els=[...e.currentTarget.querySelectorAll<HTMLElement>('a[href],button:not([disabled])')]
@@ -141,11 +204,11 @@ export function PanelMobileNav({primary,moreGroups,moreTitle,children}:{
      if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
      else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}>
     <div className="pmn-grab" aria-hidden="true"/>
-    <div className="pmn-sheet-head"><b>{moreTitle}</b>
+    <div className="pmn-sheet-head"><b>{typeof moreTitle==='string'&&moreTitle?moreTitle:'More'}</b>
      <button type="button" ref={closeRef} className="pmn-close" onClick={()=>setOpen(false)} aria-label="Close">✕</button></div>
-    {more.map(g=><div key={g.title}>
+    {more.map((g,gi)=><div key={g.title+'-'+gi}>
      <h4>{g.title}</h4>
-     <nav className="pmn-grid" aria-label={g.title}>{g.items.map(i=>
+     <nav className="pmn-grid" aria-label={g.title}>{g.items.map((i:any)=>
       <Link key={i.href} href={i.href} className={isActive(i)?'pmn-on':undefined}
        aria-current={isActive(i)?'page':undefined}
        aria-label={i.badge?`${i.label}, ${i.badge}`:i.label}>

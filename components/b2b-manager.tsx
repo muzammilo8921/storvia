@@ -15,8 +15,30 @@ type PriceList={id:string;name:string;percentOff:number;
 type Product={id:string;title:string;price:number;status:string};
 type OpenNet={id:string;number:string;total:number;createdAt:string;companyId?:string|null};
 
-export function B2bManager({slug,currency,companies,priceLists,products,openNetOrders}:
+const bStr=(v:any)=>typeof v==='string'?v:'';
+const bNum=(v:any)=>typeof v==='number'&&Number.isFinite(v)?v:0;
+const bRows=(v:any)=>{const seen=new Set<string>();return (Array.isArray(v)?v:[]).filter((r:any)=>{
+ if(!r||typeof r!=='object'||typeof r.id!=='string'||!r.id||seen.has(r.id))return false;seen.add(r.id);return true;});};
+export function B2bManager({slug,currency,companies:rawCompanies,priceLists:rawLists,products:rawProducts,openNetOrders:rawOpen}:
  {slug:string;currency:string;companies:Company[];priceLists:PriceList[];products:Product[];openNetOrders:OpenNet[]}){
+ // Corrupt/legacy rows (null, object name, string money, dup ids) crashed
+ // the whole panel or printed invented totals — normalise once.
+ const companies:Company[]=bRows(rawCompanies).map((c:any)=>({id:c.id,name:bStr(c.name)||'Company',
+  email:bStr(c.email),phone:bStr(c.phone),taxId:bStr(c.taxId),
+  paymentTermsDays:Math.min(365,Math.max(0,Math.trunc(bNum(c.paymentTermsDays)))),
+  priceListId:bStr(c.priceListId)||null,
+  priceList:c.priceList&&typeof c.priceList==='object'?{id:bStr(c.priceList.id),name:bStr(c.priceList.name)||'Price list'}:null,
+  _count:{orders:Math.max(0,Math.trunc(bNum(c._count?.orders))),customers:Math.max(0,Math.trunc(bNum(c._count?.customers)))}}));
+ const priceLists:PriceList[]=bRows(rawLists).map((l:any)=>({id:l.id,name:bStr(l.name)||'Price list',
+  percentOff:Math.min(100,Math.max(0,bNum(l.percentOff))),
+  items:bRows(l.items).map((i:any)=>({id:i.id,productId:bStr(i.productId),price:Math.max(0,bNum(i.price)),
+   product:i.product&&typeof i.product==='object'?{title:bStr(i.product.title)||'Product',price:Math.max(0,bNum(i.product.price))}:undefined}))}));
+ const products:Product[]=bRows(rawProducts).map((p:any)=>({id:p.id,title:bStr(p.title)||'Product',
+  price:Math.max(0,bNum(p.price)),status:bStr(p.status)}));
+ const openNetOrders:OpenNet[]=bRows(rawOpen).map((o:any)=>{const d=new Date(o.createdAt);
+  return {id:o.id,number:bStr(o.number)||'Order',total:Math.max(0,bNum(o.total)),
+  createdAt:isNaN(d.getTime())||d.getFullYear()>2100?'':d.toISOString().slice(0,10),
+  companyId:bStr(o.companyId)||null};});
  const router=useRouter();const confirmDialog=useConfirm();const [busy,setBusy]=useState('');
  // First-tap lock incl. confirms: busy state was stale same-tick, so a
  // double-tap queued a second confirm / sent twice.
@@ -26,7 +48,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
  const [res,setRes]=useState<Record<string,{msg?:string;err?:string}>>({});
  // Company form
  const [cId,setCId]=useState('');const [cName,setCName]=useState('');const [cEmail,setCEmail]=useState('');
- const [cPhone,setCPhone]=useState('');const [cTax,setCTax]=useState('');const [cTerms,setCTerms]=useState(0);
+ const [cPhone,setCPhone]=useState('');const [cTax,setCTax]=useState('');const [cTerms,setCTerms]=useState(0);const [cTermsText,setCTermsText]=useState<string|null>(null);
  const [cList,setCList]=useState('');
  // Price-list form: fixed prices entered as "Product title = price" via picker rows
  const [lId,setLId]=useState('');const [lName,setLName]=useState('');const [lPct,setLPct]=useState(0);
@@ -40,7 +62,25 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
   try{
    const r=await fetch(`/api/dashboard/${slug}/b2b`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const j=await r.json().catch(()=>({}));
-   if(!r.ok||j?.ok===false){const st=r.status;setRes(prev=>({...prev,[slot]:{err:humanError({status:st,server:j.error,dataSafe:'Nothing was changed.'})}}));return false;}
+   // Only ok:true may claim Saved; creates must echo the new row id
+   // (update/delete return ok-only in the real API). A no-echo 200 used
+   // to clear the typed form as if it had saved.
+   const needsEcho=String(body?.action||'').startsWith('create');
+   /* Create echo must name what was typed: "Ghost Co"/"Ghost List"
+      read Saved and cleared the form (next76). Server lowercases
+      company email and dedupes fixed-price items by product. */
+   const dedupItems=[...new Map((body?.items||[]).map((i:any)=>[i.productId,i.price])).entries()];
+   const echoOk=!needsEcho||(typeof j?.data?.id==='string'&&!!j.data.id&&(body.action==='createCompany'
+     ?j.data.name===body.name&&j.data.email===String(body.email||'').toLowerCase()
+       &&j.data.paymentTermsDays===body.paymentTermsDays
+       &&(j.data.priceListId||null)===(body.priceListId||null)
+     :j.data.name===body.name&&j.data.percentOff===body.percentOff
+       &&Array.isArray(j.data.items)&&j.data.items.length===dedupItems.length
+       &&dedupItems.every(([pid,price])=>j.data.items.some((i:any)=>i&&i.productId===pid&&i.price===price))));
+   if(!r.ok||j?.ok!==true||!echoOk){
+    const st=r.status;setRes(prev=>({...prev,[slot]:{err:r.ok&&j?.ok===true
+     ?'Saved could not be confirmed — check the list before adding again. Your typing is kept.'
+     :humanError({status:st,server:typeof j?.error==='string'?j.error:undefined,dataSafe:'Nothing was changed.'})}}));return false;}
    setRes(r=>({...r,[slot]:{msg:okMsg}}));router.refresh();return true;
   }catch{setRes(r=>({...r,[slot]:{err:NETWORK_ERROR()}}));return false;}
   finally{setBusy('');}
@@ -66,7 +106,9 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
  const editCompany=(c:Company)=>{setCId(c.id);setCName(c.name);setCEmail(c.email||'');setCPhone(c.phone||'');
   setCTax(c.taxId||'');setCTerms(c.paymentTermsDays||0);setCList(c.priceListId||'');
   setCSnap(JSON.stringify([c.id,c.name,c.email||'',c.phone||'',c.taxId||'',c.paymentTermsDays||0,c.priceListId||'']));
-  setRes(r=>({...r,company:{}}));};
+  setRes(r=>({...r,company:{}}));
+  // Edit form is below the table: tap looked like nothing happened.
+  setTimeout(()=>{const el=document.getElementById('b2b-company-name');el?.scrollIntoView({block:'center'});el?.focus();},60);};
  const clearCompany=()=>{setCId('');setCName('');setCEmail('');setCPhone('');setCTax('');setCTerms(0);setCList('');
   setCSnap(JSON.stringify(['','','','','',0,'']));};
  const guardCompany=async()=>!dirtyCompany||await confirmDialog({title:'Discard the company form?',description:'What you typed below is not saved yet.',confirmLabel:'Discard',cancelLabel:'Keep typing',danger:true});
@@ -78,10 +120,20 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
  const editList=(l:PriceList)=>{setLId(l.id);setLName(l.name);setLPct(l.percentOff||0);
   const items=l.items.map(i=>({productId:i.productId,price:String(i.price)}));setLItems(items);
   setLSnap(JSON.stringify([l.id,l.name,l.percentOff||0,items]));
-  setRes(r=>({...r,list:{}}));};
+  setRes(r=>({...r,list:{}}));
+  setTimeout(()=>{const el=document.getElementById('b2b-list-name');el?.scrollIntoView({block:'center'});el?.focus();},60);};
  const clearList=()=>{setLId('');setLName('');setLPct(0);setLItems([]);
   setLSnap(JSON.stringify(['','',0,[]]));};
  const companyName=(id?:string|null)=>companies.find(c=>c.id===id)?.name||'Company';
+ // Cross-field contradictions saved silently (next95): a "wholesale"
+ // fixed price above the normal price, two companies on one email
+ // (orders/customers link by email), two lists with one name.
+ const dupEmail=(()=>{const seen=new Map<string,string>();for(const c of companies){const e=c.email.trim().toLowerCase();
+   if(!e)continue;if(seen.has(e))return e;seen.set(e,c.id);}return '';})();
+ const formDupEmail=!!cEmail.trim()&&companies.some(c=>c.id!==cId&&c.email.trim().toLowerCase()===cEmail.trim().toLowerCase());
+ const formDupList=!!lName.trim()&&priceLists.some(l=>l.id!==lId&&l.name.trim().toLowerCase()===lName.trim().toLowerCase());
+ const overNormal=(pid:string,price:string)=>{const p=products.find(x=>x.id===pid);
+   return p&&Number(price)>p.price?p:null;};
  const openTotal=openNetOrders.reduce((s,o)=>s+o.total,0);
 
  return <div style={{display:'grid',gap:16}}>
@@ -93,18 +145,19 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
   {openNetOrders.length>0&&<section className="card" style={{padding:16}} aria-label="Unpaid net-terms invoices">
    <h2 style={{marginTop:0}}>Unpaid net-terms invoices · {money(openTotal,currency)}</h2>
    <ul style={{margin:0,paddingLeft:18}}>{openNetOrders.map(o=>
-    <li key={o.id}>{o.number} · {companyName(o.companyId)} · {money(o.total,currency)} · {String(o.createdAt).slice(0,10)}</li>)}</ul>
+    <li key={o.id}>{o.number} · {companyName(o.companyId)} · {money(o.total,currency)} · {o.createdAt||'date unknown'}</li>)}</ul>
    <p className="muted">Mark paid from Orders when payment arrives.</p>
   </section>}
 
   <section className="card" style={{padding:16}} aria-label="Companies">
    <h2 style={{marginTop:0}}>Companies</h2>{slotRes('companies')}
+   {dupEmail&&<p role="alert" style={{color:'#b45309',fontWeight:700}}>⚠ Two companies share the same email ({dupEmail}) — orders and customers link by email, so check which company it belongs to.</p>}
    {companies.length?<div style={{overflowX:'visible'}}><table className="b2b-table" style={{width:'100%',borderCollapse:'collapse',tableLayout:'fixed'}}><colgroup><col style={{width:'32%'}}/><col style={{width:'17%'}}/><col style={{width:'13%'}}/><col style={{width:'10%'}}/><col style={{width:'28%'}}/></colgroup><thead><tr>
      <th style={{textAlign:'left'}}>Company</th><th style={{textAlign:'left'}}>Price list</th>
      <th style={{textAlign:'left'}}>Terms</th><th style={{textAlign:'left'}}>Orders</th><th/></tr></thead><tbody>
      {companies.map(c=><tr key={c.id}>
       <td style={{padding:'8px 4px'}}><strong>{c.name}</strong>
-       <span className="muted" style={{display:'block',fontSize:12}}>{[c.email,c.phone,c.taxId&&`Tax ID ${c.taxId}`].filter(Boolean).join(' · ')}</span></td>
+       <span className="muted" style={{display:'block',fontSize:13}}>{[c.email,c.phone,c.taxId&&`Tax ID ${c.taxId}`].filter(Boolean).join(' · ')}</span></td>
       <td>{c.priceList?.name||'—'}</td><td>{c.paymentTermsDays?`Net ${c.paymentTermsDays}`:'Pay now'}</td>
       <td>{c._count?.orders??0}</td>
       <td style={{overflowWrap:'anywhere'}}><span className="row" style={{gap:6,flexWrap:'wrap'}}><button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>withLock(async()=>{if(await guardCompany())editCompany(c);})}>Edit</button>{' '}
@@ -120,14 +173,18 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
     :<p className="muted">No companies yet. Add your first wholesale buyer below.</p>}
    <h3>{cId?'Edit company':'Add company'}</h3>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(180px,100%),1fr))',gap:10}}>
-    <label>Company name<input id="b2b-company-name" className="input" value={cName} onChange={e=>setCName(e.target.value)}
+    <label>Company name<input id="b2b-company-name" className="input" autoComplete="off" value={cName} onChange={e=>setCName(e.target.value)}
      aria-invalid={!cName.trim()&&dirtyCompany} aria-describedby={!cName.trim()&&dirtyCompany?'b2b-company-name-err':undefined}/>
     {!cName.trim()&&dirtyCompany&&<span id="b2b-company-name-err" role="alert" style={{color:'#b91c1c',fontWeight:650}}>Give the company a name first — Save stays off until then.</span>}</label>
-    <label>Email<input className="input" type="email" inputMode="email" style={{minHeight:48,fontSize:16}} value={cEmail} onChange={e=>setCEmail(e.target.value)} aria-invalid={!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim())}/>{!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim())&&<span role="alert" style={{color:'#b91c1c',fontWeight:650}}>That email looks incomplete.</span>}</label>
-    <div><label htmlFor="b2b-phone">Phone</label><PhoneInput id="b2b-phone" ariaLabel="Company phone" value={cPhone} onChange={setCPhone}/></div>
-    <label>Tax ID (optional)<input className="input" value={cTax} onChange={e=>setCTax(e.target.value)}/></label>
-    <label>Payment terms (days, 0 = pay now)<input className="input" type="number" min={0} max={365}
-     value={cTerms||''} style={{minHeight:48,fontSize:16}} onChange={e=>setCTerms(Math.min(365,Math.max(0,Number(e.target.value)||0)))}/>{cTerms>=365&&<span className="muted">365 days is the longest terms.</span>}</label>
+    <label>Email<input className="input" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} style={{minHeight:48,fontSize:16}} value={cEmail} onChange={e=>setCEmail(e.target.value)} aria-invalid={!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim())}/>{!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim())&&<span role="alert" style={{color:'#b91c1c',fontWeight:650}}>That email looks incomplete.</span>}</label>
+    <div><label htmlFor="b2b-phone">Phone</label><PhoneInput autoComplete="off" id="b2b-phone" ariaLabel="Company phone" value={cPhone} onChange={setCPhone}/></div>
+    <label>Tax ID (optional)<input className="input" autoCapitalize="characters" autoCorrect="off" spellCheck={false} value={cTax} onChange={e=>setCTax(e.target.value)}/></label>
+    <label>Payment terms (days, 0 = pay now)<input className="input" type="number" onWheel={e=>e.currentTarget.blur()} inputMode="numeric" step={1} min={0} max={365}
+     value={cTermsText??(cTerms||'')} style={{minHeight:48,fontSize:16}} aria-invalid={cTermsText!==null&&cTermsText!==''&&!/^\d+$/.test(cTermsText.trim())}
+     onChange={e=>{setCTermsText(e.target.value);const n=Number(e.target.value);if(Number.isInteger(n))setCTerms(Math.min(365,Math.max(0,n)));}}
+     onBlur={()=>setCTermsText(null)}/>{cTermsText!==null&&cTermsText!==''&&!/^\d+$/.test(cTermsText.trim())
+      ?<span role="alert" style={{color:'#b91c1c',fontWeight:650}}>Whole days only — e.g. 30.</span>
+      :cTerms>=365&&<span className="muted">365 days is the longest terms.</span>}</label>
     <label>Price list<CustomSelect className="input" style={{width:'100%'}} aria-label="Price list" value={cList} onChange={e=>setCList(e.target.value)}>
      <option value="">Normal prices</option>
      {priceLists.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</CustomSelect></label>
@@ -135,7 +192,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
    {slotRes('company')}
    <div className="row" style={{gap:10,marginTop:12,alignItems:'center',flexWrap:'wrap'}}>
     {(cId||dirtyCompany)&&<SaveStatus dirty={dirtyCompany} busy={busy==='company'}/>}
-    <button type="button" className="btn" style={{minHeight:48}} disabled={!cName.trim()||busy==='company'||(!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim()))}
+    <button type="button" className="btn" style={{minHeight:48}} disabled={!cName.trim()||busy==='company'||(cTermsText!==null&&cTermsText!==''&&!/^\d+$/.test(cTermsText.trim()))||(!!cEmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail.trim()))}
      onClick={()=>withLock(async()=>{const sent=cRef.current;
       if(await send({action:cId?'updateCompany':'createCompany',id:cId||undefined,
       name:cName,email:cEmail,phone:cPhone,taxId:cTax,paymentTermsDays:cTerms,priceListId:cList||null},'company','company')){
@@ -143,6 +200,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
         setRes(r=>({...r,company:{msg:'Saved — your newer edits are not saved yet.'}}));}
        else clearCompany();}})}>
      {cId?'Save company':'Add company'}</button>
+    {formDupEmail&&<span role="alert" style={{color:'#b45309',fontWeight:700}}>Another company already uses this email — orders link by email, so this may mix the two companies up.</span>}
     {cId&&<button type="button" className="btn secondary" style={{minHeight:48}} onClick={()=>withLock(async()=>{if(await guardCompany())clearCompany();})}>Cancel</button>}
    </div>
   </section>
@@ -154,7 +212,8 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
       {l.items.length?` · ${l.items.length} fixed price${l.items.length>1?'s':''}`:''}</span>
      {l.items.length>0&&<ul style={{margin:'6px 0',paddingLeft:18}}>{l.items.map(i=>
       <li key={i.id}>{i.product?.title||'Product'}: {money(i.price,currency)}
-       {i.product&&<span className="muted"> (normal {money(i.product.price,currency)})</span>}</li>)}</ul>}
+       {i.product&&<span className="muted"> (normal {money(i.product.price,currency)})</span>}
+       {i.product&&i.price>i.product.price&&<span role="alert" style={{color:'#b45309',fontWeight:700}}> ⚠ more than the normal price — companies on this list pay extra for it</span>}</li>)}</ul>}
      <div className="row" style={{gap:10}}>
       <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>withLock(async()=>{if(await guardList())editList(l);})}>Edit</button>
       <button type="button" className="btn danger small" style={{minHeight:44}} disabled={busy==='del-list'}
@@ -171,7 +230,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
     <label>Name<input id="b2b-list-name" className="input" value={lName} onChange={e=>setLName(e.target.value)} placeholder="Wholesale"
      aria-invalid={!lName.trim()&&dirtyList} aria-describedby={!lName.trim()&&dirtyList?'b2b-list-name-err':undefined}/>
     {!lName.trim()&&dirtyList&&<span id="b2b-list-name-err" role="alert" style={{color:'#b91c1c',fontWeight:650}}>Give the price list a name first — Save stays off until then.</span>}</label>
-    <label>Percent off everything<input className="input" type="number" min={0} max={100}
+    <label>Percent off everything<input className="input" type="number" onWheel={e=>e.currentTarget.blur()} inputMode="decimal" min={0} max={100}
      value={lPct||''} onChange={e=>setLPct(Math.min(100,Math.max(0,Number(e.target.value)||0)))}/></label>
    </div>
    <p className="muted" style={{marginBottom:6}}>Fixed prices (optional — these win over the percent off):</p>{listProblem&&<p role="alert" style={{color:'#b91c1c',fontWeight:650}}>{listProblem}</p>}{lPct>=100&&<p role="alert" style={{color:'#b91c1c',fontWeight:650}}>100% off — companies on this list pay nothing for products.</p>}
@@ -181,12 +240,13 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
       <option value="">Choose product…</option>
       {products.map(p=><option key={p.id} value={p.id}>{p.title} · {money(p.price,currency)}</option>)}
      </CustomSelect>
-     <input className="input" style={{flex:'1 1 120px'}} type="number" min={0} value={row.price} aria-label="Fixed price"
+     <input className="input" data-b2b-price={i} style={{flex:'1 1 120px'}} type="number" onWheel={e=>e.currentTarget.blur()} inputMode="decimal" min={0} value={row.price} aria-label="Fixed price"
       placeholder="Fixed price" onChange={e=>setLItems(rows=>rows.map((r,j)=>j===i?{...r,price:e.target.value}:r))}/>
+     {overNormal(row.productId,row.price)&&<span role="alert" style={{color:'#b45309',fontWeight:700,alignSelf:'center'}}>⚠ More than the normal price ({money(overNormal(row.productId,row.price)!.price,currency)}) — this company price is higher, not wholesale.</span>}
      <button type="button" className="btn secondary small" style={{minHeight:44}}
-      onClick={()=>setLItems(rows=>rows.filter((_,j)=>j!==i))}>Remove</button>
+      onClick={()=>{setLItems(rows=>rows.filter((_,j)=>j!==i));setTimeout(()=>document.querySelector<HTMLButtonElement>('[data-b2b-add]')?.focus(),60)}}>Remove</button>
     </div>)}
-   <button type="button" className="btn secondary small" style={{minHeight:44}} onClick={()=>setLItems(rows=>[...rows,{productId:'',price:''}])}>
+   <button type="button" data-b2b-add className="btn secondary small" style={{minHeight:44}} onClick={()=>{const n=lItems.length;setLItems(rows=>[...rows,{productId:'',price:''}]);setTimeout(()=>document.querySelector<HTMLInputElement>(`input[data-b2b-price="${n}"]`)?.focus(),60)}}>
     + Fixed price</button>
    {slotRes('list')}
    <div className="row" style={{gap:10,marginTop:12,alignItems:'center',flexWrap:'wrap'}}>
@@ -200,6 +260,7 @@ export function B2bManager({slug,currency,companies,priceLists,products,openNetO
         setRes(r=>({...r,list:{msg:'Saved — your newer edits are not saved yet.'}}));}
        else clearList();}})}>
      {lId?'Save price list':'Add price list'}</button>
+    {formDupList&&<span role="alert" style={{color:'#b45309',fontWeight:700}}>Another price list already has this name — companies will be hard to tell apart.</span>}
     {lId&&<button type="button" className="btn secondary" style={{minHeight:48}} onClick={()=>withLock(async()=>{if(await guardList())clearList();})}>Cancel</button>}
    </div>
   </section>

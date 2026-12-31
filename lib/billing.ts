@@ -162,7 +162,10 @@ export async function startPlanCheckout(args: {
   email?: string;
   phone?: string;
 }): Promise<CheckoutSession> {
-  const price = PLAN_PRICES[args.planId];
+  // dec30-next78: PLAN_PRICES['constructor'] is truthy (the Object
+  // constructor), so an unknown plan passed the gate with undefined
+  // amount/currency. Own catalogue entries only.
+  const price = Object.prototype.hasOwnProperty.call(PLAN_PRICES, args.planId) ? PLAN_PRICES[args.planId] : undefined;
   if (!price) throw new Error("Unknown plan");
   if (args.adapter.id !== OWNER_BILLING_PROVIDER)
     throw new Error("Owner billing is Stripe only.");
@@ -267,7 +270,7 @@ export async function handlePaymentWebhook(args: {
   // A wrong-amount verified event is never applied — audited for the owner.
   // Failed/cancelled events carry no trustworthy amount (Stripe reports 0
   // or the amount due) and must still apply, or a decline would be lost.
-  const expected = PLAN_PRICES[event.planId];
+  const expected = Object.prototype.hasOwnProperty.call(PLAN_PRICES, event.planId) ? PLAN_PRICES[event.planId] : undefined;
   const isRefund = event.type === "payment.refunded";
   if (event.type === "payment.verified" &&
       (!expected || event.amountMinor !== expected.amountMinor || event.currency !== expected.currency)) {
@@ -323,7 +326,10 @@ export async function handlePaymentWebhook(args: {
   try {
     if (isRefund && refundBound)
       event.refundFull = refundBound.refundedMinor + refundDelta >= refundBound.amountMinor;
-    return await applyEvent(args, event, PLAN_PRICES[event.planId] ?? expected, refundDelta);
+    return await applyEvent(args, event,
+      // Verified events reach here only with a catalogue price (mismatch
+      // returned above); other event types never read expected.
+      ((Object.prototype.hasOwnProperty.call(PLAN_PRICES, event.planId) ? PLAN_PRICES[event.planId] : undefined) ?? expected) as (typeof PLAN_PRICES)[PlanId], refundDelta);
   } catch (err) {
     await args.deps.markWebhookFailed(args.adapter.id, event.providerEventId);
     throw err;

@@ -4,6 +4,7 @@ import {prisma} from '@/lib/prisma';import {csvCell} from '@/lib/sanitize';impor
 import {parseOwnerProductFilters,ownerProductWhere,ownerProductOrderBy,productSales,ownerProductStats} from '@/lib/owner-products';
 import {csvDownloadResponse} from '@/lib/csv-export';
 import {jsonRoute} from '@/lib/api-error';
+import {emitWebhook,productWebhookData} from '@/lib/webhooks-out'; // next143
 export const dynamic='force-dynamic';
 async function GETHandler(req:Request){
  const owner=await requireOwner();
@@ -39,9 +40,12 @@ async function PATCHHandler(req:Request){
  const stale=await assertOwnerFresh(owner);
  if(stale)return NextResponse.json({error:stale.error},{status:stale.status});
  const product=await prisma.product.findUnique({where:{id:p.data.id},
-  select:{title:true,status:true,store:{select:{slug:true}}}});
+  select:{title:true,status:true,storeId:true,store:{select:{slug:true}}}});
  if(!product)return NextResponse.json({error:'Product not found.'},{status:404});
- await prisma.product.update({where:{id:p.data.id},data:{status:p.data.status}});
+ const updated=await prisma.product.update({where:{id:p.data.id},data:{status:p.data.status}});
+ // next143: owner status flip was silent to the seller's integrations
+ // (next142 residual); emit to the owning store only on a real change.
+ if(product.status!==p.data.status)emitWebhook(product.storeId,'product.updated',productWebhookData(updated)).catch(()=>{});
  await logActivity(owner.email,'owner.product.status',
   `${product.title} @${product.store.slug}: ${product.status} -> ${p.data.status}`);
  return NextResponse.json({ok:true,title:product.title,status:p.data.status});

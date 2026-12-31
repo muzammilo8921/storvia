@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requestDoubleOptIn, subscribeLimited, subscribeTimingFloor } from '@/lib/marketing';
 import {jsonRoute} from '@/lib/api-error';
+import {isStorefrontClosed,STOREFRONT_CLOSED_SELECT} from '@/lib/tenant'; // dec31-next112
 import { readTextCapped } from '@/lib/capped-body';
 
 // Double opt-in: subscribing sends only a confirmation mail; campaigns/
@@ -19,8 +20,9 @@ const Body = z.object({ email: z.string().email().max(254),
 async function POSTHandler(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const startedAt = Date.now();
   const { slug } = await params;
-  const store = await prisma.store.findUnique({ where: { slug }, select: { id: true, name: true, slug: true, settings: true, apps: true, status: true } });
-  if (!store || store.status !== 'active') return NextResponse.json({ error: 'Store not found' }, { status: 404 });
+  const store = await prisma.store.findUnique({ where: { slug }, select: { id: true, name: true, slug: true, apps: true, ...STOREFRONT_CLOSED_SELECT } });
+  // dec31-next112: closed/paused store harvests no subscribers / sends no confirm mail.
+  if (!store || isStorefrontClosed(store)) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
   if (Number(req.headers.get('content-length') || 0) > 4096)
     return NextResponse.json({ error: 'Invalid email.' }, { status: 400 });
   const raw = await readTextCapped(req, 4096);

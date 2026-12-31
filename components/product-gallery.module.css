@@ -113,3 +113,13 @@
  .frame,.placeholder{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
  .hint{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(255,255,255,.92)}
 }
+
+/* dec30-next103: short-height screens (landscape phone/split-screen)
+   — the no-photo placeholder was a fixed 420px, taller than a 390px
+   landscape viewport; the gallery photo likewise ate the whole
+   screen. Cap both to the viewport; tall screens unchanged. */
+@media(max-height:600px){
+  .placeholder{min-height:min(300px,calc(100dvh - 32px))}
+  .img{max-height:calc(100dvh - 24px)}
+  .lightbox img{max-height:calc(100dvh - 120px)}
+}

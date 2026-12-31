@@ -1,0 +1,14 @@
+/* next148 (Zohaib, public/mobile): hero fan clipped at 280px.
+   next147's phone fan was checked at 320px (14px margin) but not
+   280px (fold/small phones): side cards measured left:-6 /
+   right:286 in a 280 viewport, outer corners and text sliced by
+   the screen edge. Tighten only <=308px so 309px+ is untouched.
+   Extra .sv-hero3d in the selector beats next147's page-imported
+   rules regardless of import order (next147 lives in app/page.tsx,
+   this file is wired in app/layout.tsx after next146-zohaib.css). */
+@media(max-width:308px){
+ .sv-home .sv-hero3d .sv-hero3d-card.pos-1{
+  transform:translate(-50%,-50%) translateX(-72px) translateY(10px) rotate(-4deg) scale(.9)}
+ .sv-home .sv-hero3d .sv-hero3d-card.pos-3{
+  transform:translate(-50%,-50%) translateX(72px) translateY(10px) rotate(4deg) scale(.9)}
+}

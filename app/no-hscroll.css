@@ -202,3 +202,29 @@ td .row{flex-wrap:wrap}
  .dash .main .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:360px){.dash .main .kpis{grid-template-columns:minmax(0,1fr)}}
+
+/* ===== next106 panels: stacked phone rows keep their column meaning =====
+   At <=700px the thead is hidden and each row becomes a record card, so a
+   bare "3", "Rs 1,499" or a date lost which column it came from (only
+   customers/inventory labelled their cells). Cells now carry data-label
+   (the desktop header word) and show it small above the value on phones
+   only; desktop is untouched. The select-all checkbox also lived in the
+   hidden thead, so bulk-select-all was unreachable on a phone — keep just
+   that header cell, with words, above the cards. */
+@media(max-width:700px){
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) td[data-label]:not([colspan])::before{
+  content:attr(data-label);display:block;font-size:11px;font-weight:700;
+  text-transform:uppercase;letter-spacing:.4px;color:#5b6472;margin:6px 0 2px}
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) thead{display:block}
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) thead tr{display:block}
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) thead th{display:none}
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) thead th:has(input[type="checkbox"]){
+  display:block;width:100%;padding:2px!important;border:0!important}
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) thead th:has(input[type="checkbox"])::after{
+  content:"Select all shown";font-size:13px;font-weight:700;color:#3f6212;
+  text-transform:none;letter-spacing:0;vertical-align:middle}
+ /* Page-scoped select-all (products/customers/orders tick one page only,
+    not every filtered row) must say so on the phone too. */
+ :is(.dash,.card) table:not(.sv-compare-table):not([style*="border-collapse"]) thead th[data-select-scope="page"]:has(input[type="checkbox"])::after{
+  content:"Select all on this page"}
+}

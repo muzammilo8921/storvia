@@ -4,11 +4,11 @@ import {readJsonCapped} from '@/lib/capped-body';
 import {prisma} from '@/lib/prisma';
 import {parseJSON,defaultSettings} from '@/lib/utils';
 import {pickOption} from '@/lib/shipping-zones';import {shippingOptionsFor,optionFeeMinor} from '@/lib/checkout-shipping';
-import {assertStoreSellable} from '@/lib/tenant';import {marketsFromSettings,marketForCountry,minorToMajor,countryName} from '@/lib/markets';
+import {assertStoreSellable} from '@/lib/tenant';import {marketsFromSettings,marketForCountry,deliveryCountryMismatch,minorToMajor,countryName} from '@/lib/markets';
 import {jsonRoute} from '@/lib/api-error';
 import {clientIp} from '@/lib/rate-limit';import {sharedRateLimited} from '@/lib/auth-guard';
 
-const S=z.object({city:z.string().max(100).optional().default(''),
+const S=z.object({city:z.string().max(120).optional().default(''),
  province:z.string().max(100).optional().default(''),postalCode:z.string().max(20).optional().default(''),
  country:z.string().max(100).optional().default(''),marketCountry:z.string().max(2).optional().default(''),
  subtotal:strictNumber(z.number().min(0).max(100_000_000).default(0)),
@@ -34,6 +34,10 @@ async function POSTHandler(req:Request,{params}:{params:Promise<{slug:string}>})
  if(cfg.configured&&p.data.marketCountry&&!cfg.markets.some(m=>m.country===p.data.marketCountry.toUpperCase()&&m.active!==false))
    return NextResponse.json({error:`We don't deliver to ${countryName(p.data.marketCountry.toUpperCase())} yet.`},{status:400});
  const market=marketForCountry(cfg,p.data.marketCountry||undefined);
+ // dec30-next102: same gate as checkout — a quote for one market with
+ // another delivery country promised a fee checkout must not honour.
+ if(deliveryCountryMismatch(cfg,market,p.data.country))
+   return NextResponse.json({error:`Delivery country does not match the selected market (${countryName(market.country)}). Choose your delivery country first.`},{status:400});
  const options=shippingOptionsFor({settings,market,configured:cfg.configured,opts:{
    city:p.data.city,province:p.data.province,postalCode:p.data.postalCode,
    country:countryName(market.country),

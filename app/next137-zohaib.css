@@ -1,0 +1,27 @@
+/* next137 zohaib — public pages + mobile visual QA (LOCAL ONLY)
+   Coordinator: import AFTER app/next136-adaa.css in app/layout.tsx.
+
+   Defect: on the inner-shell public pages (support, privacy, terms,
+   refund, accessibility) the header is position:sticky and the legal
+   table-of-contents is position:sticky;top:96px, but neither ever
+   sticks — scroll 600-900px and both are gone (headerTop -600/-900),
+   so a reader deep in Privacy/Terms or the support ticket form has
+   no logo, Login or section nav without scrolling back to the top.
+   Home and docs/blog headers stick fine.
+
+   Cause: .auth-glass sets overflow:hidden (auth-glass.css, page-level
+   import); .auth-glass.inner-shell overrides only overflow-x:clip,
+   leaving overflow-y:hidden computed. That makes the shell its own
+   scroll container, so sticky children stick inside a box that
+   itself scrolls away with the page. Home's shell computes
+   overflow-y:visible and sticks.
+
+   Fix: let the inner shell's vertical axis be visible, exactly like
+   body/html/home already compute. overflow-x:clip stays, so no
+   horizontal scroll and the decorative background is still clipped
+   sideways; scroll-padding-top:88px already clears the 65px header
+   for anchor jumps. Specificity (0,2,0) beats .auth-glass (0,1,0)
+   regardless of page-CSS load order. */
+.auth-glass.inner-shell {
+  overflow-y: visible;
+}
